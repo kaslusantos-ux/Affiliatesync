@@ -6153,53 +6153,11 @@
                 const diasAtras =
                     totalDias - indiceDia - 1;
 
-                let cliquesDia;
-                let vendasDia;
-                let comissaoDiaCentavos;
-
-                if (diasAtras < 30) {
-                    cliquesDia =
-                        418 +
-                        (diasAtras % 2 === 0
-                            ? 15
-                            : -15);
-
-                    vendasDia =
-                        29 +
-                        (diasAtras < 22
-                            ? 1
-                            : 0);
-
-                    comissaoDiaCentavos =
-                        26140;
-                } else if (diasAtras < 60) {
-                    cliquesDia =
-                        365 +
-                        (diasAtras % 2 === 0
-                            ? -10
-                            : 10);
-
-                    vendasDia =
-                        24 +
-                        (diasAtras % 2 === 1
-                            ? 1
-                            : 0);
-
-                    comissaoDiaCentavos =
-                        22000;
-                } else {
-                    cliquesDia =
-                        350 +
-                        (diasAtras * 13) % 51;
-
-                    vendasDia =
-                        23 +
-                        (diasAtras * 7) % 4;
-
-                    comissaoDiaCentavos =
-                        19000 +
-                        (diasAtras * 11) % 6500;
-                }
+                // Sem fonte de dados reais de cliques/vendas/comissao ainda:
+                // manter zerado em vez de gerar numeros sinteticos.
+                const cliquesDia = 0;
+                const vendasDia = 0;
+                const comissaoDiaCentavos = 0;
 
                 const pesos =
                     produtos.map(
@@ -11604,7 +11562,7 @@
                         class="stats-chart-svg"
                         viewBox="0 0 ${largura} ${altura}"
                         role="img"
-                        aria-label="Gráfico demonstrativo de cliques e vendas ao longo de ${dados.length} dias. Os pontos podem receber foco para consultar valores."
+                        aria-label="Gráfico de cliques e vendas ao longo de ${dados.length} dias. Os pontos podem receber foco para consultar valores."
                     >
                         <title>
                             Evolução demonstrativa de cliques e vendas
@@ -12208,13 +12166,14 @@
 
             $("app").innerHTML =
                 criarTopbar() +
-                `
+                    (atual.cliques === 0 && atual.vendas === 0 && atual.comissao === 0 ? '<div class="panel" style="margin:0 0 16px;padding:14px 16px;border:1px solid rgba(0,229,255,.35);border-radius:14px;background:rgba(124,58,237,.14);color:#e9e4ff"><strong>Sem dados ainda.</strong> As estatísticas aparecem quando houver cliques, vendas e comissões reais registradas. Por enquanto, os indicadores ficam zerados.</div>' : '') +
+                    `
                     <div class="stats-page">
                         <header class="stats-heading">
                             <div>
                                 <h1>📊 Estatísticas</h1>
                                 <p>
-                                    Desempenho demonstrativo de ofertas e canais.
+                                    Desempenho de ofertas e canais.
                                 </p>
                             </div>
                             <div class="stats-actions">
@@ -12236,7 +12195,7 @@
                         </header>
 
                         <p class="stats-demo-note">
-                            Dados fictícios para validação da interface; não representam resultados reais.
+                            Indicadores zerados até haver registros reais de cliques, vendas e comissões.
                         </p>
 
                         <section
@@ -12445,7 +12404,7 @@
                             <div class="stats-section-heading">
                                 <div>
                                     <h2>Desempenho de cupons</h2>
-                                    <p>Os cinco códigos mais utilizados nas conversões demonstrativas</p>
+                                    <p>Os cinco códigos mais utilizados nas conversões</p>
                                 </div>
                             </div>
                             ${criarRankingCupons(
@@ -12917,7 +12876,8 @@
 
             $("app").innerHTML =
                 criarTopbar() +
-                `
+                    (indicadores.cliques === 0 && indicadores.vendas === 0 && indicadores.comissao === 0 ? '<div class="panel" style="margin:0 0 16px;padding:14px 16px;border:1px solid rgba(0,229,255,.35);border-radius:14px;background:rgba(124,58,237,.14);color:#e9e4ff"><strong>Sem dados ainda.</strong> As estatísticas aparecem quando houver cliques, vendas e comissões reais registradas. Por enquanto, os indicadores ficam zerados.</div>' : '') +
+                    `
                     <section class="kpi-grid">
                         <article class="kpi-card purple">
                             <div class="kpi-header-row">
@@ -13037,14 +12997,14 @@
                             </div>
 
                             <div class="kpi-value">
-                                92/100
+                                —
                             </div>
 
                             <div
                                 class="kpi-trend"
                                 style="color:#facc15;"
                             >
-                                🏆 Excelente!
+                                🏆 Sem dados ainda
                             </div>
                         </article>
                     </section>
@@ -13631,7 +13591,7 @@
                 lista.filter((item) => obterStatusCupom(item) === "active").length
             );
             economia.textContent =
-                `${lista.reduce((soma, item) => soma + item.savings, 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
+                `${Math.max(0, ...lista.filter((item) => obterStatusCupom(item) === "active").map((item) => item.savings)).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`;
             favoritos.textContent =
                 formatarNumero(lista.filter((item) => item.favorite).length);
         }
@@ -13704,7 +13664,7 @@
                         <div class="coupon-kpis" aria-label="Indicadores dos cupons">
                             <article class="coupon-kpi"><div class="coupon-kpi-copy"><span class="coupon-kpi-label">Cupons visíveis</span><strong id="couponKpiTotal" class="coupon-kpi-value">0</strong></div><span class="kpi-icon" data-icon-tone="pink" aria-hidden="true">🎟️</span></article>
                             <article class="coupon-kpi"><div class="coupon-kpi-copy"><span class="coupon-kpi-label">Ativos</span><strong id="couponKpiActive" class="coupon-kpi-value">0</strong></div><span class="kpi-icon" data-icon-tone="green" aria-hidden="true">✅</span></article>
-                            <article class="coupon-kpi"><div class="coupon-kpi-copy"><span class="coupon-kpi-label">Economia acumulada</span><strong id="couponKpiSavings" class="coupon-kpi-value">0%</strong></div><span class="kpi-icon" data-icon-tone="gold" aria-hidden="true">💰</span></article>
+                            <article class="coupon-kpi"><div class="coupon-kpi-copy"><span class="coupon-kpi-label">Maior desconto disponível</span><strong id="couponKpiSavings" class="coupon-kpi-value">0%</strong></div><span class="kpi-icon" data-icon-tone="gold" aria-hidden="true">💰</span></article>
                             <article class="coupon-kpi"><div class="coupon-kpi-copy"><span class="coupon-kpi-label">Favoritos</span><strong id="couponKpiFavorites" class="coupon-kpi-value">0</strong></div><span class="kpi-icon" data-icon-tone="pink" aria-hidden="true">⭐</span></article>
                         </div>
                         <div class="coupon-controls">
