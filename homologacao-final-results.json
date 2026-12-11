@@ -1,0 +1,60 @@
+{
+  "executedAt": "2026-11-23T17:20:00Z",
+  "mode": "mock",
+  "status": "homologado_para_demonstracao",
+  "modes": {
+    "MARKETPLACE_MODE": "mock",
+    "CHANNEL_MODE": "mock",
+    "AUTH_MODE": "mock",
+    "BILLING_MODE": "mock"
+  },
+  "summary": {
+    "criticalOpen": 0,
+    "highOpen": 0,
+    "isolatedTestsPassed": 31,
+    "isolatedTestsFailed": 0,
+    "corrected": 1
+  },
+  "tests": {
+    "backupHashVerified": true,
+    "inlineJavascriptSyntax": true,
+    "serverJavascriptSyntax": true,
+    "existingReportsJsonParsed": true,
+    "isolatedDom": true,
+    "httpLocalhost": true,
+    "visualBrowser": false,
+    "cleanInstall": false
+  },
+  "organization": {
+    "idPreserved": "org_baptistini_garage",
+    "ownerUserId": "user_owner_lucas",
+    "ownerName": "Lucas",
+    "ownerStatus": "active",
+    "oneActiveOwner": true
+  },
+  "plan": {
+    "plan": "professional",
+    "status": "trial",
+    "seatsIncluded": 3
+  },
+  "brand": {
+    "name": "VemDescontinhoAí",
+    "description": "Ofertas, cupons e promoções selecionadas para você.",
+    "segment": "variedades",
+    "operator": "Lucas",
+    "signature": "VemDescontinhoAí",
+    "colors": ["#7C3AED", "#0EA5E9", "#10B981"]
+  },
+  "security": {
+    "credentialsFound": false,
+    "externalApiConnected": false,
+    "messagesSent": 0,
+    "realAuthImplemented": false,
+    "realBillingImplemented": false
+  },
+  "readiness": {
+    "demoMock": true,
+    "production": false,
+    "manualVisualPending": true
+  }
+}

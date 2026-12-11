@@ -1,0 +1,56 @@
+{
+  "executedAt": "2026-11-23T14:18:37.577Z",
+  "mode": "mock",
+  "summary": {
+    "tests": 36,
+    "passed": 36,
+    "failed": 0,
+    "warnings": 0
+  },
+  "scenario": {
+    "brand": "BaptistiniGarage",
+    "operator": "Rafael",
+    "segment": "automotivo",
+    "plan": "professional",
+    "subscriptionStatus": "trial"
+  },
+  "structure": {
+    "tenantProfile": true,
+    "organization": true,
+    "subscription": true,
+    "members": true,
+    "invitations": true,
+    "sessions": true,
+    "securityEvents": true,
+    "onboardingState": true,
+    "accessState": true
+  },
+  "tested": [
+    "onboarding",
+    "brand",
+    "colors",
+    "logo",
+    "professional plan",
+    "members",
+    "invitations",
+    "seat limits",
+    "sessions",
+    "permissions",
+    "legacy organization records",
+    "invalid JSON",
+    "password absence",
+    "token absence"
+  ],
+  "visualTests": {
+    "performed": false,
+    "pendingBreakpoints": ["1440x900","1280x720","768x1024","390x844","320x568"]
+  },
+  "security": {
+    "authentication": "simulated",
+    "billing": "simulated",
+    "passwordStored": false,
+    "tokenStored": false,
+    "externalApiConnected": false,
+    "messageSent": false
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "executedAt": "2026-11-23T13:50:54.032Z",
+  "mode": "mock",
+  "summary": {
+    "passed": 17,
+    "corrected": 3,
+    "warnings": 3,
+    "blocked": 0
+  },
+  "modules": [
+    {"name":"Dashboard","status":"aprovado_com_ressalvas"},
+    {"name":"Ofertas","status":"aprovado"},
+    {"name":"Garimpo","status":"aprovado_com_ressalvas"},
+    {"name":"Lotes","status":"aprovado"},
+    {"name":"Contatos","status":"aprovado"},
+    {"name":"Templates","status":"aprovado"},
+    {"name":"Webhooks","status":"corrigido"},
+    {"name":"Cupons","status":"aprovado"},
+    {"name":"Estatísticas","status":"aprovado"},
+    {"name":"Links","status":"aprovado"},
+    {"name":"Configurações","status":"aprovado"},
+    {"name":"Gerador de ofertas","status":"aprovado"},
+    {"name":"Navegação desktop","status":"aprovado_com_ressalvas"},
+    {"name":"Navegação móvel","status":"aprovado_com_ressalvas"},
+    {"name":"Menu Mais","status":"aprovado"},
+    {"name":"Modais gerais","status":"aprovado"},
+    {"name":"Importações","status":"aprovado_com_ressalvas"},
+    {"name":"Exportações","status":"aprovado_com_ressalvas"},
+    {"name":"Histórico e auditoria","status":"corrigido"},
+    {"name":"Localização pt-BR","status":"corrigido"},
+    {"name":"Sistema visual 3D","status":"aprovado_com_ressalvas"}
+  ],
+  "findings": [
+    {
+      "id":"F-001",
+      "severity":"medium",
+      "module":"Webhooks",
+      "description":"Busca de eventos não aplicava o termo ao texto normalizado.",
+      "corrected":true
+    },
+    {
+      "id":"F-002",
+      "severity":"low",
+      "module":"Histórico de Webhooks",
+      "description":"Códigos técnicos event_created, processed e dead_letter eram exibidos diretamente.",
+      "corrected":true
+    },
+    {
+      "id":"F-003",
+      "severity":"low",
+      "module":"Acessibilidade",
+      "description":"Label sem controle associado e caixas de cupom sem foco/teclado.",
+      "corrected":true
+    }
+  ],
+  "integratedFlow": {
+    "status":"pendente_teste_visual",
+    "realDataUsed":false,
+    "persistedDataChanged":false,
+    "mockMode":true
+  },
+  "security": {
+    "credentialsFound":false,
+    "externalApiCallsFound":false,
+    "messagesSent":0,
+    "contentPublished":0
+  },
+  "readiness": {
+    "channelModeTest": "partial",
+    "criticalOpen":0,
+    "highOpen":0,
+    "manualVisualPending":true
+  }
+}
