@@ -16,3 +16,9 @@ services:
         sync: false
       - key: SHOPEE_APP_SECRET
         sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: WHATSAPP_AUTO_REAL_LIBERADO
+        value: "0"

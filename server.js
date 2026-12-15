@@ -243,10 +243,10 @@ app.get('/api/teste-shopee', (req, res) => {
 });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
-app.get('/api/whatsapp-auto/status', (req, res) => { res.json(whatsappAuto.status()); });
+app.get('/api/whatsapp-auto/status', async (req, res) => { await whatsappAuto.inicializarEstadoRemoto(); res.json(whatsappAuto.status()); });
 app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
-app.post('/api/whatsapp-auto/config', (req, res) => {
-  try { res.json(whatsappAuto.salvarConfig(req.body || {})); }
+app.post('/api/whatsapp-auto/config', async (req, res) => {
+  try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/conectar', async (req, res) => {
@@ -351,6 +351,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   }
 });
 
+whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
 app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });

@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const OfertasRegras = require('./public/js/ofertas-regras.js');
 const supabaseHistorico = require('./supabaseHistorico');
+const loteEstado = require('./loteEstado');
 
 const DIR = path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
@@ -25,7 +26,7 @@ function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'ut
 function gravarJson(arq, valor) { garantirDir(); fs.writeFileSync(arq, JSON.stringify(valor, null, 2), { mode: 0o600 }); }
 
 function configPadrao() {
-  return { enabled: false, pausado: false, grupoJid: '', grupoNome: '', intervaloSegundos: 60, limiteDiario: 30 };
+  return { enabled: false, pausado: false, grupoJid: '', grupoNome: '', intervaloSegundos: 60, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
 }
 function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); }
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
@@ -61,11 +62,11 @@ function status() {
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, grupoNome: cfg.grupoNome,
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
-    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(),
+    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }
-function salvarConfig(parcial) {
+async function salvarConfig(parcial) {
   const cfg = lerConfig();
   if (typeof parcial.enabled === 'boolean') cfg.enabled = parcial.enabled;
   if (typeof parcial.pausado === 'boolean') cfg.pausado = parcial.pausado;
@@ -80,7 +81,20 @@ function salvarConfig(parcial) {
   if (parcial.limiteDiario != null) {
     cfg.limiteDiario = Math.min(100, Math.max(1, parseInt(parcial.limiteDiario, 10) || 30));
   }
+  if (parcial.agendamento && typeof parcial.agendamento === "object") {
+    const ag = parcial.agendamento;
+    const horarios = Array.isArray(ag.horarios) ? ag.horarios.filter((h) => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(h))).slice(0, 2) : [];
+    cfg.agendamento = {
+      ativo: Boolean(ag.ativo),
+      horarios,
+      fuso: "America/Sao_Paulo",
+      proximoLoteEm: ag.proximoLoteEm || null,
+      ultimoLoteEm: ag.ultimoLoteEm || null,
+      ultimoResultado: ag.ultimoResultado || null
+    };
+  }
   gravarJson(ARQ_CONFIG, cfg);
+  await salvarConfigRemota(cfg);
   if (!cfg.enabled) { pararFila = true; desconectarSocket(); }
   if (cfg.pausado) pararFila = true;
   return status();
@@ -145,65 +159,119 @@ function esperar(ms) {
     }, 500);
   });
 }
-async function enviarLote(ofertas, opcoes) {
-  if (!(opcoes && opcoes.simulacao) && process.env.WHATSAPP_AUTO_REAL_LIBERADO !== '1') return { ok: false, erro: 'envio real bloqueado: persistencia em nuvem pendente, apenas simulacao' };
-  const simulacao = !!(opcoes && opcoes.simulacao);
-  const cfg = lerConfig();
-  if (!Array.isArray(ofertas) || !ofertas.length) throw new Error('Nenhuma oferta selecionada para o lote.');
-  if (processando) throw new Error('Ja existe um lote em andamento. Pause ou aguarde terminar.');
-  if (!simulacao) {
-    if (!cfg.enabled) throw new Error('Envio automatico desligado.');
-    if (cfg.pausado) throw new Error('Envio automatico pausado.');
-    if (estadoConexao !== 'conectado' || !sock) throw new Error('WhatsApp nao conectado.');
-    if (!cfg.grupoJid) throw new Error('Escolha explicitamente o grupo de destino antes de enviar.');
-  }
-  processando = true; pararFila = false;
-  const resultados = [];
-  try {
-    for (let i = 0; i < ofertas.length; i++) {
-      const oferta = {
-        titulo: String(ofertas[i].titulo || '').slice(0, 300),
-        msg: mensagemLimpa(ofertas[i].msg),
-        imagem: String(ofertas[i].imagem || ''),
-        link: String(ofertas[i].link || '')
-      };
-      if (pararFila || lerConfig().pausado) { resultados.push({ titulo: oferta.titulo, status: 'pausado' }); break; }
-      if (!simulacao && estadoConexao !== 'conectado') { resultados.push({ titulo: oferta.titulo, status: 'erro', detalhe: 'desconectou; fila parada' }); break; }
-      const modo = simulacao ? 'simulacao' : 'real';
-      const chave = chaveDedupe(modo, cfg.grupoJid || 'simulacao', oferta);
-      const jaEnviado = lerLog().some(function (e) { return e.chave === chave && ((e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') || e.status === 'simulada'); });
-      if (jaEnviado) { resultados.push({ titulo: oferta.titulo, status: 'duplicado_ignorado' }); continue; }
-      if (!simulacao && enviadosHoje() >= cfg.limiteDiario) {
-        registrarLog({ modo: modo, status: 'limite_diario', titulo: oferta.titulo, grupoNome: cfg.grupoNome, chave: chave });
-        resultados.push({ titulo: oferta.titulo, status: 'limite_diario' }); break;
-      }
-      if (!simulacao && verificarOferta) { let ok=false; try { ok = await verificarOferta(oferta); } catch (e) { ok=false; } if (!ok) { registrarLog({ modo: modo, status: 'preco_nao_confirmado', titulo: oferta.titulo, grupoNome: cfg.grupoNome, grupoJid: cfg.grupoJid, chave: chave }); resultados.push({ titulo: oferta.titulo, status: 'preco_nao_confirmado' }); continue; } }
-      try {
-        if (!simulacao) {
-          registrarLog({ modo: modo, status: 'enviando', titulo: oferta.titulo, grupoNome: cfg.grupoNome, grupoJid: cfg.grupoJid, chave: chave });
-        if (oferta.imagem) await sock.sendMessage(cfg.grupoJid, { image: { url: oferta.imagem }, caption: oferta.msg });
-          else await sock.sendMessage(cfg.grupoJid, { text: oferta.msg });
-        }
-        registrarLog({ modo: modo, status: simulacao ? 'simulada' : 'enviada', titulo: oferta.titulo, link: oferta.link, grupoNome: cfg.grupoNome, grupoJid: cfg.grupoJid, chave: chave });
-        resultados.push({ titulo: oferta.titulo, status: simulacao ? 'simulada' : 'enviada' });
-      } catch (e) {
-        ultimoErro = 'Erro ao enviar: ' + (e && e.message ? e.message : 'desconhecido') + '. Fila parada.';
-        estadoConexao = estadoConexao === 'conectado' ? 'erro' : estadoConexao;
-        registrarLog({ modo: modo, status: 'erro', titulo: oferta.titulo, detalhe: ultimoErro, chave: chave });
-        resultados.push({ titulo: oferta.titulo, status: 'erro', detalhe: ultimoErro });
-        break;
-      }
-      if (i < ofertas.length - 1) await esperar(simulacao ? 200 : cfg.intervaloSegundos * 1000);
-    }
-  } finally { processando = false; }
-  return { simulacao: simulacao, resultados: resultados, status: status() };
+// --- Etapa 2 item 1: estado do lote no Supabase ---
+// Com SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY, config/agendamento, itens
+// e contador diario sao do Supabase. Sem as variaveis, cai para o estado
+// local (config.json/log.json), util so para desenvolvimento.
+let promessaEstadoRemoto = null;
+let estadoRemoto = { fonte: "local", carregado: false, erro: null, duvidosasRecuperadas: 0, contadorDiario: null };
+
+function repositorio() {
+  const repo = loteEstado.criarRepositorioSupabase();
+  return repo.configurado ? repo : null;
 }
-/* Vários grupos + modo automático: estrutura preparada, intervalo entre grupos,
-   sem duplicar, revalidação de preço, cupom só oficial registrado.
-   Envio real BLOQUEADO até banco na nuvem + número de teste. */
+
+async function inicializarEstadoRemoto() {
+  const repo = repositorio();
+  if (!repo) { estadoRemoto = { fonte: "local", carregado: true, erro: null, duvidosasRecuperadas: 0, contadorDiario: null }; return estadoRemoto; }
+  if (!promessaEstadoRemoto) {
+    promessaEstadoRemoto = (async () => {
+      const duvidosas = await repo.marcarDuvidosas();
+      const configRemota = await repo.carregarConfig();
+      if (configRemota) gravarJson(ARQ_CONFIG, Object.assign({}, configPadrao(), configRemota));
+      else await repo.salvarConfig(lerConfig());
+      const contador = await repo.contador(loteEstado.diaSaoPaulo());
+      estadoRemoto = { fonte: "supabase", carregado: true, erro: null, duvidosasRecuperadas: duvidosas, contadorDiario: contador };
+      return estadoRemoto;
+    })().catch((erro) => {
+      promessaEstadoRemoto = null;
+      estadoRemoto = { fonte: "supabase", carregado: false, erro: String(erro && erro.message || erro), duvidosasRecuperadas: 0, contadorDiario: null };
+      return estadoRemoto;
+    });
+  }
+  return promessaEstadoRemoto;
+}
+
+async function salvarConfigRemota(cfg) {
+  const repo = repositorio();
+  if (!repo) return;
+  await inicializarEstadoRemoto();
+  await repo.salvarConfig(cfg);
+}
+
+// Reserva local: mesma interface, sobre log.json. So sem Supabase.
+function repositorioLocal(cfg, modo, itens) {
+  const porId = {};
+  itens.forEach((item) => { porId[item.id] = item; });
+  return {
+    fonte: "local",
+    async garantirItens(lista) {
+      return lista.map((item) => ({ id: item.id, status: lerLog().some((r) => r.chave === item.id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa" || r.status === "simulada")) ? "enviada" : "pendente" }));
+    },
+    async reivindicar(id) {
+      if (lerLog().some((r) => r.chave === id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa"))) return false;
+      if (modo === "real") registrarLog({ titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status: "enviando", modo, chave: id });
+      return true;
+    },
+    async atualizarItem(id, status, detalhe) {
+      registrarLog({ titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status, modo, chave: id, detalhe: detalhe || undefined });
+    },
+    async marcarDuvidosas() { marcarDuvidosas(); return 0; },
+    async contador() { return enviadosHoje(); },
+    async incrementarContador() { return enviadosHoje(); }
+  };
+}
+
+async function enviarLote(ofertas, opcoes) {
+  const cfg = lerConfig();
+  const simulacao = Boolean(opcoes && opcoes.simulacao);
+  const modo = simulacao ? "simulacao" : "real";
+  if (processando) throw new Error("Ja existe um lote em andamento.");
+  if (!simulacao) {
+    if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== "1") throw new Error("Envio real bloqueado nesta etapa. Use a simulacao.");
+    if (!cfg.enabled) throw new Error("Envio automatico desativado.");
+    if (cfg.pausado) throw new Error("Envio automatico pausado.");
+    if (estadoConexao !== "conectado" || !sock) throw new Error("WhatsApp nao conectado.");
+    if (!cfg.grupoJid) throw new Error("Grupo de destino nao selecionado.");
+  }
+  await inicializarEstadoRemoto();
+  if (repositorio() && !estadoRemoto.carregado) throw new Error("Estado do lote no Supabase indisponivel: " + estadoRemoto.erro);
+  processando = true;
+  pararFila = false;
+  try {
+    const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta }));
+    const repo = repositorio() || repositorioLocal(cfg, modo, itens);
+    const saida = await loteEstado.processarLote({
+      itens, repositorio: repo, simulacao,
+      limiteDiario: cfg.limiteDiario,
+      intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
+      aguardar: esperar,
+      deveParar: () => pararFila || lerConfig().pausado,
+      antesDeEnviar: async (item) => {
+        if (simulacao || !verificarOferta) return true;
+        try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
+      },
+      enviar: async (item) => {
+        if (simulacao) return;
+        await sock.sendMessage(cfg.grupoJid, { text: mensagemLimpa(item.oferta) });
+      },
+      registrar: async (item, statusFinal) => {
+        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: cfg.grupoNome, grupoJid: cfg.grupoJid, chave: item.id });
+      }
+    });
+    estadoRemoto.contadorDiario = saida.contadorDiario;
+    const titulos = {};
+    itens.forEach((item) => { titulos[item.id] = item.oferta.titulo; });
+    return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario,
+      resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
+        status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
+        motivo: r.motivo || undefined })) };
+  } finally { processando = false; }
+}
+
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
 module.exports = {
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
