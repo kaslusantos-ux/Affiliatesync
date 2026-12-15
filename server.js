@@ -3,6 +3,16 @@
  * Desenvolvido para o VemDescontinhoAí
 */
 const express = require('express');
+const whatsappAuto = require('./whatsappAuto');
+process.env.TZ = 'America/Sao_Paulo';
+// Reconsulta preco/disponibilidade antes de cada envio automatico real.
+whatsappAuto.definirVerificador(async function (oferta) {
+  const preco = Number(oferta.preco);
+  const r = await shopeeApi.buscarOfertasShopee({ keyword: String(oferta.titulo || '').slice(0, 80), page: 1, limit: 10, sortType: 2, listType: 0 });
+  const nodes = r && r.dados && r.dados.data && r.dados.data.productOfferV2 && r.dados.data.productOfferV2.nodes;
+  if (!Array.isArray(nodes) || !nodes.length) return false;
+  return nodes.some(function (n) { const p = Number(n.priceMin || n.price); return isFinite(preco) && isFinite(p) && Math.abs(p - preco) < 0.01; });
+});
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -87,7 +97,7 @@ function paginaLogin(mensagem) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AffiliateSync — Entrar</title>
+<link rel=manifest href=/manifest.webmanifest><link rel=icon type=image/png sizes=192x192 href=/icons/icon-192.png><link rel=apple-touch-icon href=/icons/apple-touch-icon.png><meta name=theme-color content=#7C3AED><title>AffiliateSync — Entrar</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at top left,rgba(124,58,237,.45),transparent 55%),radial-gradient(circle at bottom right,rgba(56,189,248,.35),transparent 55%),#070b1a;color:#f5f3ff;font-family:Arial,Helvetica,sans-serif}
@@ -150,7 +160,7 @@ app.get("/logout", (req, res) => {
     return res.redirect("/login");
 });
 app.use((req, res, next) => {
-    if (req.path === "/health" || req.path === "/login" || req.path === "/logout") return next();
+    if (req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
     if (!PANEL_PASSWORD) {
         if (IS_PRODUCTION) {
             if (req.path.startsWith("/api/")) {
@@ -174,6 +184,7 @@ app.get('/', (req, res) => {
   res.sendFile(INDEX_FILE);
 });
 
+app.get("/api/imagem", async (req,res)=>{try{const u=new URL(String(req.query.url||""));const ok=u.protocol==="https:"&&/(^|\.)(susercontent\.com|shopee\.com\.br|shopeeusercontent\.com)$/.test(u.hostname);if(!ok)return res.status(400).json({erro:"Imagem nao permitida."});const r=await fetch(u,{headers:{"User-Agent":"Mozilla/5.0","Referer":"https://shopee.com.br/"}});if(!r.ok)return res.status(502).json({erro:"Falha ao buscar imagem."});const ct=r.headers.get("content-type")||"";if(!ct.startsWith("image/"))return res.status(502).json({erro:"Arquivo nao e imagem."});const buf=Buffer.from(await r.arrayBuffer());if(buf.length>8000000)return res.status(413).json({erro:"Imagem grande demais."});res.set("Content-Type",ct);res.set("Cache-Control","private, max-age=3600");res.send(buf)}catch(e){res.status(502).json({erro:"Falha ao buscar imagem."})}});
 app.get('/api/status', (req, res) => {
   res.json({ 
     status: 'Online', 
@@ -231,6 +242,52 @@ app.get('/api/teste-shopee', (req, res) => {
   res.json(oferta);
 });
 
+// --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
+app.get('/api/whatsapp-auto/status', (req, res) => { res.json(whatsappAuto.status()); });
+app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
+app.post('/api/whatsapp-auto/config', (req, res) => {
+  try { res.json(whatsappAuto.salvarConfig(req.body || {})); }
+  catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.post('/api/whatsapp-auto/conectar', async (req, res) => {
+  try { res.json(await whatsappAuto.conectar()); }
+  catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.post('/api/whatsapp-auto/desconectar', async (req, res) => {
+  try { res.json(await whatsappAuto.desconectar(!!(req.body && req.body.apagarSessao))); }
+  catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.get('/api/whatsapp-auto/grupos', async (req, res) => {
+  try { res.json({ grupos: await whatsappAuto.listarGrupos() }); }
+  catch (e) { res.status(400).json({ erro: e.message }); }
+});
+app.post('/api/whatsapp-auto/enviar-lote', async (req, res) => {
+  try {
+    const corpo = req.body || {};
+    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { simulacao: !!corpo.simulacao }));
+  } catch (e) { res.status(400).json({ erro: e.message }); }
+});
+
+app.post('/api/resolver-link', async (req, res) => {
+  try {
+    const url = String((req.body && req.body.url) || '');
+    const u = new URL(url);
+    if (!/(shopee|shp\.ee|mercadolivre|meli\.la)/i.test(u.hostname)) return res.status(400).json({ erro: 'Link não é da Shopee nem do Mercado Livre.' });
+    let finalUrl = url, html = '';
+    try {
+      const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' }, signal: AbortSignal.timeout(12000) });
+      finalUrl = r.url || url;
+      html = (await r.text()).slice(0, 400000);
+    } catch (e) {}
+    const texto = finalUrl + ' ' + url;
+    const m = texto.match(/i\.(\d+)\.(\d+)/) || texto.match(/\/product\/(\d+)\/(\d+)/);
+    const shopId = m ? m[1] : (new URL(finalUrl).searchParams.get('shopid') || '');
+    const itemId = m ? m[2] : (new URL(finalUrl).searchParams.get('itemid') || '');
+    const og = (prop) => { const mm = html.match(new RegExp('property=["\']og:' + prop + '["\'][^>]*content=["\']([^"\']+)', 'i')) || html.match(new RegExp('content=["\']([^"\']+)["\'][^>]*property=["\']og:' + prop, 'i')); return mm ? mm[1] : ''; };
+    const precoMeta = (html.match(/property=["']product:price:amount["'][^>]*content=["']([\d.,]+)/i) || [])[1] || '';
+    res.json({ finalUrl, shopId, itemId, titulo: og('title'), imagem: og('image'), preco: precoMeta });
+  } catch (e) { res.status(400).json({ erro: 'Não foi possível resolver este link.' }); }
+});
 app.get('/api/shopee/status', (req, res) => {
   const configurada = Boolean(
     process.env.SHOPEE_APP_ID?.trim() &&
@@ -284,7 +341,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   }
 
   try {
-    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, subIds);
+    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, (Array.isArray(subIds) && subIds.length) ? subIds : ["affiliatesync", "whatsapp"]);
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
     }

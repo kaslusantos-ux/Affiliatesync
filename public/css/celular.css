@@ -1,0 +1,342 @@
+/* AffiliateSync - CELULAR VERTICAL (travado, revisado em 14/12/2026)
+   Pensado como aplicativo de celular em pe: UMA coluna, botoes grandes
+   empilhados em largura total, cards um abaixo do outro, rolagem inteira.
+   Faixa exclusiva: ate 640px. Nenhuma regra fora deste @media.
+   Ajuste de celular se faz SOMENTE aqui; nao mexe em tablet/notebook. */
+@media (max-width: 640px) {
+  * { box-sizing: border-box; }
+  html, body { height: auto !important; min-height: 100%; overflow-x: hidden !important; overflow-y: auto !important; }
+  body { display: block !important; font-size: 16px; line-height: 1.5; }
+  .sidebar { display: none !important; }
+  main, .main, .content, .main-content {
+    width: 100% !important; max-width: 100% !important; margin: 0 !important;
+    height: auto !important; min-height: 100dvh; overflow: visible !important;
+    padding: 88px 16px 124px !important;
+  }
+  section { width: 100% !important; max-width: 100% !important; padding-left: 0 !important; padding-right: 0 !important; }
+  h1 { font-size: 26px !important; line-height: 1.15 !important; overflow-wrap: break-word; }
+  h2 { font-size: 22px !important; line-height: 1.2 !important; }
+  h3 { font-size: 19px !important; line-height: 1.25 !important; }
+  p, li, span, div { overflow-wrap: break-word; }
+  img { max-width: 100% !important; height: auto; }
+
+  /* Topo: sino + perfil, sem sobrepor o conteudo */
+  #topoDireita {
+    position: fixed !important; top: 0 !important; left: 0 !important; right: 0 !important;
+    width: 100% !important; max-width: 100% !important; height: 72px;
+    display: flex !important; align-items: center; gap: 10px; padding: 8px 14px !important;
+    margin: 0 !important; z-index: 1200; background: rgba(10,14,32,.96) !important;
+    backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,.12);
+  }
+  #topoDireita > button:first-child { flex: 0 0 48px !important; width: 48px !important; height: 48px !important; min-height: 48px !important; border-radius: 50% !important; padding: 0 !important; }
+  #topoDireita > button:last-child { flex: 1 1 auto !important; min-width: 0 !important; width: auto !important; height: 56px !important; min-height: 56px !important; display: flex !important; align-items: center; gap: 8px; text-align: left; padding: 4px 12px !important; overflow: hidden !important; }
+  #topoDireita > button:last-child * { font-size: 12px !important; line-height: 1.15 !important; white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; min-width: 0 !important; }
+
+  /* Uma coluna de verdade: toda grade vira 1 coluna, cards um abaixo do outro */
+  main [class*='grid'], .stats-grid, .dashboard-grid, .shopee-search-results,
+  .resultados, .offers-grid, .cards-grid, .form-grid, .form-row, .links-form-grid {
+    display: grid !important; grid-template-columns: minmax(0,1fr) !important;
+    gap: 14px !important; width: 100% !important; max-width: 100% !important;
+  }
+  main [class*='-card'], .stat-card, .kpi-card {
+    width: 100% !important; max-width: 100% !important; margin: 0 0 14px !important; padding: 18px !important;
+  }
+  /* Linhas de acoes/abas/filtros empilham, nada espremido lado a lado */
+  main [class*='-actions'], main [class*='-row'], main [class*='-tabs'],
+  main [class*='-toolbar'], main [class*='-filters'], .hero-actions, .shopee-search-controls {
+    display: flex !important; flex-direction: column !important; align-items: stretch !important;
+    gap: 12px !important; width: 100% !important; max-width: 100% !important;
+  }
+
+  /* Botoes grandes de polegar, empilhados em largura total */
+  main button, section button, .modal-card button {
+    width: 100% !important; max-width: 100% !important; min-height: 56px !important;
+    display: flex !important; align-items: center; justify-content: center; gap: 8px;
+    padding: 14px 18px !important; margin: 0 0 12px !important; font-size: 16px !important;
+    line-height: 1.25 !important; text-align: center; white-space: normal !important;
+  }
+  main button[aria-label^='Fechar'], .modal-card button[aria-label^='Fechar'] {
+    width: 48px !important; min-height: 48px !important; margin-left: auto !important; padding: 0 !important;
+  }
+  main a[class*='btn'], main a[class*='button'] {
+    display: flex !important; width: 100% !important; min-height: 56px !important;
+    align-items: center; justify-content: center; padding: 14px 18px !important; margin: 0 0 12px !important;
+  }
+
+  /* Busca em largura total, empilhada: campo em cima, Buscar embaixo */
+  .search-bar, main .search-bar, .main-content .search-bar, section .search-bar, .topbar .search-bar {
+    display: flex !important; flex-direction: column !important; align-items: stretch !important;
+    gap: 10px !important; width: 100% !important; max-width: 100% !important; margin: 0 0 16px !important;
+  }
+  .search-bar input, .search-bar select, main .search-bar input, .main-content .search-bar input { width: 100% !important; min-width: 0 !important; height: 56px !important; margin: 0 !important; }
+  .search-bar button, main .search-bar button, .main-content .search-bar button { width: 100% !important; min-width: 0 !important; height: 56px !important; min-height: 56px !important; margin: 0 !important; }
+
+  /* Campos empilhados em largura total */
+  label { display: block; width: 100%; margin: 0 0 6px; font-size: 15px; }
+  input:not([type='checkbox']):not([type='radio']), select, textarea {
+    width: 100% !important; max-width: 100% !important; min-height: 56px; padding: 14px 16px !important;
+    margin: 0 0 14px !important; font-size: 16px !important;
+  }
+  textarea { min-height: 120px; }
+  input[type='checkbox'], input[type='radio'] { width: 24px !important; height: 24px !important; flex: 0 0 24px; }
+
+  /* Dashboard vertical: titulo, texto, botoes empilhados, logo contida */
+  .hero-banner { display: block !important; width: 100% !important; max-width: 100% !important; min-height: 0 !important; padding: 20px !important; }
+  .hero-banner h1, .hero-title { font-size: 28px !important; line-height: 1.12 !important; word-break: keep-all; }
+  .hero-art, .hero-bag, .hero-visual { min-height: 0 !important; height: auto !important; width: 100% !important; max-width: 100% !important; margin: 14px auto 0 !important; text-align: center; }
+  img[alt='Logo oficial do AffiliateSync'] { width: 118px !important; max-width: 48% !important; height: auto !important; aspect-ratio: auto !important; padding: 6px !important; margin: 0 auto !important; }
+  .hero-banner button { width: 100% !important; min-height: 56px !important; }
+
+  .modal-card { width: calc(100vw - 24px) !important; max-width: calc(100vw - 24px) !important; max-height: calc(100dvh - 32px) !important; overflow-y: auto !important; padding: 20px !important; }
+  table { width: 100% !important; max-width: 100% !important; font-size: 14px; }
+  [class*='table-wrap'], [class*='table-container'] { overflow-x: auto !important; max-width: 100% !important; }
+
+  /* Navegacao inferior fixa: Dashboard, Garimpo, criar central, Ofertas, Mais */
+  #navCelular {
+    position: fixed !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+    width: 100% !important; max-width: 100% !important; height: calc(80px + env(safe-area-inset-bottom)) !important;
+    padding: 8px 6px calc(8px + env(safe-area-inset-bottom)) !important;
+    display: grid !important; grid-template-columns: repeat(5, minmax(0,1fr)) !important; align-items: end; gap: 2px !important;
+    z-index: 1200; background: rgba(10,14,32,.97) !important; border-top: 1px solid rgba(255,255,255,.14);
+  }
+  #navCelular button {
+    display: flex !important; flex-direction: column !important; align-items: center; justify-content: center; gap: 3px;
+    width: 100% !important; min-width: 0 !important; height: 64px !important; min-height: 64px !important;
+    padding: 6px 2px !important; margin: 0 !important; border: 0 !important; border-radius: 14px !important;
+    background: transparent !important; box-shadow: none !important; font-size: 11px !important; line-height: 1.1 !important;
+  }
+  #navCelular button.ativo, #navCelular button[aria-current='page'] { background: rgba(56,189,248,.16) !important; }
+  #navCelular button[data-acao='criar'], #navCelular button[aria-label='Criar oferta'] {
+    width: 60px !important; height: 60px !important; min-height: 60px !important; margin: 0 auto 14px !important;
+    border-radius: 50% !important; font-size: 30px !important; line-height: 1 !important;
+    background: linear-gradient(135deg,#7c3aed,#06b6d4) !important; color: #fff !important;
+    box-shadow: 0 10px 24px rgba(56,189,248,.35) !important;
+  }
+}
+
+/* Alinhamento mínimo (print do Lucas) — sem redesenho; modelos mobile vêm à noite.
+   Só ambiente celular: respiro lateral consistente, logo equilibrado e
+   fim da página acima da navegação inferior. */
+html[data-ambiente="celular"] { --cel-respiro: 16px; --cel-nav-inferior: 92px; scroll-padding-bottom: calc(var(--cel-nav-inferior) + env(safe-area-inset-bottom, 0px)); }
+html[data-ambiente="celular"] main,
+html[data-ambiente="celular"] .main-content {
+  box-sizing: border-box; max-width: 100%;
+  padding-left: var(--cel-respiro) !important;
+  padding-right: var(--cel-respiro) !important;
+  padding-bottom: calc(var(--cel-nav-inferior) + env(safe-area-inset-bottom, 0px) + 32px) !important;
+}
+html[data-ambiente="celular"] .page-section { box-sizing: border-box; max-width: 100%; padding-left: 0 !important; padding-right: 0 !important; }
+html[data-ambiente="celular"] .page-section > h1:first-child { margin-left: 0 !important; margin-right: 0 !important; }
+html[data-ambiente="celular"] .hero-banner,
+html[data-ambiente="celular"] .chart-container,
+html[data-ambiente="celular"] .dashboard-grid,
+html[data-ambiente="celular"] .stat-card { box-sizing: border-box; max-width: 100%; margin-left: 0 !important; margin-right: 0 !important; }
+html[data-ambiente="celular"] .hero-banner { padding: 20px 18px !important; gap: 14px !important; }
+html[data-ambiente="celular"] .hero-visual {
+  width: min(220px, 72vw) !important; aspect-ratio: auto !important;
+  min-height: 0 !important; margin: 2px auto 0 !important; padding: 10px !important;
+}
+html[data-ambiente="celular"] .hero-visual img,
+html[data-ambiente="celular"] img[alt="Logo oficial do AffiliateSync"] {
+  width: min(190px, 64vw) !important; height: auto !important;
+  max-height: 190px !important; object-fit: contain !important; margin: 0 auto !important;
+}
+html[data-ambiente="celular"] .page-section > *:last-child { margin-bottom: 8px; }
+
+/* Garimpo no celular: nichos/filtros menores, 3 por linha (2 em telas bem estreitas).
+   Altura perto do botão Buscar (56px), toque confortável, texto sem cortar.
+   Botões principais (.btn-oficial-grande, .btn-primary) continuam grandes. */
+html[data-ambiente="celular"] #nichosGarimpo,
+html[data-ambiente="celular"] #geradorNichos,
+html[data-ambiente="celular"] #waNichos,
+html[data-ambiente="celular"] div:has(> .nicho-chip),
+html[data-ambiente="celular"] div:has(> .settings-chip) {
+  display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 8px !important; width: 100% !important; max-width: 100% !important; box-sizing: border-box;
+}
+@media (max-width: 340px) {
+  html[data-ambiente="celular"] #nichosGarimpo,
+  html[data-ambiente="celular"] #geradorNichos,
+  html[data-ambiente="celular"] #waNichos,
+  html[data-ambiente="celular"] div:has(> .nicho-chip),
+  html[data-ambiente="celular"] div:has(> .settings-chip) { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
+html[data-ambiente="celular"] .nicho-chip,
+html[data-ambiente="celular"] .settings-chip,
+html[data-ambiente="celular"] .promo-btn {
+  width: auto !important; max-width: 100% !important; min-width: 0 !important;
+  min-height: 48px !important; height: auto !important;
+  padding: 8px 6px !important; margin: 0 !important;
+  font-size: 13px !important; line-height: 1.15 !important; font-weight: 700;
+  white-space: normal !important; overflow-wrap: break-word; text-align: center;
+  border-radius: 12px !important; box-sizing: border-box;
+}
+html[data-ambiente="celular"] .btn-sec,
+html[data-ambiente="celular"] .btn-oficial-sec {
+  min-height: 48px !important; height: auto !important;
+  padding: 9px 14px !important; font-size: 14px !important; line-height: 1.2 !important;
+  max-width: 100% !important; white-space: normal !important; overflow-wrap: break-word;
+  border-radius: 12px !important; box-sizing: border-box;
+}
+
+/* Mobile Garimpo: padrao unico cartao/botao/campo, somente ate 640px */
+@media (max-width:640px){
+.main-content:has(#garimpoRealTopo){--margem-mobile:16px;--cartao-mobile:16px;display:flex;flex-direction:column;width:100%;max-width:100%;box-sizing:border-box;overflow-x:hidden;padding:16px 16px calc(96px + env(safe-area-inset-bottom))!important}
+.main-content:has(#garimpoRealTopo)>*{box-sizing:border-box;min-width:0;max-width:100%}
+.main-content:has(#garimpoRealTopo) .topbar{order:-1;width:100%;margin:0 0 16px;padding:0}
+.main-content:has(#garimpoRealTopo) .search-bar{position:relative;width:100%;margin:0;box-sizing:border-box}
+.main-content:has(#garimpoRealTopo) .search-bar .search-icon{left:16px}
+.main-content:has(#garimpoRealTopo) #buscaTopo{width:100%;height:48px;box-sizing:border-box;padding-left:44px!important;font-size:16px}
+.main-content:has(#garimpoRealTopo) .busca-topo-btn{min-height:44px}
+#garimpoRealTopo{width:auto;max-width:100%;box-sizing:border-box;margin:0 0 24px!important;padding:16px!important;overflow-x:hidden}
+#garimpoRealTopo *,#garimpoRealTopo *::before,#garimpoRealTopo *::after{box-sizing:border-box;min-width:0}
+#garimpoRealTopo h2{margin:0 0 8px}
+#garimpoRealTopo>p{margin:0 0 16px}
+#garimpoRealTopo input,#garimpoRealTopo select{width:100%;max-width:100%;height:48px;margin:0;padding:0 16px;font-size:16px}
+#garimpoRealTopo .campo-link{display:grid!important;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;margin:12px 0 0!important}
+#garimpoRealTopo .campo-link input{flex:none!important;min-width:0!important}
+#garimpoRealTopo .campo-link button{width:100%;min-height:44px;margin:0}
+#garimpoNichos{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0!important}
+#garimpoNichos .nicho-chip{width:auto!important;min-height:36px;padding:8px 12px!important;font-size:13px;line-height:1.2;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#garimpoNichos .nicho-chip.ativo,#garimpoNichos .nicho-chip[aria-pressed="true"]{background:linear-gradient(90deg,#7c3aed,#06b6d4)!important}
+#garimpoRealBuscar{display:block;width:100%;min-height:48px;margin:16px 0 0}
+#garimpoRealBuscar+button{display:block;width:100%;min-height:44px;margin:8px 0 0;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#garimpoRealStatus{margin:12px 0 0!important}
+#garimpoRealResultados{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px}
+#garimpoRealResultados:empty{margin-top:0}
+#garimpoRealResultados>div{width:auto!important;max-width:100%;margin:0!important;padding:16px!important}
+#garimpoRealResultados button{min-height:44px}
+#garimpoRealTopo label{display:block;margin:16px 0 8px}
+#garimpoBarraAcao{bottom:calc(88px + env(safe-area-inset-bottom))!important;width:100%;padding:12px!important}
+#garimpoRealFila{margin-top:24px}
+#garimpoRealFila h3{margin:0 0 8px}
+#garimpoRealFila>p{margin:0 0 12px}
+#garimpoRealFila .fila-controles{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;align-items:end;margin:12px 0!important}
+#garimpoRealFila .fila-controles label{display:block;margin:0 0 8px}
+#garimpoRealFila .fila-controles input{width:100%;height:48px;padding:0 12px;font-size:16px}
+#garimpoRealFila .fila-controles button{width:100%;min-height:44px;margin:0}
+#garimpoRealFila .fila-controles .btn-oficial-grande{min-height:48px}
+#garimpoRealFila .fila-controles .btn-sec{background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#garimpoRealFila .fila-item{display:grid!important;grid-template-columns:24px 64px minmax(0,1fr);column-gap:12px;row-gap:12px;align-items:start;padding:16px!important;margin:0 0 12px!important}
+#garimpoRealFila .fila-item>input[type="checkbox"]{width:24px;height:24px;margin:0;padding:0}
+#garimpoRealFila .fila-item>img{width:64px!important;height:64px!important;object-fit:cover}
+#garimpoRealFila .fila-item-conteudo{display:contents!important}
+#garimpoRealFila .fila-item-conteudo>strong{grid-column:3;overflow-wrap:anywhere}
+#garimpoRealFila .fila-item-preco{grid-column:3} #garimpoRealFila .fila-item-conteudo>details{grid-column:3;margin:0} #garimpoRealFila .fila-item>img{grid-row:1/4}
+#garimpoRealFila .fila-item-acoes{grid-column:1/-1;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0!important}
+#garimpoRealFila .fila-item-acoes button{width:100%;min-height:44px;margin:0;padding:8px 4px!important;font-size:13px;line-height:1.2;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#garimpoRealFila .fila-auto{margin:16px 0 0!important;padding:16px!important}
+#garimpoRealFila .fila-auto button{width:100%;min-height:44px;margin-top:12px}
+#garimpoRealFila .fila-item-preco br{display:none}
+}
+@media (max-width:640px){
+#garimpoRealTopo button{margin-left:0!important;margin-right:0!important}
+#nichosGarimpo,#garimpoNichos{display:flex!important;flex-wrap:wrap!important;gap:8px!important;margin:16px 0!important}
+#garimpoRealTopo .nicho-chip{display:inline-flex!important;align-items:center;width:auto!important;min-height:36px!important;margin:0!important;padding:8px 12px!important;font-size:13px!important}
+#garimpoRealTopo button.btn-oficial-sec{background:rgba(124,58,237,.22)!important;box-shadow:none!important;min-height:44px!important}
+#garimpoRealFila .fila-item>input[type="checkbox"]{grid-column:1;grid-row:1}
+#garimpoRealFila .fila-item>img{grid-column:2;grid-row:1/4}
+#garimpoRealFila .fila-item-conteudo>strong{grid-row:1}
+#garimpoRealFila .fila-item-preco{grid-row:2}
+#garimpoRealFila .fila-item-conteudo>details{grid-row:3}
+#garimpoRealFila .fila-item-acoes{grid-row:4}
+#garimpoRealFila .fila-item-acoes button{min-height:44px!important;margin:0!important}
+#garimpoRealFila .fila-controles button{min-height:44px!important;margin:0!important}
+}
+@media (max-width:640px){
+#garimpoRealFila .fila-item{grid-template-columns:24px 56px minmax(0,1fr)}
+#garimpoRealFila .fila-item>img{width:56px!important;height:56px!important}
+#garimpoRealFila .fila-item-conteudo>strong{font-size:15px;line-height:1.3}
+#garimpoRealFila .fila-item-acoes button{font-size:12px!important;padding:8px 2px!important}
+}
+@media (max-width:640px){
+.main-content:has(#garimpoRealTopo)>.search-bar{order:-1!important;margin:0 0 16px!important}
+.main-content:has(#garimpoRealTopo)>.search-bar input{height:48px!important;min-height:48px!important;padding-left:44px!important}
+.main-content:has(#garimpoRealTopo)>.search-bar button{height:44px!important;min-height:44px!important;margin:0!important}
+}
+
+/* Garimpo celular: ajustes pedidos apos teste no aparelho */
+@media (max-width:640px){
+.main-content:has(#garimpoRealTopo)>.topbar{order:-1!important;display:grid!important;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;height:auto!important;min-height:0!important;margin:0 0 16px!important;padding:0!important;overflow:visible!important}
+.main-content:has(#garimpoRealTopo) .search-bar{position:relative;display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:auto!important;margin:0!important}
+.main-content:has(#garimpoRealTopo) .search-bar input{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding-left:44px!important}
+.main-content:has(#garimpoRealTopo) .search-bar button{width:auto!important;min-width:88px;height:48px!important;min-height:48px!important;margin:0!important;padding:0 16px!important}
+#garimpoRealFila .fila-controles{align-items:end!important}
+#garimpoRealFila .fila-controles button{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:8px!important;font-size:13px!important;line-height:1.2!important;align-self:end!important}
+}
+@media (max-width:640px){.main-content:has(#garimpoRealTopo){padding-top:88px!important}}
+@media (max-width:640px){#garimpoRealFila .fila-controles input{height:48px!important;padding:0 8px!important;font-size:14px!important}}
+
+/* Padrao mobile unico aprovado: Dashboard, Ofertas, Cupons, Lotes, Gerador e Mais */
+@media (max-width:640px){
+html[data-ambiente="celular"] body{overflow-x:hidden!important}
+.main-content{display:flex!important;flex-direction:column;width:100%!important;max-width:100%!important;box-sizing:border-box!important;overflow-x:hidden!important;padding:88px 16px calc(104px + env(safe-area-inset-bottom))!important}
+.main-content>*,.main-content section,.main-content .card{box-sizing:border-box!important;min-width:0!important;max-width:100%!important}
+.main-content>.topbar{order:-1!important;display:grid!important;grid-template-columns:minmax(0,1fr);gap:12px;width:100%;height:auto!important;min-height:0!important;margin:0 0 16px!important;padding:0!important;overflow:visible!important}
+.main-content .search-bar{position:relative;display:grid!important;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;width:100%;height:auto!important;margin:0!important}
+.main-content .search-bar .search-icon{left:16px!important}
+.main-content .search-bar input{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding-left:44px!important;font-size:16px!important}
+.main-content .search-bar button{width:auto!important;min-width:88px;height:48px!important;min-height:48px!important;margin:0!important;padding:0 16px!important}
+.main-content section,.main-content .card,.main-content .hero-banner,.main-content .stat-card{width:auto!important;max-width:100%!important;margin:0 0 16px!important;padding:16px!important}
+.main-content h1{margin:0 0 12px!important}.main-content h2,.main-content h3{margin:0 0 8px!important}.main-content p{margin:0 0 12px!important}
+.main-content button,.modal-card button{margin:0!important;min-height:44px!important;box-sizing:border-box!important}
+.main-content .btn-oficial-grande,.main-content .promo-btn,.modal-card .promo-btn{height:48px!important;min-height:48px!important}
+.main-content .btn-oficial-sec,.main-content .btn-sec,.modal-card .btn-oficial-sec,.modal-card .btn-sec{height:48px!important;min-height:48px!important;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+.main-content input:not([type="checkbox"]):not([type="radio"]),.main-content select,.main-content textarea,.modal-card input:not([type="checkbox"]):not([type="radio"]),.modal-card select,.modal-card textarea{width:100%!important;max-width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:0 16px!important;font-size:16px!important;box-sizing:border-box!important}
+.main-content textarea,.modal-card textarea{height:auto!important;min-height:96px!important;padding:12px 16px!important}
+.main-content label,.modal-card label{display:grid!important;gap:8px;margin:0 0 12px!important;font-size:14px!important;line-height:1.3!important}
+.hero-banner{display:block!important}.hero-banner button{display:block;width:100%!important;height:48px!important;margin:8px 0 0!important}.hero-banner button+button{background:rgba(124,58,237,.22)!important;box-shadow:none!important}.hero-art,.hero-bag,.hero-visual{margin:16px auto 0!important;text-align:center!important}
+.stats-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:12px!important;margin:0 0 16px!important}.stat-card{margin:0!important}.dashboard-grid{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:16px!important}
+.fila-controles{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:8px!important;align-items:end!important;margin:12px 0!important}
+.fila-controles label{display:grid!important;gap:8px!important;margin:0!important;font-size:13px!important;line-height:1.25!important}
+.fila-controles input{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:0 8px!important;font-size:14px!important;box-sizing:border-box!important}
+.fila-controles button{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:8px!important;font-size:13px!important;line-height:1.2!important;align-self:end!important}
+.fila-item{display:grid!important;grid-template-columns:24px 56px minmax(0,1fr)!important;column-gap:12px!important;row-gap:12px!important;align-items:start!important;padding:16px!important;margin:0 0 12px!important;box-sizing:border-box!important;max-width:100%!important}
+.fila-item>input[type="checkbox"]{grid-column:1;grid-row:1;width:24px!important;height:24px!important;margin:0!important}.fila-item>img{grid-column:2;grid-row:1/4;width:56px!important;height:56px!important;object-fit:cover}
+.fila-item-conteudo{display:contents!important}.fila-item-conteudo>strong{grid-column:3;grid-row:1;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.fila-item-preco{grid-column:3;grid-row:2}.fila-item-preco br{display:none}.fila-item-conteudo>details{grid-column:3;grid-row:3;margin:0!important}
+.fila-item-acoes{grid-column:1/-1;grid-row:4;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;margin:0!important}.fila-item-acoes button{width:100%!important;height:44px!important;min-height:44px!important;margin:0!important;padding:8px 2px!important;font-size:12px!important;line-height:1.2!important;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+.fila-auto{margin:16px 0 0!important;padding:16px!important;box-sizing:border-box!important;max-width:100%!important}.fila-auto button{width:100%!important;height:48px!important;margin:8px 0 0!important}.fila-auto details{margin:12px 0!important}.fila-auto summary{min-height:44px;display:flex;align-items:center;cursor:pointer}
+.modal-card{width:calc(100vw - 32px)!important;max-width:calc(100vw - 32px)!important;max-height:calc(100dvh - 32px)!important;overflow-y:auto!important;padding:16px!important;margin:16px!important;box-sizing:border-box!important}
+#modalGerador .modal-card{margin:16px!important}.modal-card .modal-close,.modal-card button[aria-label^="Fechar"]{width:44px!important;min-width:44px!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0!important;flex:0 0 44px!important}
+#modalGerador .shopee-search{padding:16px!important;margin:0 0 16px!important;box-sizing:border-box!important;max-width:100%!important}
+#modalGerador .campo-link{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important;width:100%!important;margin:12px 0 0!important}
+#modalGerador .campo-link input{width:100%!important;height:48px!important;margin:0!important}
+#modalGerador .campo-link button,#modalGerador #btnBuscarShopee{width:100%!important;height:48px!important;min-height:48px!important;margin:8px 0 0!important}
+#modalGerador .campo-link button{background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#geradorNichos{display:flex!important;flex-wrap:wrap!important;gap:8px!important;margin:12px 0!important}#geradorNichos button,.nicho-chip{display:inline-flex!important;align-items:center;width:auto!important;height:36px!important;min-height:36px!important;margin:0!important;padding:8px 12px!important;font-size:13px!important;background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+.modal-card>button,.modal-card .promo-btn{width:100%!important;height:48px!important;margin:8px 0 0!important}
+#navCelular{position:fixed!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;box-sizing:border-box!important;display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:8px!important;padding:8px 16px calc(8px + env(safe-area-inset-bottom))!important}
+#navCelular button{width:100%!important;height:56px!important;min-height:56px!important;margin:0!important;padding:4px 2px!important;font-size:14px!important;line-height:1.2!important}
+#navCelular #navCelularCriar{font-size:28px!important;line-height:1!important}
+#navCelularMais{position:fixed!important;left:0!important;right:0!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;width:100%!important;max-width:100%!important;max-height:70dvh!important;overflow-y:auto!important;box-sizing:border-box!important;margin:0!important;padding:16px!important;border-radius:16px 16px 0 0!important}
+#navCelularMais button{display:block!important;width:100%!important;height:48px!important;min-height:48px!important;margin:0 0 8px!important;padding:0 16px!important;font-size:16px!important;text-align:left!important}#navCelularMais button:last-child{margin-bottom:0!important}
+}
+@media (max-width:640px){
+html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular"] .main-content .btn-oficial-sec{background:rgba(124,58,237,.22)!important;box-shadow:none!important}
+#navCelular button{min-width:0!important;overflow:hidden!important}#navCelular button span{display:block;font-size:12px!important;line-height:1.2!important}#navCelular #navCelularCriar{width:56px!important;height:56px!important;justify-self:center!important;border-radius:50%!important}
+}
+@media (max-width:640px){#navCelular{align-items:end!important}#navCelular button{align-self:end!important;transform:none!important;margin:0!important}#navCelular button[data-acao="criar"],#navCelular #navCelularCriar{width:56px!important;height:56px!important;min-height:56px!important;margin:0 auto!important}}
+@media (max-width:640px){
+#navCelular>button:nth-child(1){grid-column:1!important;grid-row:1!important}#navCelular>button:nth-child(2){grid-column:2!important;grid-row:1!important}#navCelular>button:nth-child(3){grid-column:3!important;grid-row:1!important}#navCelular>button:nth-child(4){grid-column:4!important;grid-row:1!important}#navCelular>button:nth-child(5){grid-column:5!important;grid-row:1!important}
+#navCelularMenu{position:fixed!important;left:0!important;right:0!important;bottom:calc(72px + env(safe-area-inset-bottom))!important;width:100%!important;max-width:100%!important;max-height:70dvh!important;overflow-y:auto!important;box-sizing:border-box!important;margin:0!important;padding:16px!important;border-radius:16px 16px 0 0!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important}
+#navCelularMenu button{display:block!important;width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:0 16px!important;font-size:16px!important;text-align:left!important}
+}
+@media (max-width:640px){html[data-ambiente="celular"] #navCelular{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr))!important;gap:8px!important}html[data-ambiente="celular"] #navCelular>button{position:static!important;transform:none!important}}
+@media (max-width:640px){#geradorNichos button,.nicho-chip{flex:1 1 auto!important;max-width:100%!important;white-space:normal!important;text-align:center!important;justify-content:center!important}#navCelular button span{font-size:11px!important}#navCelular button{padding:4px 0!important}}
+@media (max-width:640px){
+.hero-banner img,.main-content img[alt*="Logo oficial"]{display:block!important;width:min(72%,260px)!important;height:auto!important;margin:16px auto 0!important;background:transparent!important;object-fit:contain!important}
+#modalGerador .modal-card{max-height:100dvh!important;margin:0!important;padding:16px 16px calc(104px + env(safe-area-inset-bottom))!important}
+.main-content .search-bar{grid-template-columns:minmax(0,1fr) 88px!important;gap:8px!important;width:100%!important;box-sizing:border-box!important}
+.main-content .search-bar .search-icon{left:16px!important;width:20px!important;height:20px!important}
+.main-content .search-bar input{padding-left:48px!important;padding-right:12px!important}
+.main-content .search-bar button{width:88px!important;min-width:88px!important;padding:0 12px!important}
+}
+@media (max-width:640px){div:has(>img[alt="Logo oficial do AffiliateSync"]){height:168px!important;overflow:hidden!important;display:flex!important;align-items:center!important;justify-content:center!important;padding:0!important;background:transparent!important;border:none!important;box-shadow:none!important}div:has(>img[alt="Logo oficial do AffiliateSync"])>img{width:min(540px,175%)!important;max-width:none!important;flex:none!important;background:transparent!important}}
+@media (max-width:640px){.main-content .search-bar{display:grid!important;grid-template-columns:minmax(0,1fr) 88px!important;gap:8px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;position:relative!important;margin-left:0!important;margin-right:0!important;padding:0!important}.main-content .search-bar input{width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:48px!important;padding-right:12px!important}.main-content .search-bar .search-icon{position:absolute!important;left:16px!important;top:50%!important;transform:translateY(-50%)!important;width:20px!important;height:20px!important;display:flex!important;align-items:center!important;justify-content:center!important;pointer-events:none!important;z-index:2!important}.main-content .search-bar button{width:88px!important;min-width:88px!important;max-width:88px!important;box-sizing:border-box!important;margin:0!important}#navCelular>button.nav-celular-ativa,#navCelularMenu button.nav-celular-ativa{background:rgba(124,58,237,.38)!important;color:#fff!important;font-weight:700!important;border-radius:12px!important;box-shadow:inset 0 0 0 1px rgba(167,139,250,.7),0 4px 14px rgba(124,58,237,.5)!important}}
+@media (max-width:640px){.search-bar{display:grid!important;grid-template-columns:minmax(0,1fr) 88px!important;gap:8px!important;width:calc(100% - 32px)!important;max-width:calc(100% - 32px)!important;box-sizing:border-box!important;position:relative!important;margin-left:16px!important;margin-right:16px!important;padding:0!important}.main-content .search-bar{width:100%!important;max-width:100%!important;margin-left:0!important;margin-right:0!important}.search-bar input{width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:48px!important;padding-right:12px!important}.search-bar .search-icon{position:absolute!important;left:16px!important;top:50%!important;transform:translateY(-50%)!important;width:20px!important;height:20px!important;display:flex!important;align-items:center!important;justify-content:center!important;pointer-events:none!important;z-index:2!important}.search-bar button{width:88px!important;min-width:88px!important;max-width:88px!important;box-sizing:border-box!important;margin:0!important}#navCelular>button{box-sizing:border-box!important;min-width:0!important;padding-left:2px!important;padding-right:2px!important;font-size:11px!important;white-space:nowrap!important}}
+@media (max-width:640px){#navCelular{padding-left:8px!important;padding-right:8px!important;box-sizing:border-box!important}#navCelular>button{font-size:10px!important;letter-spacing:-.2px!important;overflow:visible!important}}
+@media (max-width:640px){html body .main-content .search-bar,html body .search-bar{display:grid!important;grid-template-columns:minmax(0,1fr) 88px!important;gap:8px!important;position:relative!important;box-sizing:border-box!important;padding:0!important}html body .main-content .search-bar{width:100%!important;max-width:100%!important;margin:16px 0!important}html body .search-bar input,html body .main-content .search-bar input{width:100%!important;min-width:0!important;box-sizing:border-box!important;padding-left:48px!important;padding-right:12px!important}html body .search-bar .search-icon,html body .main-content .search-bar .search-icon{position:absolute!important;left:16px!important;top:50%!important;transform:translateY(-50%)!important;width:20px!important;height:20px!important;pointer-events:none!important;z-index:2!important}html body .search-bar button,html body .main-content .search-bar button{width:88px!important;min-width:88px!important;max-width:88px!important;box-sizing:border-box!important;margin:0!important}}
+@media (max-width:640px){#buscaTopo{padding-left:48px!important;padding-right:12px!important;text-align:left!important;box-sizing:border-box!important;min-width:0!important;width:100%!important}.search-bar .search-icon{left:16px!important}.search-bar .busca-topo-btn{width:88px!important;min-width:88px!important;max-width:88px!important}}
+@media (max-width:640px){#navCelularMenu{gap:12px!important;padding:16px!important}#navCelularMenu button{height:56px!important;min-height:56px!important;padding:0 16px!important;border-radius:16px!important;color:#fff!important;font-weight:700!important;background:linear-gradient(145deg,rgba(167,139,250,.95) 0%,rgba(124,58,237,.95) 38%,rgba(37,99,235,.92) 78%,rgba(14,165,233,.92) 100%)!important;border:1px solid rgba(191,219,254,.75)!important;box-shadow:0 6px 0 rgba(76,29,149,.95),0 10px 18px rgba(37,99,235,.45),inset 0 2px 2px rgba(255,255,255,.75),inset 0 -4px 8px rgba(30,27,75,.55),inset 2px 0 4px rgba(255,255,255,.28)!important;text-shadow:0 1px 2px rgba(30,27,75,.8)!important;transform:translateY(0)!important;transition:transform .12s ease,box-shadow .12s ease!important}#navCelularMenu button:active{transform:translateY(4px)!important;box-shadow:0 2px 0 rgba(76,29,149,.95),0 5px 10px rgba(37,99,235,.45),inset 0 2px 2px rgba(255,255,255,.65),inset 0 -3px 6px rgba(30,27,75,.55)!important}#navCelularMenu button.nav-celular-ativa{background:linear-gradient(145deg,#c4b5fd 0%,#8b5cf6 35%,#2563eb 75%,#06b6d4 100%)!important;border:2px solid rgba(224,242,254,.95)!important;box-shadow:0 6px 0 rgba(76,29,149,1),0 0 0 2px rgba(103,232,249,.75),0 12px 24px rgba(14,165,233,.65),inset 0 2px 3px rgba(255,255,255,.9),inset 0 -4px 8px rgba(30,27,75,.5)!important}}
+@media (max-width:640px){#navCelularMenu{gap:10px!important}#navCelularMenu button{height:52px!important;min-height:52px!important;border-radius:14px!important;background:linear-gradient(145deg,rgba(139,92,246,.72) 0%,rgba(124,58,237,.68) 45%,rgba(37,99,235,.66) 82%,rgba(14,165,233,.62) 100%)!important;border:1px solid rgba(191,219,254,.38)!important;box-shadow:0 3px 0 rgba(76,29,149,.75),0 6px 12px rgba(37,99,235,.28),inset 0 1px 1px rgba(255,255,255,.42),inset 0 -3px 6px rgba(30,27,75,.38)!important;text-shadow:0 1px 1px rgba(30,27,75,.55)!important}#navCelularMenu button:active{transform:translateY(2px)!important;box-shadow:0 1px 0 rgba(76,29,149,.75),0 3px 7px rgba(37,99,235,.28),inset 0 1px 1px rgba(255,255,255,.38),inset 0 -2px 5px rgba(30,27,75,.38)!important}#navCelularMenu button.nav-celular-ativa{background:linear-gradient(145deg,rgba(167,139,250,.85) 0%,rgba(139,92,246,.82) 42%,rgba(59,130,246,.8) 82%,rgba(6,182,212,.78) 100%)!important;border:1px solid rgba(224,242,254,.75)!important;box-shadow:0 3px 0 rgba(76,29,149,.85),0 0 0 1px rgba(103,232,249,.45),0 7px 14px rgba(14,165,233,.38),inset 0 1px 2px rgba(255,255,255,.55),inset 0 -3px 6px rgba(30,27,75,.35)!important}}
+/* TESTE REVERSIVEL menu Mais em grade: apagar este bloco volta a lista */ @media (max-width:640px){#navCelularMenu{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;padding:16px!important}#navCelularMenu button{height:64px!important;min-height:64px!important;padding:8px 4px!important;border-radius:12px!important;font-size:13px!important;line-height:1.15!important;text-align:center!important;justify-content:center!important;white-space:normal!important;word-break:break-word!important}#navCelularMenu button:last-child{grid-column:span 2!important}}

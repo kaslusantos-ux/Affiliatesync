@@ -1,0 +1,10 @@
+const fs=require('fs'),assert=require('assert');
+const html=fs.readFileSync('public/index.html','utf8');
+const m=html.match(/function extrairCompartilhamentoOferta[\s\S]*?\n}/);
+assert(m,'funcao extrairCompartilhamentoOferta nao encontrada');
+eval(m[0]);
+const a=extrairCompartilhamentoOferta('Confira Kit Cartas Pokémon 55 Peças Gold, Prata, Preta e Colorida Edition Cards Raros e Colecionáveis por R$29,90. Encontre na Shopee agora! https://br.shp.ee/KhEKRCTt');
+assert(a.url.includes('br.shp.ee/KhEKRCTt'));assert(Math.abs(a.preco-29.9)<0.01);assert(a.titulo.includes('Pokémon'));
+const b=extrairCompartilhamentoOferta('https://br.shp.ee/x1N2Hkam');
+assert(b.url.includes('br.shp.ee/x1N2Hkam'));
+console.log('testes compartilhamento OK');

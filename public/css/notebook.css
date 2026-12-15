@@ -1,0 +1,17 @@
+/* AffiliateSync - NOTEBOOK (travado)
+   Faixa exclusiva: 1181px ou mais com mouse (pointer: fine), ou acima de 1366px.
+   Valores sao os atuais; ajuste de notebook se faz SOMENTE aqui. */
+@media (min-width: 1181px) and (pointer: fine), (min-width: 1367px) {
+  #navCelular { display: none !important; }
+  #topoDireita { position: absolute !important; top: 14px !important; right: 18px !important; z-index: 90 !important; display: flex !important; align-items: center !important; gap: 10px !important; }
+  .search-bar { display: flex !important; align-items: center !important; gap: 10px !important; margin: 0 386px 18px 0 !important; max-width: calc(100% - 386px) !important; }
+  .search-bar input { flex: 1 1 auto !important; min-width: 0 !important; height: 48px !important; }
+  .search-bar button { flex: 0 0 auto !important; min-width: 132px !important; height: 48px !important; }
+  img[alt='Logo oficial do AffiliateSync'] { width: min(258px, 88%) !important; height: auto !important; aspect-ratio: 1 / 1 !important; object-fit: contain !important; }
+  .hero-banner { min-height: 340px !important; }
+  .stats-grid { display: grid !important; grid-template-columns: repeat(4, minmax(0,1fr)) !important; gap: 16px !important; }
+  @media (orientation: landscape) and (max-width: 1366px) {
+    .hero-banner { display: grid !important; grid-template-columns: minmax(0,1.25fr) minmax(220px,.75fr) !important; align-items: center !important; gap: 24px !important; }
+    img[alt='Logo oficial do AffiliateSync'] { width: min(220px, 90%) !important; }
+  }
+}
