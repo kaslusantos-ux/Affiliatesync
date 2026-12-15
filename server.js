@@ -5,6 +5,7 @@
 const express = require('express');
 const whatsappAuto = require('./whatsappAuto');
 const alertasAcesso = require('./alertasAcesso');
+const despertador = require('./despertador');
 process.env.TZ = 'America/Sao_Paulo';
 // Reconsulta preco/disponibilidade antes de cada envio automatico real.
 whatsappAuto.definirVerificador(async function (oferta) {
@@ -245,7 +246,7 @@ app.get('/api/teste-shopee', (req, res) => {
 });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
-app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); res.json(whatsappAuto.status()); });
+app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); const st=whatsappAuto.status(); st.despertador=despertador.avaliar({agendamento:(st.config&&st.config.agendamento)||{},rodando:!!(st.processador&&st.processador.rodando)}); res.json(st); });
 app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
 app.post('/api/whatsapp-auto/config', async (req, res) => {
   try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
@@ -270,6 +271,10 @@ app.post('/api/whatsapp-auto/enviar-lote', async (req, res) => {
   } catch (e) { res.status(400).json({ erro: e.message }); }
 });
 
+app.post('/api/whatsapp-auto/rodar-manual', async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
+app.get('/api/backup/semanal', async (req, res) => { try { const u=(process.env.SUPABASE_URL||'').replace(/\/$/,''); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
+const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
+setInterval(() => { despertadorLote.tick().catch(()=>{}); }, 60000);
 app.post('/api/resolver-link', async (req, res) => {
   try {
     const url = String((req.body && req.body.url) || '');
