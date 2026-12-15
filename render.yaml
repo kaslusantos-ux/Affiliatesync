@@ -22,3 +22,5 @@ services:
         sync: false
       - key: WHATSAPP_AUTO_REAL_LIBERADO
         value: "0"
+      - key: WHATSAPP_SESSION_KEY
+        sync: false

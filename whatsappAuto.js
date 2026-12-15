@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const OfertasRegras = require('./public/js/ofertas-regras.js');
 const supabaseHistorico = require('./supabaseHistorico');
 const loteEstado = require('./loteEstado');
+const sessaoCriptografada = require('./sessaoCriptografada');
+const alertasAcesso = require('./alertasAcesso');
 
 const DIR = path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
@@ -18,6 +20,7 @@ let sock = null;
 let estadoConexao = 'desconectado'; // desconectado | aguardando_qr | conectado | erro
 let qrDataUrl = null;
 let ultimoErro = '';
+let sessaoInfo = { fonte: 'local', precisaNovoQr: false, aviso: null }; let qrPendente = false; let desconexaoManual = false;
 let processando = false;
 let pararFila = false;
 
@@ -62,7 +65,7 @@ function status() {
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, grupoNome: cfg.grupoNome,
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
-    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, agendamento: cfg.agendamento,
+    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }
@@ -113,18 +116,18 @@ async function conectar() {
   const baileys = await import('@whiskeysockets/baileys');
   const QRCode = require('qrcode');
   const makeWASocket = baileys.default;
-  const auth = await baileys.useMultiFileAuthState(DIR_SESSAO);
-  estadoConexao = 'aguardando_qr';
+  desconexaoManual = false; const usarSessaoCriptografada = sessaoCriptografada.configurado(); sessaoInfo.fonte = usarSessaoCriptografada ? 'supabase-criptografada' : 'local'; const auth = usarSessaoCriptografada ? await sessaoCriptografada.criarAuthStateCriptografado() : await baileys.useMultiFileAuthState(DIR_SESSAO);
+  estadoConexao = 'aguardando_qr'; qrPendente = true;
   sock = makeWASocket({ auth: auth.state, printQRInTerminal: false, browser: ['AffiliateSync', 'Chrome', '1.0'] });
   sock.ev.on('creds.update', auth.saveCreds);
   sock.ev.on('connection.update', async function (update) {
     const connection = update.connection; const qr = update.qr; const lastDisconnect = update.lastDisconnect;
-    if (qr) { estadoConexao = 'aguardando_qr'; try { qrDataUrl = await QRCode.toDataURL(qr); } catch (e) { qrDataUrl = null; } }
-    if (connection === 'open') { estadoConexao = 'conectado'; qrDataUrl = null; ultimoErro = ''; }
+    if (qr) { estadoConexao = 'aguardando_qr'; qrPendente = true; try { qrDataUrl = await QRCode.toDataURL(qr); } catch (e) { qrDataUrl = null; } }
+    if (connection === 'open') { estadoConexao = 'conectado'; qrDataUrl = null; ultimoErro = ''; sessaoInfo.precisaNovoQr = false; sessaoInfo.aviso = null; if (qrPendente) { qrPendente = false; alertasAcesso.central().novoQrConectado(); } }
     if (connection === 'close') {
       const codigo = lastDisconnect && lastDisconnect.error && lastDisconnect.error.output && lastDisconnect.error.output.statusCode;
       pararFila = true; sock = null; qrDataUrl = null;
-      if (codigo === baileys.DisconnectReason.loggedOut) {
+      if (desconexaoManual === false) alertasAcesso.central().sessaoWhatsAppCaiu({ codigo, loggedOut: codigo === baileys.DisconnectReason.loggedOut }); if (codigo === baileys.DisconnectReason.loggedOut) { sessaoInfo.precisaNovoQr = true; sessaoInfo.aviso = 'Sessao do WhatsApp caiu. Escaneie um novo QR no painel para reconectar; nao vou reconectar em loop.';
         estadoConexao = 'erro';
         ultimoErro = 'Sessao encerrada no aparelho. Apague a sessao e conecte de novo pelo QR.';
       } else {
@@ -135,12 +138,12 @@ async function conectar() {
   });
   return status();
 }
-async function desconectar(apagarSessao) {
+async function desconectar(apagarSessao) { desconexaoManual = true;
   pararFila = true;
   if (sock && apagarSessao) { try { await sock.logout(); } catch (e) {} }
   desconectarSocket();
   estadoConexao = 'desconectado'; ultimoErro = '';
-  if (apagarSessao) { try { fs.rmSync(DIR_SESSAO, { recursive: true, force: true }); } catch (e) {} garantirDir(); }
+  if (apagarSessao) { try { fs.rmSync(DIR_SESSAO, { recursive: true, force: true }); if (sessaoCriptografada.configurado()) { try { await sessaoCriptografada.criarRepositorioSessao().apagar(); } catch (e) { ultimoErro = 'Falha ao apagar a sessao criptografada.'; } } sessaoInfo.precisaNovoQr = true; sessaoInfo.aviso = 'Sessao apagada. Escaneie um novo QR no painel para conectar.'; } catch (e) {} garantirDir(); }
   return status();
 }
 async function listarGrupos() {

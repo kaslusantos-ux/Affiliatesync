@@ -4,6 +4,7 @@
 */
 const express = require('express');
 const whatsappAuto = require('./whatsappAuto');
+const alertasAcesso = require('./alertasAcesso');
 process.env.TZ = 'America/Sao_Paulo';
 // Reconsulta preco/disponibilidade antes de cada envio automatico real.
 whatsappAuto.definirVerificador(async function (oferta) {
@@ -146,13 +147,14 @@ app.post("/login", (req, res) => {
         return res.status(429).send(paginaLogin("Muitas tentativas. Aguarde alguns minutos e tente novamente."));
     }
     if (!senhaCorreta(req.body && req.body.senha)) {
-        registrarFalhaLogin(ip);
+        registrarFalhaLogin(ip); alertasAcesso.central().loginFalha({ ip, userAgent: req.headers['user-agent'] });
         return res.status(401).send(paginaLogin("Senha incorreta. Confira e tente novamente."));
     }
     tentativasLogin.delete(ip);
     const expiraEm = Date.now() + SESSION_MAX_AGE_MS;
     const seguro = IS_PRODUCTION || req.secure || req.headers["x-forwarded-proto"] === "https";
     res.setHeader("Set-Cookie", SESSION_COOKIE + "=" + encodeURIComponent(assinarSessao(expiraEm)) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + Math.floor(SESSION_MAX_AGE_MS / 1000) + (seguro ? "; Secure" : ""));
+alertasAcesso.central().loginSucesso({ ip, userAgent: req.headers['user-agent'] });
     return res.redirect("/");
 });
 app.get("/logout", (req, res) => {
@@ -243,7 +245,7 @@ app.get('/api/teste-shopee', (req, res) => {
 });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
-app.get('/api/whatsapp-auto/status', async (req, res) => { await whatsappAuto.inicializarEstadoRemoto(); res.json(whatsappAuto.status()); });
+app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); res.json(whatsappAuto.status()); });
 app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
 app.post('/api/whatsapp-auto/config', async (req, res) => {
   try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
@@ -351,7 +353,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   }
 });
 
-whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
+alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
 app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });

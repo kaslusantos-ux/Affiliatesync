@@ -81,3 +81,48 @@ Layout aprovado e tablet intocados. Nada na main, nada de deploy.
 
 Parar aqui e aguardar aprovacao do Lucas item a item. Item 5
 (escopo minimo da Fase 2) e o despertador so depois.
+
+## Atualizacao - decisoes do Lucas (15/12)
+
+- Render gratuito por enquanto; pago so com retorno de comissao.
+- Item 1 aprovado: texto exato para colar em PARA-O-LUCAS-SCHEMA.md
+  (bloco SQL identico a supabase/schema.sql, 5 tabelas). Quando o
+  Lucas confirmar que rodou, provar no banco real.
+- Item 2 fechado com prova simulada: sessaoCriptografada.js
+  (AES-256-GCM, chave so em WHATSAPP_SESSION_KEY nas variaveis do
+  Render, tabela whatsapp_sessao so com pacote cifrado). Teste
+  testes/item2-sessao-criptografada.test.js: gravado criptografado
+  sem texto puro e sem chave no banco; apos reinicio simulado a
+  sessao foi restaurada (creds e chaves conferem); chave errada
+  recusada. Se a sessao cair (loggedOut), o status do painel avisa
+  precisaNovoQr com mensagem para escanear novo QR, sem reconectar
+  em loop.
+- Risco restante em uma frase: se alguem roubar ao mesmo tempo a
+  chave guardada no Render e o banco, consegue abrir a sessao;
+  reduzimos isso mantendo a chave so no Render, o banco so com o
+  pacote cifrado e nada no Git, chat, log ou tela.
+- Item 3 aprovado: o Lucas confere no painel do Render que publica
+  a main.
+- Item 4: varredura de segredos em todos os 33 commits antigos:
+  nenhum arquivo .env, .whatsapp-auto, session ou creds.json jamais
+  commitado; 0 ocorrencias de sb_secret, sb_publishable, URL real
+  do Supabase, JWT, SUPABASE_SERVICE_ROLE_KEY com valor, chave
+  privada ou token do GitHub.
+- Sem push e sem deploy nesta etapa, aguardando aprovacao.
+
+## Alertas de acesso (aprovado pelo Lucas)
+
+- alertasAcesso.js: login de aparelho ou lugar novo (IP e navegador
+  observados, lugar nao identificado sem geolocalizacao), tentativas
+  erradas seguidas (3+ em 15 min, um alerta por janela), sessao do
+  WhatsApp caindo e novo QR conectado. Primeiro login vira referencia
+  sem alerta; aparelhos conhecidos sao restaurados do historico.
+- Cada alerta e registrado no historico (tipo alerta_acesso) e aparece
+  no status do painel em alertasAcesso e alertaAcessoRecente, com
+  mensagem clara, sem mudar o layout aprovado nem o tablet.
+- Prova simulada: testes/alertas-acesso.test.js - novo aparelho,
+  tentativas seguidas, sessao caiu e novo QR, com historico na ordem
+  login_registrado, login_novo_aparelho, tentativas_erradas_seguidas,
+  sessao_whatsapp_caiu, novo_qr_conectado.
+- Aguardando aprovacao para salvar as alteracoes na branch separada
+  e o Lucas rodar o schema atualizado.

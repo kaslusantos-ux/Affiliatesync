@@ -61,3 +61,14 @@ grant select, insert, update, delete on public.lote_estado to service_role;
 grant select, insert, update, delete on public.lote_itens to service_role;
 grant select, insert, update, delete on public.lote_contador_diario to service_role;
 grant execute on function public.incrementar_contador_diario(date) to service_role;
+
+-- Item 2: sessao do WhatsApp criptografada (AES-256-GCM).
+-- No banco vai so o pacote cifrado; a chave fica apenas nas
+-- variaveis do Render (WHATSAPP_SESSION_KEY), nunca aqui.
+create table if not exists public.whatsapp_sessao (
+  id text primary key check (id = 'principal'),
+  pacote jsonb not null,
+  atualizado_em timestamptz not null default now()
+);
+alter table public.whatsapp_sessao enable row level security;
+grant select, insert, update, delete on public.whatsapp_sessao to service_role;
