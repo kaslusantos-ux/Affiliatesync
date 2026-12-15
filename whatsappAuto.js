@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const OfertasRegras = require('./public/js/ofertas-regras.js');
+const supabaseHistorico = require('./supabaseHistorico');
 
 const DIR = path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
@@ -32,6 +33,8 @@ function registrarLog(entrada) {
   const log = lerLog();
   log.unshift(Object.assign({ em: new Date().toISOString() }, entrada));
   gravarJson(ARQ_LOG, log.slice(0, 500));
+  // Etapa 2: espelha no Supabase quando configurado; sem chave, segue só local.
+  supabaseHistorico.registrar({ tipo: 'whatsapp_auto_log', status: entrada && entrada.status, ofertaId: entrada && entrada.ofertaId, grupoJid: entrada && entrada.grupoJid, detalhe: entrada || {} }).catch(function () {});
 }
 function hojeLocal() { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
 function enviadosHoje() {
@@ -58,7 +61,7 @@ function status() {
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, grupoNome: cfg.grupoNome,
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
-    enviadosHoje: enviadosHoje(),
+    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(),
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }

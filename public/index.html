@@ -21556,14 +21556,15 @@ function whatsappAutoOfertasSelecionadas(){
   .map(function(it){return {titulo:it.p.productName||'',msg:mensagemLoteLimpa(it.msg),imagem:it.p.imageUrl||'',link:(it.p.offerLink||it.p.productLink||'')};});
 }
 async function whatsappAutoChamar(caminho,opcoes){
- var resp=await fetch(caminho,Object.assign({headers:{'Content-Type':'application/json'}},opcoes||{}));
- var dados=await resp.json().catch(function(){return {};});
- if(!resp.ok)throw new Error(dados.erro||('Erro '+resp.status));
+ var resp,dados;
+ try{resp=await fetch(caminho,Object.assign({headers:{"Content-Type":"application/json"}},opcoes||{}));dados=await resp.json().catch(function(){return {};});}catch(e){console.error(e);throw new Error("Não consegui falar com o servidor agora. Confira a conexão e tente de novo em instantes.");}
+ var erroServidor=String(dados.erro||"");
+ if(!resp.ok)throw new Error(!erroServidor||/cannot read|failed to fetch|unexpected|typeerror|referenceerror|syntaxerror|undefined|erro interno/i.test(erroServidor)?"Não consegui concluir agora. Tente de novo em instantes; se continuar, avise o Lucas.":erroServidor);
  return dados;
 }
 async function whatsappAutoRender(){
  var box=document.getElementById('whatsappAutoBox');if(!box)return;
- var st;try{st=await whatsappAutoChamar('/api/whatsapp-auto/status');}catch(e){box.innerHTML='<p>Envio automático indisponível: '+escaparLote(e.message)+'</p>';return;}
+ var st;try{st=await whatsappAutoChamar('/api/whatsapp-auto/status');}catch(e){console.error(e);box.innerHTML="<p>Envio automático indisponível agora. Nada foi enviado; tente de novo em instantes e, se continuar, avise o Lucas.</p>";return;}
  var log=[];try{log=(await whatsappAutoChamar('/api/whatsapp-auto/log')).log||[];}catch(e){}
  var rotuloEstado={desconectado:'🔴 Desconectado',aguardando_qr:'🟡 Aguardando leitura do QR',conectado:'🟢 Conectado',pausado:'⏸️ Pausado',erro:'⛔ Erro'}[st.estado]||st.estado;
  box.innerHTML='<div style="border:1px solid rgba(167,139,250,.65);border-radius:16px;padding:16px;margin:16px 0;background:linear-gradient(135deg,rgba(124,58,237,.16),rgba(14,165,233,.10));box-shadow:0 8px 28px rgba(124,58,237,.28)">'
@@ -21637,15 +21638,12 @@ async function whatsappAutoGrupos(){
 async function whatsappAutoEnviar(simulacao){
  var ofertas=whatsappAutoOfertasSelecionadas();
  if(!ofertas.length){alert('Nenhuma oferta pendente selecionada no lote acima.');return;}
- if(!simulacao){
-  var sel=document.getElementById('waAutoGrupo');
-  var nomeGrupo=sel&&sel.value?sel.options[sel.selectedIndex].textContent:'';
-  if(!confirm('Enviar '+ofertas.length+' oferta(s) AUTOMATICAMENTE pelo modelo não oficial para o grupo "'+nomeGrupo+'"? O número conectado pode ser banido pela Meta.'))return;
- }
  var box=document.getElementById('waAutoResultado');if(box)box.innerHTML='<p>'+(simulacao?'Simulando a fila localmente, sem conectar número nenhum...':'Enviando lote...')+'</p>';
  try{
   await whatsappAutoSalvarSemRender();
   var dados=await whatsappAutoChamar('/api/whatsapp-auto/enviar-lote',{method:'POST',body:JSON.stringify({ofertas:ofertas,simulacao:!!simulacao})});
+ var bloqueado=dados&&(dados.bloqueado||/bloqueado/i.test(String(dados.erro||dados.motivo||"")));
+ if(!dados||!Array.isArray(dados.resultados)){if(box)box.innerHTML="<p>"+(bloqueado?"O envio automático ainda está bloqueado por segurança, então nada foi enviado. As ofertas continuam na fila.":"Não consegui confirmar o envio agora, então nada foi marcado como enviado. Confira a fila e tente de novo em instantes.")+"</p>";return;}
   if(!simulacao){
    var fila=filaAprovadasLer();
    dados.resultados.forEach(function(r){if(r.status==='enviada'){var it=fila.filter(function(x){return (x.p.productName||'')===r.titulo&&x.estado!=='enviada';})[0];if(it)it.estado='enviada';}});
@@ -21653,7 +21651,7 @@ async function whatsappAutoEnviar(simulacao){
   }
   if(box)box.innerHTML='<p><strong>'+(simulacao?'Simulação concluída (nada foi enviado):':'Lote automático concluído:')+'</strong></p><ul>'+dados.resultados.map(function(r){return '<li>'+escaparLote(r.status)+' · '+escaparLote(r.titulo)+'</li>';}).join('')+'</ul>';
   setTimeout(function(){renderFilaAprovadas();},10000);
- }catch(e){if(box)box.innerHTML='<p>⛔ '+escaparLote(e.message)+'</p>';}
+ }catch(e){console.error(e);if(box)box.innerHTML="<p>Não consegui concluir agora e nada foi enviado. Tente de novo em instantes; se continuar, avise o Lucas.</p>";}
 }
 function renderFilaAprovadas(confirmacao){
  var box=document.getElementById('garimpoRealFila');if(!box)return;
