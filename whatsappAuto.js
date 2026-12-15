@@ -29,7 +29,7 @@ function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'ut
 function gravarJson(arq, valor) { garantirDir(); fs.writeFileSync(arq, JSON.stringify(valor, null, 2), { mode: 0o600 }); }
 
 function configPadrao() {
-  return { enabled: false, pausado: false, grupoJid: '', grupoNome: '', intervaloSegundos: 60, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
+  return { enabled: false, pausado: false, grupoJid: '', grupoNome: '', intervaloSegundos: 50, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
 }
 function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); }
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
@@ -79,14 +79,14 @@ async function salvarConfig(parcial) {
   }
   if (typeof parcial.grupoNome === 'string') cfg.grupoNome = parcial.grupoNome.slice(0, 120);
   if (parcial.intervaloSegundos != null) {
-    cfg.intervaloSegundos = Math.min(600, Math.max(INTERVALO_MINIMO, parseInt(parcial.intervaloSegundos, 10) || 60));
+    cfg.intervaloSegundos = Math.min(600, Math.max(INTERVALO_MINIMO, parseInt(parcial.intervaloSegundos, 10) || 50));
   }
   if (parcial.limiteDiario != null) {
     cfg.limiteDiario = Math.min(100, Math.max(1, parseInt(parcial.limiteDiario, 10) || 30));
   }
   if (parcial.agendamento && typeof parcial.agendamento === "object") {
     const ag = parcial.agendamento;
-    const horarios = Array.isArray(ag.horarios) ? ag.horarios.filter((h) => /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(String(h))).slice(0, 2) : [];
+    const horarios = ag.horarios && ag.horarios.length ? require('./fase2').validarHorarios(ag.horarios) : [];
     cfg.agendamento = {
       ativo: Boolean(ag.ativo),
       horarios,
@@ -251,7 +251,7 @@ async function enviarLote(ofertas, opcoes) {
       aguardar: esperar,
       deveParar: () => pararFila || lerConfig().pausado,
       antesDeEnviar: async (item) => {
-        if (simulacao || !verificarOferta) return true;
+        if (!verificarOferta) return true;
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
@@ -273,7 +273,9 @@ async function enviarLote(ofertas, opcoes) {
 }
 
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
-module.exports = {
+async function pausar(){return salvarConfig({pausado:true});}
+async function retomar(){return salvarConfig({pausado:false});}
+module.exports = { pausar, retomar,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
