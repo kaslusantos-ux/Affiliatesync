@@ -6,16 +6,26 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
 */
 const express = require('express');
 const whatsappAuto = require('./whatsappAuto');
+const { confirmarPreco, precoDaOferta } = require('./precoReconfirmacao');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
 process.env.TZ = 'America/Sao_Paulo';
 // Reconsulta preco/disponibilidade antes de cada envio automatico real.
-whatsappAuto.definirVerificador(async function (oferta) {
-  const preco = Number(oferta.preco);
-  const r = await shopeeApi.buscarOfertasShopee({ keyword: String(oferta.titulo || '').slice(0, 80), page: 1, limit: 10, sortType: 2, listType: 0 });
-  const nodes = r && r.dados && r.dados.data && r.dados.data.productOfferV2 && r.dados.data.productOfferV2.nodes;
-  if (!Array.isArray(nodes) || !nodes.length) return false;
-  return nodes.some(function (n) { const p = Number(n.priceMin || n.price); return isFinite(preco) && isFinite(p) && Math.abs(p - preco) < 0.01; });
+whatsappAuto.definirVerificador(async function verificarOferta(oferta) {
+  try {
+    const titulo = String((oferta && oferta.titulo) || '').trim();
+    if (!titulo || precoDaOferta(oferta) === null) return false;
+    const palavras = titulo.split(/\s+/).filter(Boolean);
+    const buscas = [...new Set([titulo.slice(0, 80), palavras.slice(0, 6).join(' '), palavras.slice(0, 4).join(' ')].filter(Boolean))];
+    for (const keyword of buscas) {
+      for (let tentativa = 0; tentativa < 3; tentativa++) {
+        const nodes = await shopeeApi.buscarOfertasShopee({ keyword, limit: 10, sortType: 1 });
+        if (confirmarPreco(oferta, nodes)) return true;
+        if (tentativa < 2) await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+    return false;
+  } catch { return false; }
 });
 const fs = require('fs');
 const crypto = require('crypto');

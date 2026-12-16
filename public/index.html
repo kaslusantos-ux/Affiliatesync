@@ -21554,7 +21554,7 @@ function lotePularAtual(){var st=window.loteEnvio;if(!st)return;st.puladas++;st.
 function loteSairFila(){var st=window.loteEnvio;if(st&&st.timer)clearInterval(st.timer);window.loteEnvio=null;renderFilaAprovadas();}
 function whatsappAutoOfertasSelecionadas(){
  return filaAprovadasLer().filter(function(it){return it.selecionada!==false&&it.estado!=='enviada';})
-  .map(function(it){return {titulo:it.p.productName||'',msg:mensagemLoteLimpa(it.msg),imagem:it.p.imageUrl||'',link:(it.p.offerLink||it.p.productLink||'')};});
+  .map(function(it){return {titulo:it.p.productName||'',preco:(it.p.priceMin||it.p.price||null),itemId:it.p.itemId||null,shopId:it.p.shopId||null,msg:mensagemLoteLimpa(it.msg),imagem:it.p.imageUrl||'',link:(it.p.offerLink||it.p.productLink||'')};});
 }
 async function whatsappAutoChamar(caminho,opcoes){
  var resp,dados;
