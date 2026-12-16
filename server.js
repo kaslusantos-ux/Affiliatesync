@@ -39,6 +39,7 @@ const path = require('path');
 const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
 const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
 const contasPainel = require('./contas');
+const { paginaContas } = require('./contas-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
 
@@ -99,9 +100,14 @@ function sessaoValida(req) {
         const dados = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
         if (typeof dados.exp !== 'number' || dados.exp <= Date.now()) return false;
     req.conta = dados.conta ? contasPainel.contaPorId(dados.conta.id) : null;
+    req.sessaoLegada = !dados.conta;
     return true;
     } catch { return false; }
 }
+function ehAdmin(req) {
+  return sessaoValida(req) && (req.sessaoLegada || !!(req.conta && req.conta.admin));
+}
+
 const tentativasLogin = new Map();
 function loginBloqueado(ip) {
     const agora = Date.now();
@@ -160,11 +166,11 @@ app.get('/primeiro-acesso', (req, res) => res.type('html').send(paginaPrimeiroAc
 app.post('/primeiro-acesso', async (req, res) => { try { await contasPainel.cadastrarPrimeiroAcesso(req.body && req.body.usuario, req.body && req.body.convite, req.body && req.body.senha); return res.redirect('/login'); } catch (e) { return res.status(e.status || 400).type('html').send(paginaPrimeiroAcesso(e.message)); } });
 app.get('/sair', (req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'); return res.redirect('/login'); });
 app.get('/api/contas/eu', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); return res.json({ conta: req.conta || contasPainel.contaPorId('lucas-barbara') }); });
-app.get('/api/contas', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); return res.json({ contas: await contasPainel.listarContas() }); });
-app.post('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.body && req.body.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
-app.post('/api/contas/resetar', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json({ conta: await contasPainel.resetarConta(req.body && req.body.usuario) }); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
-app.get('/contas', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.redirect('/login'); const linhas = (await contasPainel.listarContas()).map(c => '<li><b>' + c.nome + '</b> (' + c.login + ') - ' + c.papel + (c.primeiroAcessoPendente ? ' - primeiro acesso pendente' : ' - senha criada') + ' <a href="/api/contas/convite?usuario=' + c.login + '">gerar convite</a></li>').join(''); return res.type('html').send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contas</title><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:24px"><h1>Contas do painel</h1><ul>' + linhas + '</ul><p>Gere o convite e passe o codigo para a pessoa criar a propria senha em /primeiro-acesso.</p><p><a href="/sair" style="color:#93c5fd">Sair / trocar de conta</a></p></body></html>'); });
-app.get('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.query.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
+app.get('/api/contas', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); return res.json({ contas: await contasPainel.listarContas() }); });
+app.post('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.body && req.body.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
+app.post('/api/contas/resetar', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json({ conta: await contasPainel.resetarConta(req.body && req.body.usuario) }); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
+app.get('/contas', async (req, res) => { if (!sessaoValida(req)) return res.redirect('/login'); if (!ehAdmin(req)) return res.redirect('/'); res.type('html').send(paginaContas(await contasPainel.listarContas())); });
+app.get('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.query.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
 app.get("/login", (req, res) => {
     if (!PANEL_PASSWORD && IS_PRODUCTION) {
         return res.status(503).send(paginaLogin("Painel temporariamente indisponível: senha não configurada no servidor."));
