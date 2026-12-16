@@ -321,7 +321,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
   };
 
   const page = lerInteiro('page', 1);
-  const limit = lerInteiro('limit', 10);
+  const limit = lerInteiro('limit', 20);
   const sortType = lerInteiro('sortType', 2);
   const listType = lerInteiro('listType', 0);
   if ([page, limit, sortType, listType].some(valor => valor === null)) {

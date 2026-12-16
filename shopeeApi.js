@@ -81,8 +81,8 @@ function validarInteiro(nome, valor) {
 async function buscarOfertasShopee({
     keyword = '',
     page = 1,
-    limit = 10,
-    sortType = 2,
+    limit = 20,
+    sortType = 2 /* productOfferV2 sem ordenação por mais recentes: 1=relevância, 2=vendidos; não inventar data */,
     listType = 0
 } = {}) {
     if (typeof keyword !== 'string') {
