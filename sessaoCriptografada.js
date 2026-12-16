@@ -1,4 +1,5 @@
 const { erroSupabase } = require("./supabaseErro");
+const { normalizarUrlSupabase } = require("./supabaseUrl");
 "use strict";
 // Item 2: sessao do WhatsApp criptografada no Supabase.
 // A chave (WHATSAPP_SESSION_KEY) vive so nas variaveis do Render:
@@ -56,7 +57,10 @@ function descriptografar(pacote, chave) {
 function criarRepositorioSessao(opcoes) {
   const opts = opcoes || {};
   const fonte = opts.env || process.env;
-  const url = String(fonte.SUPABASE_URL || "").trim().replace(/\/$/, "");
+  // Mesma normalizacao do lote: a SUPABASE_URL do Render pode vir com
+  // /rest/v1 no fim; sem tirar, o caminho duplica (/rest/v1/rest/v1/...),
+  // o Supabase responde PGRST125 e o QR nao gera.
+  const url = normalizarUrlSupabase(fonte.SUPABASE_URL);
   const chaveApi = String(fonte.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   const fetchImpl = opts.fetch || globalThis.fetch;
   async function chamar(caminho, metodo, corpo, prefer) {

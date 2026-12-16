@@ -49,4 +49,15 @@ test("salvar a configuracao do lote monta um unico /rest/v1", async () => {
         Array(4).fill(BASE + "/rest/v1/lote_estado")
     );
     assert.ok(chamadas.every((c) => c.opcoes.method === "POST"));
+  // Sessao do WhatsApp: o mesmo sufixo /rest/v1 nao pode duplicar o caminho
+  // (PGRST125), senao a leitura da sessao falha e o QR nao gera.
+  const { criarRepositorioSessao } = require("../sessaoCriptografada");
+  const urlsSessao = [];
+  const repoSessao = criarRepositorioSessao({
+    env: { SUPABASE_URL: "https://projeto.supabase.co/rest/v1/", SUPABASE_SERVICE_ROLE_KEY: "chave-de-teste" },
+    fetch: async (url) => { urlsSessao.push(String(url)); return { ok: true, status: 200, text: async () => "[]" }; },
+  });
+  await repoSessao.carregarPacote();
+  assert.deepStrictEqual(urlsSessao, ["https://projeto.supabase.co/rest/v1/whatsapp_sessao?id=eq.principal&select=pacote"]);
+
 });
