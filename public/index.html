@@ -21563,6 +21563,8 @@ async function whatsappAutoChamar(caminho,opcoes){
  if(!resp.ok)throw new Error(!erroServidor||/cannot read|failed to fetch|unexpected|typeerror|referenceerror|syntaxerror|undefined|erro interno/i.test(erroServidor)?"Não consegui concluir agora. Tente de novo em instantes; se continuar, avise o Lucas.":erroServidor);
  return dados;
 }
+function whatsappAutoGruposCache(){try{var l=JSON.parse(localStorage.getItem("affiliatesyncWaGruposV1")||"[]");return Array.isArray(l)?l:[];}catch(e){return[];}}
+function whatsappAutoGruposOpcoes(st){if(st.conectado&&!whatsappAutoGruposCache().length&&!window.__waGruposBuscando){window.__waGruposBuscando=true;setTimeout(function(){whatsappAutoGrupos(true).finally(function(){window.__waGruposBuscando=false;});},0);}var html="";var achou=false;whatsappAutoGruposCache().forEach(function(g){if(!g||!g.jid)return;var sel=g.jid===st.grupoJid;if(sel)achou=true;html+='<option value="'+escaparLote(g.jid)+'"'+(sel?' selected':'')+'>'+escaparLote(g.nome||g.jid)+'</option>';});if(st.grupoJid&&!achou)html+='<option value="'+escaparLote(st.grupoJid)+'" selected>'+escaparLote(st.grupoNome||st.grupoJid)+'</option>';return html;}
 async function whatsappAutoRender(){
  var box=document.getElementById('whatsappAutoBox');if(!box)return;
  var st;try{st=await whatsappAutoChamar('/api/whatsapp-auto/status');}catch(e){console.error(e);box.innerHTML="<p>Envio automático indisponível agora. Nada foi enviado; tente de novo em instantes e, se continuar, avise o Lucas.</p>";return;}
@@ -21582,7 +21584,7 @@ async function whatsappAutoRender(){
   +'<button type="button" class="btn-sec" onclick="whatsappAutoGrupos()">Listar grupos do número conectado</button></div>'
   +'<label>Grupo de destino (escolha explícita)<br><select id="waAutoGrupo" onchange="whatsappAutoSalvar()" style="padding:10px;border-radius:10px;max-width:100%">'
   +'<option value="">— nenhum grupo escolhido —</option>'
-  +(st.grupoJid?'<option value="'+escaparLote(st.grupoJid)+'" selected>'+escaparLote(st.grupoNome||st.grupoJid)+'</option>':'')
+  +whatsappAutoGruposOpcoes(st)
   +'</select></label>'
   +'<div style="display:flex;flex-wrap:wrap;gap:12px;margin:10px 0">'
   +'<label>Intervalo mínimo entre ofertas (segundos)<br><input type="number" id="waAutoIntervalo" min="30" max="600" value="'+st.intervaloSegundos+'" onchange="whatsappAutoSalvar()" style="padding:10px;border-radius:10px;width:120px"></label>'
@@ -21600,7 +21602,7 @@ async function whatsappAutoSalvar(){
  var sel=document.getElementById('waAutoGrupo');
  var corpo={enabled:document.getElementById('waAutoEnabled').checked,intervaloSegundos:document.getElementById('waAutoIntervalo').value,limiteDiario:document.getElementById('waAutoLimite').value};
  if(sel){corpo.grupoJid=sel.value;corpo.grupoNome=sel.value?sel.options[sel.selectedIndex].textContent:'';}
- try{await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});}catch(e){alert(e.message);}
+ try{await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});}catch(e){if(!silencioso)alert(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoConectar(){
@@ -21616,7 +21618,7 @@ async function whatsappAutoSalvarSemRender(){
 }
 async function whatsappAutoDesconectar(apagar){
  if(apagar&&!confirm('Desconectar e apagar a sessão guardada no servidor? Para usar de novo, será preciso ler o QR outra vez.'))return;
- try{await whatsappAutoChamar('/api/whatsapp-auto/desconectar',{method:'POST',body:JSON.stringify({apagarSessao:!!apagar})});}catch(e){alert(e.message);}
+ try{await whatsappAutoChamar('/api/whatsapp-auto/desconectar',{method:'POST',body:JSON.stringify({apagarSessao:!!apagar})});}catch(e){if(!silencioso)alert(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoPausar(){
@@ -21626,14 +21628,14 @@ async function whatsappAutoPausar(){
  }catch(e){alert(e.message);}
  whatsappAutoRender();
 }
-async function whatsappAutoGrupos(){
+async function whatsappAutoGrupos(silencioso){
  try{
   var dados=await whatsappAutoChamar('/api/whatsapp-auto/grupos');
   var sel=document.getElementById('waAutoGrupo');if(!sel)return;
   var atual=sel.value;
-  sel.innerHTML='<option value="">— escolha o grupo de destino —</option>'+dados.grupos.map(function(g){return '<option value="'+escaparLote(g.jid)+'">'+escaparLote(g.nome)+' ('+g.participantes+' participantes)</option>';}).join('');
+  try{localStorage.setItem("affiliatesyncWaGruposV1",JSON.stringify(dados.grupos||[]));}catch(e){}sel.innerHTML='<option value="">— escolha o grupo de destino —</option>'+dados.grupos.map(function(g){return '<option value="'+escaparLote(g.jid)+'">'+escaparLote(g.nome)+' ('+g.participantes+' participantes)</option>';}).join('');
   if(atual)sel.value=atual;
-  alert(dados.grupos.length+' grupo(s) encontrado(s). Escolha o grupo de destino na lista.');
+  if(!silencioso)alert(dados.grupos.length+' grupo(s) encontrado(s). Escolha o grupo de destino na lista.');
  }catch(e){alert(e.message);}
 }
 async function whatsappAutoEnviar(simulacao){
