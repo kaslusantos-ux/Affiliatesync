@@ -6683,7 +6683,8 @@ select option{background:#171233;color:#f8fafc}
         }
         function obterMarcaAtiva() { if(!window.__nomeMarcaAtualizado){window.__nomeMarcaAtualizado=true;try{var chaves=["affiliatesyncTenantProfile","tenantProfile","affiliatesyncUsuariosV1"];chaves.forEach(function(chave){var valor=localStorage.getItem(chave);if(valor&&/Vem ?Descontinho/i.test(valor)){localStorage.setItem(chave,valor.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi").replace(/VemDescontinhoA./g,"Descontinhos da Babi"));}});if(tenantProfile&&tenantProfile.brand&&/Vem ?Descontinho/i.test(tenantProfile.brand.name||"")){tenantProfile.brand.name="Descontinhos da Babi";if(tenantProfile.brand.signature){tenantProfile.brand.signature=tenantProfile.brand.signature.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi");}}}catch(e){}} return tenantProfile?.brand || criarPerfilMarcaPadrao(true).brand; }
 
-        function criarMarcaFormatada(nome, opcoes = {}) {
+        try{obterMarcaAtiva();}catch(e){}
+    function criarMarcaFormatada(nome, opcoes = {}) {
             const fragmento = document.createDocumentFragment();
             if (nome === "Descontinhos da Babi") {
                 const inicio = document.createElement("span");
