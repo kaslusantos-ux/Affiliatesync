@@ -182,6 +182,7 @@ async function processarLote(opcoes) {
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
       // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
+        if (erro && erro.codigo === "PAUSADO_ANTES_DO_ENVIO") { resultados.push({ id: item.id, status: "pausado", motivo: String(erro.message || erro) }); break; }
       if (erro && erro.simularQueda) throw erro;
       await repo.atualizarItem(item.id, "erro", String(erro && erro.message || erro));
       resultados.push({ id: item.id, status: "erro", motivo: String(erro && erro.message || erro) });

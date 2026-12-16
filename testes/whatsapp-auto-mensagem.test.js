@@ -1,0 +1,18 @@
+"use strict";
+const assert=require("assert");
+const wa=require("../whatsappAuto");
+const lote=require("../loteEstado");
+const nomeAntigo="VemDescontinhoA"+"\u00ed";
+const oferta={titulo:"Fone",preco:49.9,msg:"Fone Bluetooth\nPor R$ 49,90\nhttps://exemplo.test/oferta\n"+nomeAntigo,imagem:"https://exemplo.test/foto.jpg",link:"https://exemplo.test/oferta"};
+const payload=wa.montarPayloadOferta(oferta);
+assert.deepStrictEqual(payload.image,{url:"https://exemplo.test/foto.jpg"});
+assert.ok(payload.caption.includes("Fone Bluetooth"));
+assert.ok(payload.caption.includes("Descontinhos da Babi"));
+assert.ok(!payload.caption.includes(nomeAntigo));
+assert.ok(!payload.caption.includes("[object Object]"));
+assert.deepStrictEqual(wa.montarPayloadOferta({msg:"Oi"}),{text:"Oi"});
+assert.deepStrictEqual(wa.montarPayloadOferta({mensagemPronta:"Pronta",imageUrl:"https://exemplo.test/a.png"}),{image:{url:"https://exemplo.test/a.png"},caption:"Pronta"});
+assert.throws(()=>wa.montarPayloadOferta({titulo:"Sem texto",imagem:"https://exemplo.test/a.png"}),/sem texto/);
+assert.throws(()=>wa.montarPayloadOferta({msg:"[object Object]"}),/sem texto/);
+assert.strictEqual(wa.nomeVisivel(nomeAntigo),"Descontinhos da Babi");
+console.log("whatsapp-auto-mensagem: OK");

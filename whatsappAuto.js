@@ -46,7 +46,7 @@ function enviadosHoje() {
   return lerLog().filter(function (e) { return e.modo === 'real' && (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') && String(e.em).slice(0, 10) === hojeLocal(); }).length;
 }
 function mensagemLimpa(msg) {
-  return String(msg || '').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n\n');
+  return String(msg || '').replace(/Vem[ ]*Descontinho[ ]*A./gi, 'Descontinhos da Babi').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n\n');
 }
 function chaveDedupe(modo, grupoJid, oferta) {
   return crypto.createHash('sha256').update([modo, grupoJid, oferta.titulo || '', oferta.link || ''].join('|')).digest('hex');
@@ -54,6 +54,27 @@ function chaveDedupe(modo, grupoJid, oferta) {
 function marcarDuvidosas(){const log=lerLog();let mudou=false;log.forEach(function(e){if(e.status==='enviando'){e.status='duvidosa';mudou=true;}});if(mudou)gravarJson(ARQ_LOG,log);}
 marcarDuvidosas();
 let verificarOferta=null;function definirVerificador(fn){verificarOferta=fn;}
+function nomeVisivel(nome) {
+  return String(nome || "").replace(/Vem[ ]*Descontinho[ ]*A./gi, "Descontinhos da Babi");
+}
+function textoOferta(oferta) {
+  if (typeof oferta === "string") return mensagemLimpa(oferta);
+  if (!oferta || typeof oferta !== "object") return "";
+  const bruto = [oferta.msg, oferta.mensagem, oferta.mensagemPronta, oferta.texto].find(function (v) { return typeof v === "string" && v.trim(); });
+  return bruto ? mensagemLimpa(bruto) : "";
+}
+function imagemOferta(oferta) {
+  if (!oferta || typeof oferta !== "object") return "";
+  const bruto = [oferta.imagem, oferta.imageUrl, oferta.foto, oferta.image].find(function (v) { return typeof v === "string" && new RegExp("^https?://", "i").test(v.trim()); });
+  return bruto ? bruto.trim() : "";
+}
+function montarPayloadOferta(oferta) {
+  const texto = textoOferta(oferta);
+  if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
+  const imagem = imagemOferta(oferta);
+  return imagem ? { image: { url: imagem }, caption: texto } : { text: texto };
+}
+
 function status() {
   const cfg = lerConfig();
   return {
@@ -64,7 +85,7 @@ function status() {
     processando: processando,
     qr: estadoConexao === 'aguardando_qr' ? qrDataUrl : null,
     ultimoErro: ultimoErro,
-    grupoJid: cfg.grupoJid, grupoNome: cfg.grupoNome,
+    grupoJid: cfg.grupoJid, grupoNome: nomeVisivel(cfg.grupoNome),
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
     enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
@@ -151,7 +172,7 @@ async function listarGrupos() {
   if (!sock || estadoConexao !== 'conectado') throw new Error('WhatsApp nao conectado. Conecte pelo QR primeiro.');
   const grupos = await sock.groupFetchAllParticipating();
   return Object.values(grupos).map(function (g) {
-    return { jid: g.id, nome: g.subject || '(sem nome)', participantes: (g.participants || []).length };
+    return { jid: g.id, nome: nomeVisivel(g.subject || '(sem nome)'), participantes: (g.participants || []).length };
   }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
 }
 function esperar(ms) {
@@ -256,11 +277,14 @@ async function enviarLote(ofertas, opcoes) {
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
-        if (simulacao) return;
-        await sock.sendMessage(cfg.grupoJid, { text: mensagemLimpa(item.oferta) });
+        const payload = montarPayloadOferta(item.oferta);
+        if (simulacao) return payload;
+        if (pararFila || lerConfig().pausado) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
+        await sock.sendMessage(cfg.grupoJid, payload);
+        return payload;
       },
       registrar: async (item, statusFinal) => {
-        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: cfg.grupoNome, grupoJid: cfg.grupoJid, chave: item.id });
+        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(cfg.grupoNome), grupoJid: cfg.grupoJid, chave: item.id });
       }
     });
     estadoRemoto.contadorDiario = saida.contadorDiario;
@@ -280,4 +304,4 @@ module.exports = { pausar, retomar,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };

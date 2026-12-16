@@ -6681,7 +6681,7 @@ select option{background:#171233;color:#f8fafc}
             if (!registro.organizationId) registro.organizationId = obterOrganizacaoAtivaId();
             return registro;
         }
-        function obterMarcaAtiva() { if(!window.__nomeMarcaAtualizado){window.__nomeMarcaAtualizado=true;try{var chaves=["affiliatesyncTenantProfile","tenantProfile","affiliatesyncUsuariosV1"];chaves.forEach(function(chave){var valor=localStorage.getItem(chave);if(valor&&/Vem ?Descontinho/i.test(valor)){localStorage.setItem(chave,valor.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi").replace(/VemDescontinhoA./g,"Descontinhos da Babi"));}});if(tenantProfile&&tenantProfile.brand&&/Vem ?Descontinho/i.test(tenantProfile.brand.name||"")){tenantProfile.brand.name="Descontinhos da Babi";if(tenantProfile.brand.signature){tenantProfile.brand.signature=tenantProfile.brand.signature.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi");}}}catch(e){}} return tenantProfile?.brand || criarPerfilMarcaPadrao(true).brand; }
+        function obterMarcaAtiva() { if(!window.__nomeMarcaAtualizado){window.__nomeMarcaAtualizado=true;try{var chaves=Object.keys(localStorage);chaves.forEach(function(chave){var valor=localStorage.getItem(chave);if(valor&&/Vem ?Descontinho/i.test(valor)){localStorage.setItem(chave,valor.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi").replace(/VemDescontinhoA./g,"Descontinhos da Babi"));}});if(tenantProfile&&tenantProfile.brand&&/Vem ?Descontinho/i.test(tenantProfile.brand.name||"")){tenantProfile.brand.name="Descontinhos da Babi";if(tenantProfile.brand.signature){tenantProfile.brand.signature=tenantProfile.brand.signature.replace(/Vem ?Descontinho ?A./gi,"Descontinhos da Babi");}}}catch(e){}} var marcaAtual=(tenantProfile&&tenantProfile.brand)||criarPerfilMarcaPadrao(true).brand; if(marcaAtual){if(/Vem ?Descontinho/i.test(marcaAtual.name||''))marcaAtual.name='Descontinhos da Babi'; if(marcaAtual.signature)marcaAtual.signature=String(marcaAtual.signature).replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi');} return marcaAtual; }
 
         try{obterMarcaAtiva();}catch(e){}
     function criarMarcaFormatada(nome, opcoes = {}) {
@@ -21941,8 +21941,8 @@ function usuariosGarantir(){
 }
 function aplicarUsuarioAtivo(){
  usuariosGarantir();var u=usuarioAtivo();if(!u)return;
- document.title=u.pagina+' — Centralizador Inteligente de Ofertas';
- document.querySelectorAll('.brand-name,.logo-text,.sidebar h2').forEach(function(el){if(el.textContent.trim())el.textContent=u.pagina;});
+ document.title=String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi')+' — Centralizador Inteligente de Ofertas';
+ document.querySelectorAll('.brand-name,.logo-text,.sidebar h2').forEach(function(el){if(el.textContent.trim())el.textContent=String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi');});
  var logo=document.querySelector('.sidebar .logo img,.sidebar img');if(logo&&u.logo)logo.src=u.logo;
  garantirTopoDireita();
 }
@@ -21959,7 +21959,7 @@ function garantirTopoDireita(){
  topo.innerHTML='<button type="button" aria-label="Notificações" style="width:44px;height:44px;border-radius:50%;border:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:20px;cursor:pointer" onclick="alert(\'Sem notificações novas.\')">🔔</button>'
   +'<div style="position:relative"><button type="button" id="perfilBotao" onclick="perfilMenuAlternar(event)" style="display:flex;gap:10px;align-items:center;border:0;background:#fff;color:#111;border-radius:99px;padding:6px 14px 6px 6px;box-shadow:0 4px 16px rgba(0,0,0,.12);cursor:pointer;min-height:48px">'
   +(u.logo?'<img src="'+escaparLote(u.logo)+'" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover">':'<span style="width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800">'+escaparLote(iniciais)+'</span>')
-  +'<span style="text-align:left;line-height:1.15"><strong>'+escaparLote(u.nome)+'</strong><br><small>'+escaparLote(u.plano||'Plano Profissional')+' · '+escaparLote(u.pagina)+'</small></span><span>▾</span></button>'
+  +'<span style="text-align:left;line-height:1.15"><strong>'+escaparLote(u.nome)+'</strong><br><small>'+escaparLote(u.plano||'Plano Profissional')+' · '+escaparLote(String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi'))+'</small></span><span>▾</span></button>'
   +'<div id="perfilMenu" style="display:none;position:absolute;right:0;top:56px;width:min(320px,88vw);background:#fff;color:#111;border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.25);padding:14px;z-index:80"></div></div>';
 }
 window.garantirTopoDireita=garantirTopoDireita;function perfilMenuAlternar(ev){
@@ -21968,7 +21968,7 @@ window.garantirTopoDireita=garantirTopoDireita;function perfilMenuAlternar(ev){
  var abrir=menu.style.display==='none';
  if(!abrir){menu.style.display='none';return;}
  var u=usuarioAtivo();var lista=usuariosLer();
- menu.innerHTML='<strong>'+escaparLote(u.nome)+'</strong><br><small>'+escaparLote(u.pagina)+' · Operadora: '+escaparLote(u.operadora||'-')+'<br>Canais: '+escaparLote(u.canais||'-')+'</small>'
+ menu.innerHTML='<strong>'+escaparLote(u.nome)+'</strong><br><small>'+escaparLote(String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi'))+' · Operadora: '+escaparLote(u.operadora||'-')+'<br>Canais: '+escaparLote(u.canais||'-')+'</small>'
   +'<hr><button type="button" class="btn-sec" style="width:100%;margin:4px 0" onclick="perfilIrConfiguracoes()">⚙️ Configurações</button>'
   +'<p style="margin:10px 0 4px"><strong>Trocar usuário</strong> <small>(neste aparelho)</small></p>'
   +lista.map(function(x){return '<button type="button" class="btn-sec" style="width:100%;margin:4px 0;text-align:left" onclick="trocarUsuario(\''+x.id+'\')">'+(x.id===u.id?'✅ ':'👤 ')+escaparLote(x.nome)+' · '+escaparLote(x.pagina)+'</button>';}).join('')
@@ -22066,7 +22066,7 @@ function salvarCadastroUsuario(modo){
 async function renderConfiguracoesCompleta(sec){
  usuariosGarantir();var u=usuarioAtivo();var lista=usuariosLer();
  sec.innerHTML='<div class="card" style="padding:22px;margin-bottom:18px"><h2 style="margin-top:0">⚙️ Configurações</h2>'
-  +'<p><strong>'+escaparLote(u.nome)+'</strong> · '+escaparLote(u.pagina)+' · Operadora: '+escaparLote(u.operadora||'-')+'<br>Canais: '+escaparLote(u.canais||'-')+'</p>'
+  +'<p><strong>'+escaparLote(u.nome)+'</strong> · '+escaparLote(String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi'))+' · Operadora: '+escaparLote(u.operadora||'-')+'<br>Canais: '+escaparLote(u.canais||'-')+'</p>'
   +'<div style="display:flex;flex-wrap:wrap;gap:10px"><button type="button" class="btn-oficial-grande" onclick="mostrarOnboardingSeguro(0)">Refazer onboarding</button>'
   +'<button type="button" class="btn-sec" style="min-height:48px" onclick="mostrarOnboardingSeguro(1)">Editar dados da página</button>'
   +'<button type="button" class="btn-sec" style="min-height:48px" onclick="abrirCadastroUsuario(2)">➕ Cadastrar usuário</button></div>'
@@ -22095,7 +22095,7 @@ function renderDashboardOriginal(sec){
  var card=function(rotulo,valor,detalhe){return '<div class="stat-card"><div class="stat-label">'+rotulo+'</div><div class="stat-value">'+valor+'</div><div class="stat-change">'+detalhe+'</div></div>';};
  sec.innerHTML='<h1 style="margin:0 0 18px">Dashboard</h1><div class="hero-banner"><div class="hero-content">'
   +'<div class="hero-badge">AFFILIATESYNC</div>'
-  +'<h1 class="hero-title">'+escaparLote(u.pagina)+'</h1>'
+  +'<h1 class="hero-title">'+escaparLote(String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi'))+'</h1>'
   +'<p class="hero-subtitle">Centralizador Inteligente de Ofertas</p>'
   +'<p class="hero-description">Garimpe, monte o lote e envie.</p>'
   +'<div class="hero-actions"><button type="button" class="btn-oficial-grande" onclick="mudarAba(\'garimpo\')">🔎 Garimpar ofertas agora</button>'

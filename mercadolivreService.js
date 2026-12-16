@@ -1,6 +1,6 @@
 /**
  * Conector e Formatador para o Mercado Livre
- * AffiliateSync v2.0 - VemDescontinhoAí
+ * AffiliateSync v2.0 - Descontinhos da Babi�
  */
 
 // Função para formatar a oferta do Mercado Livre com o domínio oficial

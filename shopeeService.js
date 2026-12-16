@@ -1,6 +1,6 @@
 /**
  * Conector e Formatador para a Shopee
- * AffiliateSync v2.0 - VemDescontinhoAÃ­ (Babi)
+ * AffiliateSync v2.0 - Descontinhos da Babi­ (Babi)
  */
 
 function formatarOfertaShopee(produto, linkAfiliado, cupom) {
