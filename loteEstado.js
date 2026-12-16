@@ -1,3 +1,4 @@
+const { erroSupabase } = require("./supabaseErro");
 "use strict";
 // Etapa 2 item 1: estado do lote no Supabase.
 // Config/agendamento, itens (pendente/enviando/enviada/duvidosa/erro/simulada)
@@ -41,7 +42,7 @@ function criarRepositorioSupabase(opcoes) {
     try { dados = texto ? JSON.parse(texto) : null; } catch (e) { dados = texto; }
     if (!resposta.ok) {
       const detalhe = dados && dados.message ? dados.message : texto;
-      throw new Error("Supabase " + resposta.status + ": " + detalhe);
+      throw erroSupabase({ contexto: "estado do lote", tabela: String(caminho).split(/[?/]/)[0], status: resposta.status, dados });
     }
     return dados;
   }

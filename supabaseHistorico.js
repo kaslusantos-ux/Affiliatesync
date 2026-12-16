@@ -1,3 +1,4 @@
+const { erroSupabase } = require("./supabaseErro");
 "use strict";
 
 // Etapa 2: histórico no Supabase gratuito, só pelo servidor.
@@ -33,7 +34,7 @@ async function chamar(caminho, opcoes, deps) {
   const texto = await resp.text();
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch { dados = null; }
-  if (!resp.ok) throw new Error("Supabase respondeu " + resp.status);
+  if (!resp.ok) throw erroSupabase({ contexto: "histórico", tabela: String(caminho).split(/[?/]/)[0], status: resp.status, dados });
   return { ok: true, configurado: true, dados };
 }
 

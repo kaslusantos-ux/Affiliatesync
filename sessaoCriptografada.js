@@ -1,3 +1,4 @@
+const { erroSupabase } = require("./supabaseErro");
 "use strict";
 // Item 2: sessao do WhatsApp criptografada no Supabase.
 // A chave (WHATSAPP_SESSION_KEY) vive so nas variaveis do Render:
@@ -56,8 +57,8 @@ function criarRepositorioSessao(opcoes) {
     let dados = null;
     try { dados = texto ? JSON.parse(texto) : null; } catch (e) { dados = texto; }
     if (!resposta.ok) {
-      const detalhe = dados && dados.message ? dados.message : "erro no Supabase";
-      throw new Error("Supabase " + resposta.status + ": " + detalhe);
+      
+      throw erroSupabase({ contexto: "sessão do WhatsApp", tabela: "whatsapp_sessao", status: resposta.status, dados });
     }
     return dados;
   }

@@ -1,3 +1,4 @@
+const { registrarErro, mensagemQrNaoGerado } = require("./supabaseErro");
 // Envio automatico em lote no WhatsApp (modelo NAO OFICIAL, via Baileys).
 // Desligado por padrao. A sessao fica somente neste servidor, em .whatsapp-auto/
 // (pasta ignorada pelo Git). Nunca registre senha, codigo ou QR em log/chat.
@@ -38,7 +39,7 @@ function registrarLog(entrada) {
   log.unshift(Object.assign({ em: new Date().toISOString() }, entrada));
   gravarJson(ARQ_LOG, log.slice(0, 500));
   // Etapa 2: espelha no Supabase quando configurado; sem chave, segue só local.
-  supabaseHistorico.registrar({ tipo: 'whatsapp_auto_log', status: entrada && entrada.status, ofertaId: entrada && entrada.ofertaId, grupoJid: entrada && entrada.grupoJid, detalhe: entrada || {} }).catch(function () {});
+  supabaseHistorico.registrar({ tipo: 'whatsapp_auto_log', status: entrada && entrada.status, ofertaId: entrada && entrada.ofertaId, grupoJid: entrada && entrada.grupoJid, detalhe: entrada || {} }).catch((e) => registrarErro("histórico Supabase (whatsapp_auto_log)", e));
 }
 function hojeLocal() { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
 function enviadosHoje() {
@@ -116,7 +117,7 @@ async function conectar() {
   const baileys = await import('@whiskeysockets/baileys');
   const QRCode = require('qrcode');
   const makeWASocket = baileys.default;
-  desconexaoManual = false; const usarSessaoCriptografada = sessaoCriptografada.configurado(); sessaoInfo.fonte = usarSessaoCriptografada ? 'supabase-criptografada' : 'local'; const auth = usarSessaoCriptografada ? await sessaoCriptografada.criarAuthStateCriptografado() : await baileys.useMultiFileAuthState(DIR_SESSAO);
+  desconexaoManual = false; const usarSessaoCriptografada = sessaoCriptografada.configurado(); sessaoInfo.fonte = usarSessaoCriptografada ? 'supabase-criptografada' : 'local'; let auth; try { auth = usarSessaoCriptografada ? await sessaoCriptografada.criarAuthStateCriptografado() : await baileys.useMultiFileAuthState(DIR_SESSAO); } catch (e) { estadoConexao = "desconectado"; qrPendente = false; qrDataUrl = null; ultimoErro = mensagemQrNaoGerado("sessão do WhatsApp", e); registrarErro("whatsapp-auto/conectar antes do QR", ultimoErro); throw new Error(ultimoErro); }
   estadoConexao = 'aguardando_qr'; qrPendente = true;
   sock = makeWASocket({ auth: auth.state, printQRInTerminal: false, browser: ['AffiliateSync', 'Chrome', '1.0'] });
   sock.ev.on('creds.update', auth.saveCreds);
@@ -188,7 +189,7 @@ async function inicializarEstadoRemoto() {
       return estadoRemoto;
     })().catch((erro) => {
       promessaEstadoRemoto = null;
-      estadoRemoto = { fonte: "supabase", carregado: false, erro: String(erro && erro.message || erro), duvidosasRecuperadas: 0, contadorDiario: null };
+      estadoRemoto = { fonte: "supabase", carregado: false, erro: mensagemQrNaoGerado("estado do lote", erro), duvidosasRecuperadas: 0, contadorDiario: null };
       return estadoRemoto;
     });
   }
@@ -199,7 +200,7 @@ async function salvarConfigRemota(cfg) {
   const repo = repositorio();
   if (!repo) return;
   await inicializarEstadoRemoto();
-  await repo.salvarConfig(cfg);
+  try { await repo.salvarConfig(cfg); } catch (e) { ultimoErro = mensagemQrNaoGerado("salvar configuração do lote", e); registrarErro("whatsapp-auto/config antes do QR", ultimoErro); throw new Error(ultimoErro); }
 }
 
 // Reserva local: mesma interface, sobre log.json. So sem Supabase.

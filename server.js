@@ -1,3 +1,4 @@
+const { registrarErro } = require("./supabaseErro");
 /**
  * AffiliateSync v2.0 — Servidor Central Multi-Marketplace
  * Desenvolvido para o Descontinhos da Babi
@@ -250,11 +251,11 @@ app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.c
 app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
 app.post('/api/whatsapp-auto/config', async (req, res) => {
   try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
-  catch (e) { res.status(400).json({ erro: e.message }); }
+  catch (e) { registrarErro("rota whatsapp-auto/config", e); res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/conectar', async (req, res) => {
   try { res.json(await whatsappAuto.conectar()); }
-  catch (e) { res.status(400).json({ erro: e.message }); }
+  catch (e) { registrarErro("rota whatsapp-auto/conectar", e); res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/desconectar', async (req, res) => {
   try { res.json(await whatsappAuto.desconectar(!!(req.body && req.body.apagarSessao))); }
