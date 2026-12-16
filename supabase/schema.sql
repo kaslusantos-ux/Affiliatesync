@@ -72,3 +72,10 @@ create table if not exists public.whatsapp_sessao (
 );
 alter table public.whatsapp_sessao enable row level security;
 grant select, insert, update, delete on public.whatsapp_sessao to service_role;
+
+-- Migracao para bancos criados por versao antiga deste schema: o
+-- "create table if not exists" acima nao adiciona coluna em tabela que ja
+-- existe, e lote_itens ficou sem detalhe/enviado_em, o que bloqueava o QR.
+alter table public.lote_itens add column if not exists detalhe text;
+alter table public.lote_itens add column if not exists enviado_em timestamptz;
+alter table public.lote_contador_diario add column if not exists enviados integer not null default 0;

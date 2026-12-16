@@ -22,6 +22,21 @@ function diaSaoPaulo(agora) {
   }).format(data);
 }
 
+// Bancos criados por uma versao antiga do schema podem nao ter as colunas
+// opcionais detalhe/enviado_em em lote_itens (create table if not exists nao
+// adiciona coluna em tabela que ja existe). Isso nao pode travar o QR:
+// grava o essencial (status) e descarta so o campo opcional ausente.
+// A migracao em supabase/schema.sql adiciona as colunas quando aplicada.
+function colunaAusente(erro, coluna) {
+  const msg = String((erro && erro.message) || erro || "");
+  return (
+    msg.includes("Could not find the '" + coluna + "' column") ||
+    msg.includes("." + coluna + " does not exist") ||
+    msg.includes('column "' + coluna + '"') ||
+    (msg.includes("'" + coluna + "'") && msg.includes("schema cache"))
+  );
+}
+
 function criarRepositorioSupabase(opcoes) {
   const opts = opcoes || {};
   const cfg = configuracao(opts.env);
@@ -47,6 +62,24 @@ function criarRepositorioSupabase(opcoes) {
     }
     return dados;
   }
+  // Repete a chamada removendo apenas colunas opcionais que o banco ainda
+  // nao tem. Qualquer outro erro (chave, tabela, rede) continua aparecendo.
+  async function chamarTolerante(rota, metodo, corpo, preferencia, opcionais) {
+    let corpoAtual = corpo;
+    for (;;) {
+      try {
+        return await chamar(rota, metodo, corpoAtual, preferencia);
+      } catch (erro) {
+        const ausentes = (opcionais || []).filter(
+          (coluna) => corpoAtual && coluna in corpoAtual && colunaAusente(erro, coluna)
+        );
+        if (!ausentes.length) throw erro;
+        corpoAtual = { ...corpoAtual };
+        for (const coluna of ausentes) delete corpoAtual[coluna];
+      }
+    }
+  }
+
   return {
     fonte: "supabase",
     configurado: cfg.configurado,
@@ -78,16 +111,19 @@ function criarRepositorioSupabase(opcoes) {
     async atualizarItem(id, status, detalhe) {
       const campos = { status, detalhe: detalhe || null, atualizado_em: new Date().toISOString() };
       if (status === "enviada") campos.enviado_em = campos.atualizado_em;
-      await chamar("lote_itens?id=eq." + encodeURIComponent(id), "PATCH", campos, "return=minimal");
+      await chamarTolerante("lote_itens?id=eq." + encodeURIComponent(id), "PATCH", campos, "return=minimal", ["detalhe", "enviado_em"]);
     },
     async marcarDuvidosas() {
-      const linhas = await chamar("lote_itens?status=eq.enviando", "PATCH",
-        { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() });
+      const linhas = await chamarTolerante("lote_itens?status=eq.enviando", "PATCH",
+        { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() }, undefined, ["detalhe"]);
       return linhas ? linhas.length : 0;
     },
     async contador(dia) {
-      const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=enviados", "GET");
-      return linhas && linhas[0] ? Number(linhas[0].enviados) || 0 : 0;
+      // Banco antigo guarda o total na coluna "total"; o schema atual usa
+      // "enviados". select=* le a que existir, sem travar a inicializacao.
+      const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=*", "GET");
+      if (!linhas || !linhas[0]) return 0;
+      return Math.max(Number(linhas[0].enviados) || 0, Number(linhas[0].total) || 0);
     },
     async incrementarContador(dia) {
       const total = await chamar("rpc/incrementar_contador_diario", "POST", { p_dia: dia });
