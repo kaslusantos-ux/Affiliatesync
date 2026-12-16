@@ -1,6 +1,6 @@
 /**
  * AffiliateSync v2.0 — Servidor Central Multi-Marketplace
- * Desenvolvido para o VemDescontinhoAí
+ * Desenvolvido para o Descontinhos da Babi
 */
 const express = require('express');
 const whatsappAuto = require('./whatsappAuto');
@@ -192,7 +192,7 @@ app.get('/api/status', (req, res) => {
   res.json({ 
     status: 'Online', 
     sistema: 'AffiliateSync v2.0', 
-    dono: 'Lucas - VemDescontinhoAí',
+    dono: 'Lucas - Descontinhos da Babi',
     plataformas: ['Shopee', 'Mercado Livre']
   });
 });

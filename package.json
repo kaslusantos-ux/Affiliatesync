@@ -1,7 +1,7 @@
 {
   "name": "affiliatesync",
   "version": "1.0.0",
-  "description": "Sistema de automação e disparos para o VemDescontinhoAí",
+  "description": "Sistema de automação e disparos para o Descontinhos da Babi",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
