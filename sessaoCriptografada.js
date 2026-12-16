@@ -6,15 +6,32 @@ const { erroSupabase } = require("./supabaseErro");
 // apenas o pacote AES-256-GCM (iv + tag + dados em base64).
 const crypto = require("node:crypto");
 
+// O Render gera segredo aleatorio em base64 (256 bits, 44 caracteres com =).
+// Aceitamos esse formato direto, sem exibir o valor. Segredos gerados mais
+// longos tambem sao aceitos com seguranca: a chave AES-256 e derivada com
+// HKDF-SHA256, nunca truncada. Hex de 64 e base64 de 32 bytes continuam
+// gerando a mesma chave de antes, sem invalidar sessao ja criptografada.
+function derivarChaveDeSegredo(segredo) {
+  return Buffer.from(crypto.hkdfSync("sha256", segredo, "affiliatesync-whatsapp-session", "chave-de-sessao-whatsapp-v1", 32));
+}
+
 function chaveDeEnv(env) {
   const fonte = env || process.env;
-  const bruto = String(fonte.WHATSAPP_SESSION_KEY || "").trim();
+  let bruto = String(fonte.WHATSAPP_SESSION_KEY || "").trim();
   if (!bruto) return null;
-  let chave = null;
-  if (/^[0-9a-fA-F]{64}$/.test(bruto)) chave = Buffer.from(bruto, "hex");
-  else { try { chave = Buffer.from(bruto, "base64"); } catch (e) { chave = null; } }
-  if (!chave || chave.length !== 32) throw new Error("WHATSAPP_SESSION_KEY invalida: use 32 bytes em base64 ou hex.");
-  return chave;
+  const aspas = bruto.length >= 2 && ((bruto.startsWith(String.fromCharCode(34)) && bruto.endsWith(String.fromCharCode(34))) || (bruto.startsWith(String.fromCharCode(39)) && bruto.endsWith(String.fromCharCode(39))));
+  if (aspas) bruto = bruto.slice(1, -1).trim();
+  const compacto = bruto.replace(/\s+/g, "");
+  if (/^[0-9a-fA-F]{64}$/.test(compacto)) return Buffer.from(compacto, "hex");
+  if (/^[A-Za-z0-9+/=_-]+$/.test(compacto)) {
+    const normalizado = compacto.replace(/-/g, "+").replace(/_/g, "/");
+    const decodificada = Buffer.from(normalizado, "base64");
+    const canonico = decodificada.toString("base64").replace(/=+$/, "") === normalizado.replace(/=+$/, "");
+    if (canonico && decodificada.length === 32) return decodificada;
+    if (canonico && decodificada.length > 32) return derivarChaveDeSegredo(decodificada);
+  }
+  if (bruto.length >= 32) return derivarChaveDeSegredo(bruto);
+  throw new Error("WHATSAPP_SESSION_KEY em formato invalido. Use o valor gerado pelo Render ou uma chave de 32 bytes em hexadecimal/base64.");
 }
 
 function configurado(env) {
