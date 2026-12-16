@@ -21881,7 +21881,7 @@ var slug=tituloBusca.replace(/[^a-zA-Z0-9À-ÿ ]/g,' ').split(/\s+/).filter(func
  var itemId=String(resolvido.itemId||'');
  var palavras=slug.split(' ').filter(Boolean);
  var tentativas=[];[slug,palavras.slice(0,8).join(' '),palavras.slice(0,5).join(' ')].forEach(function(t){if(t&&tentativas.indexOf(t)<0)tentativas.push(t);});
- var candidatos=[];var vistos={};var produto=null;
+ var candidatos=[];var vistos={};var produto=null;if(itemId){try{var respDireta=await fetch('/api/shopee/buscar?itemId='+encodeURIComponent(itemId)+(resolvido.shopId?'&shopId='+encodeURIComponent(resolvido.shopId):'')+'&limite=5');var dataDireta=await respDireta.json();var fonteDireta=(dataDireta&&dataDireta.data)||{};var nodesDiretos=(fonteDireta.productOfferV2&&fonteDireta.productOfferV2.nodes)?fonteDireta.productOfferV2.nodes:(fonteDireta.nodes||[]);produto=nodesDiretos.filter(function(p){return String(p.itemId)===itemId;})[0]||null;}catch(e){}}
  for(var ti=0;ti<tentativas.length&&!produto;ti++){
   try{
    var resp=await buscarShopeeComRetry(tentativas[ti]);var data=await resp.json();var fonte=(data&&data.data)||{};
