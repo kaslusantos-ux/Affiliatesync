@@ -16,12 +16,18 @@ whatsappAuto.definirVerificador(async function verificarOferta(oferta) {
     const titulo = String((oferta && oferta.titulo) || '').trim();
     if (!titulo || precoDaOferta(oferta) === null) return false;
     const palavras = titulo.split(/\s+/).filter(Boolean);
-    const buscas = [...new Set([titulo.slice(0, 80), palavras.slice(0, 6).join(' '), palavras.slice(0, 4).join(' ')].filter(Boolean))];
-    for (const keyword of buscas) {
-      for (let tentativa = 0; tentativa < 3; tentativa++) {
-        const nodes = await shopeeApi.buscarOfertasShopee({ keyword, limit: 10, sortType: 1 });
+    const buscas = [
+      { keyword: titulo.slice(0, 80), page: 1 },
+      { keyword: titulo.slice(0, 80), page: 2 },
+      { keyword: titulo.slice(0, 80), page: 3 },
+      { keyword: palavras.slice(0, 6).join(' '), page: 1 },
+      { keyword: palavras.slice(0, 4).join(' '), page: 1 },
+    ].filter((b, idx, a) => b.keyword && a.findIndex((x) => x.keyword === b.keyword && x.page === b.page) === idx);
+    for (const busca of buscas) {
+      for (let tentativa = 0; tentativa < 2; tentativa++) {
+        const nodes = await shopeeApi.buscarOfertasShopee({ keyword: busca.keyword, page: busca.page, limit: 10, sortType: 1 });
         if (confirmarPreco(oferta, nodes)) return true;
-        if (tentativa < 2) await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (tentativa < 1) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
     }
     return false;
