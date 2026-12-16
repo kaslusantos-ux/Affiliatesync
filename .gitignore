@@ -1,4 +1,5 @@
 .env
+.contas-painel.json
 node_modules/
 .whatsapp-auto/
 backups/

@@ -72,6 +72,10 @@ create table if not exists public.whatsapp_sessao (
 );
 alter table public.whatsapp_sessao enable row level security;
 grant select, insert, update, delete on public.whatsapp_sessao to service_role;
+-- Contas-1: contas individuais do painel (senha so como hash).
+create table if not exists public.contas_painel (id text primary key, login text unique not null, nome text not null, papel text not null check (papel in ('admin','operador')), senha_hash text, convite_hash text, convite_expira_em timestamptz, criado_em timestamptz default now());
+alter table public.contas_painel enable row level security;
+grant select, insert, update, delete on public.contas_painel to service_role;
 
 -- Migracao para bancos criados por versao antiga deste schema: o
 -- "create table if not exists" acima nao adiciona coluna em tabela que ja

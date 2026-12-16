@@ -78,7 +78,7 @@ function validarInteiro(nome, valor) {
     }
 }
 
-async function buscarOfertasShopee({
+async function buscarOfertasShopee({ itemId = null, shopId = null,
     keyword = '',
     page = 1,
     limit = 20,
@@ -97,6 +97,8 @@ async function buscarOfertasShopee({
       query {
         productOfferV2(
           keyword: ${JSON.stringify(keyword)}
+        ${itemId ? 'itemId: ' + Number(itemId) : ''}
+        ${shopId ? 'shopId: ' + Number(shopId) : ''}
           page: ${page}
           limit: ${limit}
           sortType: ${sortType}
@@ -150,6 +152,42 @@ async function gerarLinkCurtoShopee(originUrl, subIds = []) {
     return { httpStatus: resultado.httpStatus, dados: link };
 }
 
+async function buscarLojasShopee({ keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {
+validarInteiro('page', page);
+validarInteiro('limit', limit);
+  const query = [
+    'query {',
+    '  shopOfferV2(',
+    '    keyword: ' + JSON.stringify(keyword),
+    '    page: ' + page,
+    '    limit: ' + limit,
+    '  ) {',
+    '    nodes {',
+    '      shopId',
+    '      shopName',
+    '      commissionRate',
+    '      imageUrl',
+    '      offerLink',
+    '      ratingStar',
+    '    }',
+    '  }',
+    '}'
+  ].join(String.fromCharCode(10));
+  const resultado = await chamarShopeeGraphQL(query);
+  const nodes = resultado && resultado.shopOfferV2 && Array.isArray(resultado.shopOfferV2.nodes) ? resultado.shopOfferV2.nodes : [];
+  if (!nodes.length && keyword) {
+    const busca = await buscarOfertasShopee({ keyword, limit: 50 });
+    const produtos = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
+    const mapa = {};
+    produtos.forEach(function (p) { if (p.shopId && !mapa[p.shopId]) mapa[p.shopId] = { shopId: p.shopId, nome: p.shopName, comissao: p.commissionRate, imagem: p.imageUrl, link: p.offerLink, avaliacao: p.ratingStar }; });
+    const termo = String(keyword).toLowerCase();
+    const lojas = Object.values(mapa);
+    lojas.sort(function (a, b) { const am = String(a.nome || '').toLowerCase().indexOf(termo) >= 0 ? 0 : 1; const bm = String(b.nome || '').toLowerCase().indexOf(termo) >= 0 ? 0 : 1; return am - bm; });
+    return lojas.slice(0, limit);
+  }
+  return nodes.map((n) => ({ shopId: n.shopId, nome: n.shopName, comissao: n.commissionRate, imagem: n.imageUrl, link: n.offerLink, avaliacao: n.ratingStar }));
+}
+
 module.exports = {
     obterCredenciaisShopee,
     gerarAssinaturaShopee,
@@ -157,3 +195,4 @@ module.exports = {
     buscarOfertasShopee,
     gerarLinkCurtoShopee
 };
+module.exports.buscarLojasShopee = buscarLojasShopee;

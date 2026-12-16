@@ -37,6 +37,8 @@ const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
 const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
+const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
+const contasPainel = require('./contas');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
 
@@ -75,8 +77,8 @@ function senhaCorreta(tentativa) {
     if (!PANEL_PASSWORD) return false;
     return crypto.timingSafeEqual(hashTexto(tentativa || ""), hashTexto(PANEL_PASSWORD));
 }
-function assinarSessao(expiraEm) {
-    const payload = Buffer.from(JSON.stringify({ exp: expiraEm })).toString("base64url");
+function assinarSessao(expiraEm, conta) {
+    const payload = Buffer.from(JSON.stringify({ exp: expiraEm, conta: conta || null })).toString("base64url");
     const assinatura = crypto.createHmac("sha256", PANEL_PASSWORD).update(payload).digest("base64url");
     return payload + "." + assinatura;
 }
@@ -95,7 +97,9 @@ function sessaoValida(req) {
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
     try {
         const dados = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
-        return typeof dados.exp === "number" && dados.exp > Date.now();
+        if (typeof dados.exp !== 'number' || dados.exp <= Date.now()) return false;
+    req.conta = dados.conta ? contasPainel.contaPorId(dados.conta.id) : null;
+    return true;
     } catch { return false; }
 }
 const tentativasLogin = new Map();
@@ -139,7 +143,7 @@ button{width:100%;margin-top:18px;padding:13px;border:0;border-radius:12px;backg
 ${erro}
 <form method="post" action="/login">
 <label for="senha">Senha</label>
-<input id="senha" name="senha" type="password" autocomplete="current-password" required autofocus>
+<input id="usuario" name="usuario" autocomplete="username" placeholder="Usuario (lucas-barbara, patricia, mariana ou rafael)" autofocus><input id="senha" name="senha" type="password" autocomplete="current-password" required><p style="text-align:center"><a href="/primeiro-acesso">Primeiro acesso? Criar minha senha</a></p>
 <button type="submit">Entrar</button>
 </form>
 </main>
@@ -149,6 +153,18 @@ ${erro}
 app.get("/health", (req, res) => {
     res.json({ status: "ok" });
 });
+// Contas-1: primeiro acesso, minha conta e trava de admin.
+function exigirAdmin(req, res, next) { if (req.conta && req.conta.admin) return next(); return res.status(403).json({ erro: 'Somente Lucas + Barbara (admin) podem enviar para o grupo oficial.' }); }
+function paginaPrimeiroAcesso(erro) { return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Primeiro acesso</title><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0"><form method="post" action="/primeiro-acesso" style="background:#1e293b;padding:28px;border-radius:16px;width:min(92vw,380px);display:grid;gap:12px"><h1 style="margin:0;font-size:22px">Primeiro acesso</h1><p style="margin:0;color:#94a3b8">Use o codigo de convite que o Lucas te passou e crie sua senha.</p>' + (erro ? '<p style="color:#fca5a5;margin:0">' + erro + '</p>' : '') + '<label>Usuario<input name="usuario" required autocomplete="username" placeholder="patricia, mariana ou rafael" style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><label>Codigo de convite<input name="convite" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><label>Nova senha<input name="senha" type="password" required minlength="8" autocomplete="new-password" style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><button style="padding:13px;border:0;border-radius:10px;background:#f59e0b;color:#111;font-weight:700">Criar minha senha</button><a href="/login" style="color:#93c5fd;text-align:center">Ja tenho senha, entrar</a></form></body></html>'; }
+app.get('/primeiro-acesso', (req, res) => res.type('html').send(paginaPrimeiroAcesso()));
+app.post('/primeiro-acesso', async (req, res) => { try { await contasPainel.cadastrarPrimeiroAcesso(req.body && req.body.usuario, req.body && req.body.convite, req.body && req.body.senha); return res.redirect('/login'); } catch (e) { return res.status(e.status || 400).type('html').send(paginaPrimeiroAcesso(e.message)); } });
+app.get('/sair', (req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'); return res.redirect('/login'); });
+app.get('/api/contas/eu', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); return res.json({ conta: req.conta || contasPainel.contaPorId('lucas-barbara') }); });
+app.get('/api/contas', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); return res.json({ contas: await contasPainel.listarContas() }); });
+app.post('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.body && req.body.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
+app.post('/api/contas/resetar', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json({ conta: await contasPainel.resetarConta(req.body && req.body.usuario) }); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
+app.get('/contas', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.redirect('/login'); const linhas = (await contasPainel.listarContas()).map(c => '<li><b>' + c.nome + '</b> (' + c.login + ') - ' + c.papel + (c.primeiroAcessoPendente ? ' - primeiro acesso pendente' : ' - senha criada') + ' <a href="/api/contas/convite?usuario=' + c.login + '">gerar convite</a></li>').join(''); return res.type('html').send('<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Contas</title><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;padding:24px"><h1>Contas do painel</h1><ul>' + linhas + '</ul><p>Gere o convite e passe o codigo para a pessoa criar a propria senha em /primeiro-acesso.</p><p><a href="/sair" style="color:#93c5fd">Sair / trocar de conta</a></p></body></html>'); });
+app.get('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !(req.conta && req.conta.admin)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.query.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
 app.get("/login", (req, res) => {
     if (!PANEL_PASSWORD && IS_PRODUCTION) {
         return res.status(503).send(paginaLogin("Painel temporariamente indisponível: senha não configurada no servidor."));
@@ -156,7 +172,7 @@ app.get("/login", (req, res) => {
     if (!PANEL_PASSWORD || sessaoValida(req)) return res.redirect("/");
     return res.send(paginaLogin(""));
 });
-app.post("/login", (req, res) => {
+app.post("/login", async (req, res) => {
     if (!PANEL_PASSWORD && IS_PRODUCTION) {
         return res.status(503).send(paginaLogin("Painel temporariamente indisponível: senha não configurada no servidor."));
     }
@@ -165,14 +181,15 @@ app.post("/login", (req, res) => {
     if (loginBloqueado(ip)) {
         return res.status(429).send(paginaLogin("Muitas tentativas. Aguarde alguns minutos e tente novamente."));
     }
-    if (!senhaCorreta(req.body && req.body.senha)) {
+    const contaLogin = (await contasPainel.autenticar(req.body && req.body.usuario, req.body && req.body.senha)) || (((!(req.body && req.body.usuario)) || req.body.usuario === 'lucas-barbara') && senhaCorreta(req.body && req.body.senha) ? contasPainel.contaPorId('lucas-barbara') : null);
+  if (!contaLogin) {
         registrarFalhaLogin(ip); alertasAcesso.central().loginFalha({ ip, userAgent: req.headers['user-agent'] });
         return res.status(401).send(paginaLogin("Senha incorreta. Confira e tente novamente."));
     }
     tentativasLogin.delete(ip);
     const expiraEm = Date.now() + SESSION_MAX_AGE_MS;
     const seguro = IS_PRODUCTION || req.secure || req.headers["x-forwarded-proto"] === "https";
-    res.setHeader("Set-Cookie", SESSION_COOKIE + "=" + encodeURIComponent(assinarSessao(expiraEm)) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + Math.floor(SESSION_MAX_AGE_MS / 1000) + (seguro ? "; Secure" : ""));
+    res.setHeader("Set-Cookie", SESSION_COOKIE + "=" + encodeURIComponent(assinarSessao(expiraEm, contaLogin)) + "; Path=/; HttpOnly; SameSite=Lax; Max-Age=" + Math.floor(SESSION_MAX_AGE_MS / 1000) + (seguro ? "; Secure" : ""));
 alertasAcesso.central().loginSucesso({ ip, userAgent: req.headers['user-agent'] });
     return res.redirect("/");
 });
@@ -216,6 +233,14 @@ app.get('/api/status', (req, res) => {
 });
 
 // Rota dinâmica para gerar ofertas a partir do painel
+// Fase ML-1: leitura segura do Mercado Livre (sem envio para WhatsApp).
+app.get('/api/mercadolivre/status', (req, res) => { res.json(statusMercadoLivre()); });
+app.post('/api/mercadolivre/garimpo', async (req, res) => {
+  try {
+    const dados = await buscarProdutosMercadoLivre(req.body && req.body.termo, req.body && req.body.limite);
+    return res.json(dados);
+  } catch (e) { return res.status(e.status || 502).json({ erro: e.message, envioHabilitado: false }); }
+});
 app.post('/api/gerar-oferta', (req, res) => {
   const { marketplace, titulo, precoOriginal, precoPor, linkAfiliado, cupom, freteGratis, loja } = req.body;
 
@@ -282,7 +307,7 @@ app.get('/api/whatsapp-auto/grupos', async (req, res) => {
   try { res.json({ grupos: await whatsappAuto.listarGrupos() }); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
-app.post('/api/whatsapp-auto/enviar-lote', async (req, res) => {
+app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
     res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { simulacao: !!corpo.simulacao }));
@@ -291,7 +316,7 @@ app.post('/api/whatsapp-auto/enviar-lote', async (req, res) => {
 
 app.post('/api/whatsapp-auto/pausar', async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/retomar', async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
-app.post('/api/whatsapp-auto/rodar-manual', async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
+app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.get('/api/backup/semanal', async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
 const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
 setInterval(() => { despertadorLote.tick().catch(()=>{}); }, 60000);
@@ -306,8 +331,13 @@ app.post('/api/resolver-link', async (req, res) => {
       finalUrl = r.url || url;
       html = (await r.text()).slice(0, 400000);
     } catch (e) {}
-    const texto = finalUrl + ' ' + url;
-    const m = texto.match(/i\.(\d+)\.(\d+)/) || texto.match(/\/product\/(\d+)\/(\d+)/);
+        let proximoLink = '';
+    try { proximoLink = new URL(finalUrl).searchParams.get('next') || ''; if (proximoLink && finalUrl.indexOf('/verify/') >= 0) finalUrl = proximoLink; } catch (e) {}
+    const textoBase = finalUrl + ' ' + proximoLink + ' ' + html;
+    let textoDecodificado = textoBase;
+    try { textoDecodificado = decodeURIComponent(textoBase); } catch (e) {}
+    const texto = textoBase + ' ' + textoDecodificado;
+        const m = texto.match(/-i\.(\d+)\.(\d+)/) || texto.match(/\/product\/(\d+)\/(\d+)/) || texto.match(/shopid[=:](\d+)[^0-9]+itemid[=:](\d+)/i);
     const shopId = m ? m[1] : (new URL(finalUrl).searchParams.get('shopid') || '');
     const itemId = m ? m[2] : (new URL(finalUrl).searchParams.get('itemid') || '');
     const og = (prop) => { const mm = html.match(new RegExp('property=["\']og:' + prop + '["\'][^>]*content=["\']([^"\']+)', 'i')) || html.match(new RegExp('content=["\']([^"\']+)["\'][^>]*property=["\']og:' + prop, 'i')); return mm ? mm[1] : ''; };
@@ -340,6 +370,10 @@ app.get('/api/shopee/buscar', async (req, res) => {
   const limit = lerInteiro('limit', 20);
   const sortType = lerInteiro('sortType', 2);
   const listType = lerInteiro('listType', 0);
+    const itemIdBruto = lerInteiro('itemId', null);
+    const shopIdBruto = lerInteiro('shopId', null);
+    const itemId = itemIdBruto && itemIdBruto > 0 ? itemIdBruto : null;
+    const shopId = shopIdBruto && shopIdBruto > 0 ? shopIdBruto : null;
   if ([page, limit, sortType, listType].some(valor => valor === null)) {
     return res.status(400).json({ erro: 'Os parâmetros page, limit, sortType e listType devem ser inteiros.' });
   }
@@ -350,7 +384,9 @@ app.get('/api/shopee/buscar', async (req, res) => {
       page,
       limit,
       sortType,
-      listType
+      listType,
+      itemId,
+      shopId
     });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
       return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
@@ -359,6 +395,14 @@ app.get('/api/shopee/buscar', async (req, res) => {
   } catch (erro) {
     return res.status(502).json({ erro: 'Falha ao consultar a Shopee.', detalhes: erro.message });
   }
+});
+
+app.get('/api/shopee/lojas', async (req, res) => {
+  if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'nao_autenticado' });
+  const keyword = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (!keyword) return res.status(400).json({ ok: false, erro: 'Informe o nome da loja.' });
+  try { const lojas = await shopeeApi.buscarLojasShopee({ keyword, limit: 10 }); return res.json({ ok: true, lojas }); }
+  catch (erro) { return res.status(502).json({ ok: false, erro: erro.message }); }
 });
 
 app.post('/api/shopee/encurtar', async (req, res) => {
