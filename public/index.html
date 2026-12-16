@@ -21877,7 +21877,7 @@ async function buscarPorLinkOferta(entrada,destino){
  }
  var tituloBusca=comp.titulo||tituloResolvido||decodeURIComponent(new URL(finalUrl).pathname).replace(/[-_]/g,' ');
  if(itemId){try{var rd=await fetch('/api/shopee/buscar?itemId='+encodeURIComponent(itemId)+(shopId?'&shopId='+encodeURIComponent(shopId):'')+'&limit=5');var jd=await rd.json().catch(function(){return null;});var listaDireta=(jd&&(jd.produtos||jd.ofertas||jd.itens||jd.nodes))||[];var pd=listaDireta[0];if(pd){preencherGerador(pd,pd.offerLink||pd.productLink||link,'Produto encontrado pelo link da Shopee. Confira antes de enviar.');return;}}catch(e){}}
-var slug=tituloBusca.replace(/[^a-zA-Z0-9À-ÿ ]/g,' ').split(/\s+/).filter(function(w){return w.length>2&&!/shopee|product|item|brasil/i.test(w);}).join(' ');
+var slug=tituloBusca.replace(/[^a-zA-Z0-9À-ÿ ]/g,' ').split(/\s+/).filter(function(w){return w.length>2&&!/shopee|product|opaanlp|item|brasil/i.test(w);}).join(' ');
  var itemId=String(resolvido.itemId||'');
  var palavras=slug.split(' ').filter(Boolean);
  var tentativas=[];[slug,palavras.slice(0,8).join(' '),palavras.slice(0,5).join(' ')].forEach(function(t){if(t&&tentativas.indexOf(t)<0)tentativas.push(t);});
@@ -22079,14 +22079,14 @@ async function renderConfiguracoesCompleta(sec){
   +'<p><small>Cadastro e troca são neste aparelho por enquanto. Login individual na nuvem vem depois.</small></p></div>'
   +'<div class="card" style="padding:22px;margin-bottom:18px"><h3 style="margin-top:0">Integrações reais</h3><div id="configIntegracoes">Conferindo...</div></div>'
   +'<div class="card" style="padding:22px;margin-bottom:60px"><h3 style="margin-top:0">Sessão neste aparelho</h3><button type="button" class="btn-sec" style="min-height:48px;color:#b91c1c" onclick="sairDoPainel()">🚪 Sair</button></div>';
- var box=document.getElementById('configIntegracoes');
+ var box=document.getElementById('configIntegracoes'); var euContas = await fetch('/api/contas/eu').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}); var itemContas = euContas && euContas.login === 'lucas-barbara' && euContas.admin ? '<li><a href="/contas">Contas e convites</a> — gerar e copiar convite de cada pessoa</li>' : '';
  try{
   var shopee=await (await fetch('/api/shopee/status')).json();
   var wa=await (await fetch('/api/whatsapp-auto/status')).json();
   box.innerHTML='<ul><li>Shopee: '+(shopee.configurada?'✅ conectada/configurada':'⚠️ não configurada')+'</li>'
    +'<li>WhatsApp assistido: ✅ disponível em Lotes (envio com toque)</li>'
    +'<li>WhatsApp automático (não oficial): '+(wa.enabled?'ligado':'desligado')+' · estado: '+escaparLote(wa.estado)+'</li>'
-   +'<li>Mercado Livre: busca/resolução de link pelo painel, sem conta conectada aqui</li></ul>';
+   +'<li>Mercado Livre: busca/resolução de link pelo painel, sem conta conectada aqui</li>'+itemContas+'</ul>';
  }catch(e){box.textContent='Não consegui conferir as integrações agora: '+e.message;}
 }
 function renderDashboardOriginal(sec){

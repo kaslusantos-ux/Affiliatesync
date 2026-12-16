@@ -355,12 +355,12 @@ app.post('/api/resolver-link', async (req, res) => {
     let textoDecodificado = textoBase;
     try { textoDecodificado = decodeURIComponent(textoBase); } catch (e) {}
     const texto = textoBase + ' ' + textoDecodificado;
-        const m = texto.match(/-i\.(\d+)\.(\d+)/) || texto.match(/\/product\/(\d+)\/(\d+)/) || texto.match(/shopid[=:](\d+)[^0-9]+itemid[=:](\d+)/i);
+        const m = texto.match(/-i\.(\d+)\.(\d+)/) || texto.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/) || texto.match(/shopid[=:](\d+)[^0-9]+itemid[=:](\d+)/i);
     const shopId = m ? m[1] : (new URL(finalUrl).searchParams.get('shopid') || '');
     const itemId = m ? m[2] : (new URL(finalUrl).searchParams.get('itemid') || '');
     const og = (prop) => { const mm = html.match(new RegExp('property=["\']og:' + prop + '["\'][^>]*content=["\']([^"\']+)', 'i')) || html.match(new RegExp('content=["\']([^"\']+)["\'][^>]*property=["\']og:' + prop, 'i')); return mm ? mm[1] : ''; };
     const precoMeta = (html.match(/property=["']product:price:amount["'][^>]*content=["']([\d.,]+)/i) || [])[1] || '';
-    res.json({ finalUrl, shopId, itemId, titulo: og('title'), imagem: og('image'), preco: precoMeta });
+    res.json({ finalUrl, shopId, itemId, titulo: /opaanlp/i.test(og('title')) ? '' : og('title'), imagem: og('image'), preco: precoMeta });
   } catch (e) { res.status(400).json({ erro: 'Não foi possível resolver este link.' }); }
 });
 app.get('/api/shopee/status', (req, res) => {
