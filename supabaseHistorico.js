@@ -1,4 +1,5 @@
 const { erroSupabase } = require("./supabaseErro");
+const { normalizarUrlSupabase } = require("./supabaseUrl");
 "use strict";
 
 // Etapa 2: histórico no Supabase gratuito, só pelo servidor.
@@ -7,7 +8,7 @@ const TABELA = "historico_eventos";
 
 function configuracao(env) {
   const fonte = env || process.env;
-  const url = String(fonte.SUPABASE_URL || "").replace(/\/+$/, "");
+  const url = normalizarUrlSupabase(fonte.SUPABASE_URL);
   const chave = String(fonte.SUPABASE_SERVICE_ROLE_KEY || "");
   return { url, chave, configurado: Boolean(url && chave) };
 }

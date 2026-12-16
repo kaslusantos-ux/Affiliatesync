@@ -1,4 +1,5 @@
 const { erroSupabase } = require("./supabaseErro");
+const { normalizarUrlSupabase } = require("./supabaseUrl");
 "use strict";
 // Etapa 2 item 1: estado do lote no Supabase.
 // Config/agendamento, itens (pendente/enviando/enviada/duvidosa/erro/simulada)
@@ -9,7 +10,7 @@ const { erroSupabase } = require("./supabaseErro");
 
 function configuracao(env) {
   const fonte = env || process.env;
-  const url = String(fonte.SUPABASE_URL || "").trim().replace(/\/$/, "");
+  const url = normalizarUrlSupabase(fonte.SUPABASE_URL);
   const chave = String(fonte.SUPABASE_SERVICE_ROLE_KEY || "").trim();
   return { url, chave, configurado: Boolean(url && chave) };
 }
