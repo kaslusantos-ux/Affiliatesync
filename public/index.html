@@ -21657,7 +21657,7 @@ async function whatsappAutoEnviar(simulacao){
 function renderFilaAprovadas(confirmacao){
  var box=document.getElementById('garimpoRealFila');if(!box)return;
  var fila=filaAprovadasLer();window.garimpoFila=fila;
- if(!fila.length){box.innerHTML='<h3>Fila de ofertas aprovadas</h3><p>Nenhuma oferta aprovada ainda. Garimpe ofertas reais, selecione as melhores e toque em Criar fila de aprovados.</p>';return;}
+ if(!fila.length){box.innerHTML='<h3>Fila de ofertas aprovadas</h3><p>Nenhuma oferta aprovada ainda. Garimpe ofertas reais, selecione as melhores e toque em Criar fila de aprovados.</p>'+(window.__paginaAtual==='lotes'?'<div id="whatsappAutoBox"></div>':'');if(window.__paginaAtual==='lotes')setTimeout(whatsappAutoRender,0);return;}
  var selecionadas=fila.filter(function(it){return it.selecionada!==false&&it.estado!=='enviada';});
  var total=selecionadas.reduce(function(s,it){return s+Number(it.p.price||0);},0);
  var ag=loteAgendamentoLer();
