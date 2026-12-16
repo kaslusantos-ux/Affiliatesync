@@ -6,7 +6,7 @@ Execute `node server.js` e abra `http://localhost:3000`. Use `PORT=3100 node ser
 
 ## Cenário padrão
 
-- Marca: VemDescontinhoAí
+- Marca: Descontinhos da Babi
 - Operador: Lucas
 - Segmento: variedades
 - Plano: Profissional

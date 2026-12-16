@@ -8,7 +8,7 @@
         content="width=device-width, initial-scale=1.0"
     >
 
-    <title>VemDescontinhoAí — Centralizador Inteligente de Ofertas</title>
+    <title>Descontinhos da Babi — Centralizador Inteligente de Ofertas</title>
 
     <style>
         :root {
@@ -6472,8 +6472,8 @@
 
         const IDENTIDADE_PADRAO_AFFILIATESYNC = {
             brand: {
-                name: "VemDescontinhoAí",
-                shortName: "VemDescontinhoAí",
+                name: "Descontinhos da Babi",
+                shortName: "Descontinhos da Babi",
                 description: "Ofertas, cupons e promoções selecionadas para você.",
                 segment: "variedades",
                 logo: {
@@ -6487,7 +6487,7 @@
                     secondary: "#0EA5E9",
                     accent: "#10B981"
                 },
-                signature: "VemDescontinhoAí"
+                signature: "Descontinhos da Babi"
             },
             operator: {
                 displayName: "Lucas"
@@ -6548,7 +6548,7 @@
             const agora = new Date().toISOString();
             return {
                 tenantProfile:criarPerfilMarcaPadrao(false),
-                organization:{id:"org_baptistini_garage",name:"VemDescontinhoAí",ownerUserId:"user_owner_lucas",tenantProfileId:"tenant_demo_0001",status:"active",createdAt:agora,updatedAt:agora},
+                organization:{id:"org_baptistini_garage",name:"Descontinhos da Babi",ownerUserId:"user_owner_lucas",tenantProfileId:"tenant_demo_0001",status:"active",createdAt:agora,updatedAt:agora},
                 subscription:{id:"subscription_demo_0001",organizationId:"org_baptistini_garage",plan:"professional",status:"trial",seatsIncluded:3,seatsUsed:1,brandsIncluded:1,brandsUsed:1,sessionsPerUser:2,trialEndsAt:null,currentPeriodStart:agora,currentPeriodEnd:null,createdAt:agora,updatedAt:agora},
                 members:[{id:"member_owner_lucas",organizationId:"org_baptistini_garage",userId:"user_owner_lucas",name:"Lucas",email:"lucas.demo@example.invalid",role:"owner",status:"active",invitedAt:null,joinedAt:agora,lastAccessAt:agora,createdAt:agora,updatedAt:agora}],
                 invitations:[],
@@ -6572,14 +6572,14 @@
 
         function criarMarcaFormatada(nome, opcoes = {}) {
             const fragmento = document.createDocumentFragment();
-            if (nome === "VemDescontinhoAí") {
+            if (nome === "Descontinhos da Babi") {
                 const inicio = document.createElement("span");
-                inicio.textContent = "Vem";
+                inicio.textContent = "Descontinhos";
                 const destaque = document.createElement("span");
                 destaque.className = "brand-name-highlight";
-                destaque.textContent = "Descontinho";
+                destaque.textContent = " da Babi";
                 const final = document.createElement("span");
-                final.textContent = "Aí";
+                final.textContent = "";
                 fragmento.append(inicio, destaque, final);
                 return fragmento;
             }
@@ -7251,7 +7251,7 @@
         function validHex(cor) { return validarCorHex(cor); }
 
         function restaurarMarcaPadrao() {
-            if (!window.confirm("Restaurar nome, logotipo, cores, operador e assinatura para VemDescontinhoAí? Os dados dos outros módulos serão preservados.")) return;
+            if (!window.confirm("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
             const perfilAtual = tenantProfile || criarPerfilMarcaPadrao(true);
             const agora = new Date().toISOString();
             const padrao = clonarSeguro(IDENTIDADE_PADRAO_AFFILIATESYNC);
@@ -7288,10 +7288,10 @@
             garantirProprietarioPadraoLucas();
             localStorage.setItem(TENANT_PROFILE_KEY, JSON.stringify(tenantProfile));
             salvarChaveSegura(SETTINGS_KEY, configuracoes);
-            registrarEventoSeguranca("brand_updated","info",{action:"restored_default_brand",brand:"VemDescontinhoAí"});
+            registrarEventoSeguranca("brand_updated","info",{action:"restored_default_brand",brand:"Descontinhos da Babi"});
             aplicarMarcaAtiva();
             if (paginaAtual === "configuracoes") renderizarConfiguracoes();
-            mostrarModal("Identidade restaurada","<p>Identidade VemDescontinhoAí restaurada com sucesso. Os dados dos outros módulos foram preservados.</p>");
+            mostrarModal("Identidade restaurada","<p>Identidade Descontinhos da Babi restaurada com sucesso. Os dados dos outros módulos foram preservados.</p>");
         }
 
         function carregarDadosWhiteLabel() {
@@ -7346,8 +7346,8 @@
 
         function criarOnboardingPadrao() {
             return {
-                nomePagina:"VemDescontinhoAí",nomeCurto:"VemDescontinhoAí",descricao:"Ofertas, cupons e promoções selecionadas para você.",
-                segmento:"variedades",operador:"Lucas",assinatura:"VemDescontinhoAí",primary:"#7C3AED",secondary:"#0EA5E9",accent:"#10B981",
+                nomePagina:"Descontinhos da Babi",nomeCurto:"Descontinhos da Babi",descricao:"Ofertas, cupons e promoções selecionadas para você.",
+                segmento:"variedades",operador:"Lucas",assinatura:"Descontinhos da Babi",primary:"#7C3AED",secondary:"#0EA5E9",accent:"#10B981",
                 canais:["whatsapp","instagram","shopee_video"],plano:"professional"
             };
         }
@@ -7436,7 +7436,7 @@
         function usarConfiguracaoPadraoContinuar() {
             const agora=new Date().toISOString();
             tenantProfile=criarPerfilMarcaPadrao(true);
-            organization={id:"org_baptistini_garage",name:"VemDescontinhoAí",ownerUserId:"user_owner_lucas",tenantProfileId:"tenant_demo_0001",status:"active",createdAt:agora,updatedAt:agora};
+            organization={id:"org_baptistini_garage",name:"Descontinhos da Babi",ownerUserId:"user_owner_lucas",tenantProfileId:"tenant_demo_0001",status:"active",createdAt:agora,updatedAt:agora};
             subscription={id:"subscription_demo_0001",organizationId:"org_baptistini_garage",plan:"professional",status:"trial",seatsIncluded:3,seatsUsed:1,brandsIncluded:1,brandsUsed:1,sessionsPerUser:2,trialEndsAt:null,currentPeriodStart:agora,currentPeriodEnd:null,createdAt:agora,updatedAt:agora};
             members=[{id:"member_owner_lucas",organizationId:"org_baptistini_garage",userId:"user_owner_lucas",name:"Lucas",email:"lucas.demo@example.invalid",role:"owner",status:"active",invitedAt:null,joinedAt:agora,lastAccessAt:agora,createdAt:agora,updatedAt:agora}];
             sessions=[{id:"session_0001",organizationId:"org_baptistini_garage",userId:"user_owner_lucas",deviceLabel:"Chrome no Windows",browser:"Chrome",platform:"Windows",status:"active",createdAt:agora,lastSeenAt:agora,expiresAt:new Date(Date.now()+86400000).toISOString(),revokedAt:null,isCurrent:true}];
@@ -7447,7 +7447,7 @@
             salvarChaveSegura(TENANT_PROFILE_KEY,tenantProfile); salvarChaveSegura(ORGANIZATION_KEY,organization); salvarChaveSegura(SUBSCRIPTION_KEY,subscription);
             salvarChaveSegura(MEMBERS_KEY,members); salvarChaveSegura(INVITATIONS_KEY,invitations); salvarChaveSegura(SESSIONS_KEY,sessions); salvarChaveSegura(ONBOARDING_STATE_KEY,onboardingState);
             registrarEventoSeguranca("onboarding_completed","info",{uso:"configuracao_padrao"});
-            aplicarMarcaAtiva(); fecharOnboarding(); mostrarModal("Configuração concluída","<p>A marca VemDescontinhoAí e o plano Profissional demonstrativo foram configurados.</p>");
+            aplicarMarcaAtiva(); fecharOnboarding(); mostrarModal("Configuração concluída","<p>A marca Descontinhos da Babi e o plano Profissional demonstrativo foram configurados.</p>");
         }
 
         function concluirOnboarding() {
@@ -7897,7 +7897,7 @@
             itensConteudo = carregarJsonSeguro(CONTENT_ITEMS_KEY, [], Array.isArray);
             templatesLotes = carregarJsonSeguro(BATCH_TEMPLATES_KEY, [
                 { id: "template_whatsapp", canal: "whatsapp", nome: "Oferta WhatsApp", texto: "🔥 OFERTA ENCONTRADA!\n\n{{produto}}\n\nDe: {{preco_original}}\nPor: {{preco_atual}}\n\n💰 {{desconto}}% OFF\n🎟️ Cupom: {{cupom}}\n\n🛒 Comprar:\n{{link}}\n\n{{assinatura}}" },
-                { id: "template_instagram", canal: "instagram", nome: "Legenda Instagram", texto: "{{produto}}\nDe {{preco_original}} por {{preco_atual}} — {{desconto}}% OFF\n🎟️ {{cupom}}\n🛒 {{link}}\n\n{{assinatura}}\n#oferta #desconto #vemdescontinho" },
+                { id: "template_instagram", canal: "instagram", nome: "Legenda Instagram", texto: "{{produto}}\nDe {{preco_original}} por {{preco_atual}} — {{desconto}}% OFF\n🎟️ {{cupom}}\n🛒 {{link}}\n\n{{assinatura}}\n#oferta #desconto #descontinhosdababi" },
                 { id: "template_shopee", canal: "shopee_video", nome: "Descrição Shopee Vídeo", texto: "{{produto}} por {{preco_atual}} — {{desconto}}% OFF. {{cupom}}. {{link}}. {{assinatura}}" }
             ], Array.isArray);
             estadoLotes = carregarJsonSeguro(BATCH_STATE_KEY, estadoLotes, (dados) => dados && typeof dados === "object");
@@ -7962,9 +7962,9 @@
             version: "1.0",
             general: {
                 appName: "AffiliateSync",
-                brandName: "VemDescontinhoAí",
+                brandName: "Descontinhos da Babi",
                 operatorName: "Lucas",
-                signature: "VemDescontinhoAí",
+                signature: "Descontinhos da Babi",
                 timezone: "America/Sao_Paulo",
                 currency: "BRL",
                 language: "pt-BR",
@@ -8014,7 +8014,7 @@
                 whatsapp: {
                     enabled: true,
                     approvalRequired: true,
-                    senderName: "VemDescontinhoAí",
+                    senderName: "Descontinhos da Babi",
                     useTemplates: true,
                     defaultTemplate: "{{produto}} — {{preco_atual}}",
                     consentControl: true,
@@ -8846,8 +8846,8 @@
             estadoContatos = carregarJsonSeguro(CONTACTS_STATE_KEY, estadoContatos, dados => dados && typeof dados === "object");
             if (!Array.isArray(estadoContatos.selecionados)) estadoContatos.selecionados = [];
             modelosConsentimento = carregarJsonSeguro(CONSENT_TEMPLATES_KEY, [
-                { id:"consent_model_whatsapp", canal:"whatsapp", categoria:"marketing", versao:"1.0", texto:"Autorizo o VemDescontinhoAí a enviar ofertas, cupons e promoções pelo WhatsApp. Posso cancelar a autorização a qualquer momento.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
-                { id:"consent_model_instagram", canal:"instagram", categoria:"marketing", versao:"1.0", texto:"Autorizo o uso do canal Instagram para comunicações e interações relacionadas às ofertas do VemDescontinhoAí.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
+                { id:"consent_model_whatsapp", canal:"whatsapp", categoria:"marketing", versao:"1.0", texto:"Autorizo o Descontinhos da Babi a enviar ofertas, cupons e promoções pelo WhatsApp. Posso cancelar a autorização a qualquer momento.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
+                { id:"consent_model_instagram", canal:"instagram", categoria:"marketing", versao:"1.0", texto:"Autorizo o uso do canal Instagram para comunicações e interações relacionadas às ofertas do Descontinhos da Babi.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
                 { id:"consent_model_shopee", canal:"shopee_video", categoria:"marketing", versao:"1.0", texto:"Autorizo comunicações demonstrativas relacionadas a conteúdos de produtos e vídeos da Shopee.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() }
             ], Array.isArray);
         }
@@ -9083,8 +9083,8 @@
             historicoContatos = [];
             estadoContatos = { aba:"overview", busca:"", tipo:"todos", status:"todos", canal:"todos", consentimento:"todos", origem:"todos", expiracao:"todos", ordenacao:"recentes", selecionados:[] };
             modelosConsentimento = [
-                { id:"consent_model_whatsapp", canal:"whatsapp", categoria:"marketing", versao:"1.0", texto:"Autorizo o VemDescontinhoAí a enviar ofertas, cupons e promoções pelo WhatsApp. Posso cancelar a autorização a qualquer momento.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
-                { id:"consent_model_instagram", canal:"instagram", categoria:"marketing", versao:"1.0", texto:"Autorizo o uso do canal Instagram para comunicações e interações relacionadas às ofertas do VemDescontinhoAí.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
+                { id:"consent_model_whatsapp", canal:"whatsapp", categoria:"marketing", versao:"1.0", texto:"Autorizo o Descontinhos da Babi a enviar ofertas, cupons e promoções pelo WhatsApp. Posso cancelar a autorização a qualquer momento.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
+                { id:"consent_model_instagram", canal:"instagram", categoria:"marketing", versao:"1.0", texto:"Autorizo o uso do canal Instagram para comunicações e interações relacionadas às ofertas do Descontinhos da Babi.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() },
                 { id:"consent_model_shopee", canal:"shopee_video", categoria:"marketing", versao:"1.0", texto:"Autorizo comunicações demonstrativas relacionadas a conteúdos de produtos e vídeos da Shopee.", ativo:true, criadoEm:new Date().toISOString(), atualizadoEm:new Date().toISOString() }
             ];
             salvarContatosStorage();
@@ -12358,7 +12358,7 @@
             const membroAtivo = obterMembroAtivo();
             const operador = "Lucas e Bárbara Moliterno";
             const iniciais = "LB";
-    const nomeMarca = tenantProfile?.brand?.name || tenantProfile?.brand?.shortName || "VemDescontinhoAí";
+    const nomeMarca = tenantProfile?.brand?.name || tenantProfile?.brand?.shortName || "Descontinhos da Babi";
     const operadorMarca = tenantProfile?.operator?.displayName || operador;
     const logoMarca = tenantProfile?.brand?.logo?.value || "";
     const iniciaisMarca = obterIniciaisMembro(nomeMarca);
@@ -17865,7 +17865,7 @@
 
         function criarTemplatesWhatsAppDemonstrativos() {
             const agora = new Date().toISOString();
-            const assinaturaMarca = tenantProfile?.brand?.signature || "VemDescontinhoAí";
+            const assinaturaMarca = tenantProfile?.brand?.signature || "Descontinhos da Babi";
             const corpoOferta = "🔥 Oferta encontrada!\n\n{{produto}}\n\nDe: {{preco_original}}\nPor: {{preco_atual}}\n\n💰 {{desconto}}% OFF\n🎟️ Cupom: {{cupom}}\n🚚 {{frete}}\n\n🛒 Compre aqui:\n{{link}}\n\n{{assinatura}}";
             const corpoCupom = "⚡ Cupom relâmpago!\n\nUse o cupom {{cupom}} em {{produto}}.\n\nPreço atual: {{preco_atual}}\nDesconto: {{desconto}}%\n\nOferta válida enquanto houver disponibilidade.\n\n{{link}}\n\n{{assinatura}}";
             const corpoAlerta = "📉 O preço baixou!\n\n{{produto}}\n\nNovo preço:\n{{preco_atual}}\n\nEconomia estimada:\n{{desconto}}%\n\nVeja a oferta:\n{{link}}\n\n{{assinatura}}";
@@ -18553,7 +18553,7 @@
                 const agora = new Date().toISOString();
                 template = {
                     id:proximoIdTemplate(),nome:"novo_template",nomeExibicao:"Novo template",categoria:"marketing",idioma:"pt_BR",status:"draft",ativo:true,versao:1,
-                    componentes:{cabecalho:{tipo:"none",texto:"",midiaExemplo:""},corpo:{texto:"🔥 Oferta encontrada!\n\n{{produto}}\n\nPor: {{preco_atual}}\n\n🛒 {{link}}\n\n{{assinatura}}"},rodape:{texto:"VemDescontinhoAí"},botoes:[{id:"button_0001",tipo:"url",texto:"Ver oferta",valor:"{{link}}"}]},
+                    componentes:{cabecalho:{tipo:"none",texto:"",midiaExemplo:""},corpo:{texto:"🔥 Oferta encontrada!\n\n{{produto}}\n\nPor: {{preco_atual}}\n\n🛒 {{link}}\n\n{{assinatura}}"},rodape:{texto:"Descontinhos da Babi"},botoes:[{id:"button_0001",tipo:"url",texto:"Ver oferta",valor:"{{link}}"}]},
                     exemplos:obterExemploTemplate({exemplos:{produtoId:produtos[0]?.id}}),criadoPor:"Lucas Santos",criadoEm:agora,atualizadoEm:agora,enviadoMeta:false,metaTemplateId:null,rejeicaoMotivo:null
                 };
                 template.exemplos = template.exemplos && template.exemplos.produto ? {produtoId:produtos[0]?.id||null,valores:template.exemplos} : {produtoId:produtos[0]?.id||null,valores:{}};
@@ -20006,7 +20006,7 @@
                         <label>Data<input name="data" type="date" value="${lote?.agendadoPara ? lote.agendadoPara.slice(0,10) : dataPadrao}"></label>
                         <label>Horário<input name="hora" type="time" value="${lote?.agendadoPara ? lote.agendadoPara.slice(11,16) : horaPadrao}"></label>
                         <label>Intervalo entre itens (segundos)<input name="intervalo" type="number" min="5" max="3600" value="${lote?.intervaloSegundos || 20}"></label>
-                        <label>Assinatura<input name="assinatura" value="${escaparHTML(lote?.assinatura || tenantProfile?.brand?.signature || obterConfiguracaoLotes().general?.signature || "Vem Descontinho Aí")}"></label>
+                        <label>Assinatura<input name="assinatura" value="${escaparHTML(lote?.assinatura || tenantProfile?.brand?.signature || obterConfiguracaoLotes().general?.signature || "Descontinhos da Babi")}"></label>
                         <label class="batches-filter"><input name="publicacaoImediata" type="checkbox" ${lote?.publicacaoImediata?"checked":""}> Publicação imediata simulada</label>
                         <label class="batches-filter"><input name="aprovacaoObrigatoria" type="checkbox" ${lote?.aprovacaoObrigatoria!==false?"checked":""}> Aprovação obrigatória</label>
                         <label class="full">Observações<textarea name="observacoes" maxlength="500">${escaparHTML(lote?.observacoes || "")}</textarea></label>
@@ -20207,7 +20207,7 @@ function obterItensMensagemLote(lote) {
 function gerarMensagemCombinadaLote(lote) {
   const itens = obterItensMensagemLote(lote);
   if (!itens.length) { return ''; }
-  const assinatura = lote.assinatura || (tenantProfile && tenantProfile.brand && tenantProfile.brand.signature) || 'VemDescontinhoAí';
+  const assinatura = lote.assinatura || (tenantProfile && tenantProfile.brand && tenantProfile.brand.signature) || 'Descontinhos da Babi';
   const linhas = [];
   linhas.push('*' + (lote.nome || 'Ofertas') + '*');
   linhas.push('');
@@ -20251,7 +20251,7 @@ function renderizarOfertasGeradasLote(lote) {
 function renderizarFilaLotes() {
   const fila = lotes.filter(function(lote) { return lote.agendadoPara && ['completed', 'completed_with_errors'].indexOf(lote.status) < 0; }).sort(function(a, b) { return String(a.agendadoPara).localeCompare(String(b.agendadoPara)); });
   if (!fila.length) { return '<section aria-label="Fila agendada"><p class="batches-muted">Nenhuma mensagem agendada. Crie um lote com data e horário (sem marcar Publicação imediata) para vê-lo aqui, na ordem do envio.</p></section>'; }
-  let html = '<section aria-label="Fila agendada"><p class="batches-muted">Mensagens prontas em ordem de envio. O envio é assistido: toque em Enviar no WhatsApp e escolha o grupo VemDescontinhoAí. Não há envio automático para grupos.</p><div class="batches-queue">';
+  let html = '<section aria-label="Fila agendada"><p class="batches-muted">Mensagens prontas em ordem de envio. O envio é assistido: toque em Enviar no WhatsApp e escolha o grupo Descontinhos da Babi. Não há envio automático para grupos.</p><div class="batches-queue">';
   fila.forEach(function(lote, indice) {
     const mensagem = lote.mensagemCombinada || gerarMensagemCombinadaLote(lote);
     const total = (lote.produtoIds ? lote.produtoIds.length : 0) + (lote.ofertasGeradasIds ? lote.ofertasGeradasIds.length : 0);
@@ -20275,7 +20275,7 @@ function gerarConteudosLote(lote) {
                 if (!produto) return;
                 const configuracao = obterConfiguracaoLotes();
                 const dadosDisponiveis = obterProdutosDisponiveisLotes().find((item) => item.id === produto.id);
-                const assinatura = tenantProfile?.preferences?.useBrandInMessages !== false ? (tenantProfile?.brand?.signature || configuracao.general?.signature || "VemDescontinhoAí") : (configuracao.general?.signature || "VemDescontinhoAí");
+                const assinatura = tenantProfile?.preferences?.useBrandInMessages !== false ? (tenantProfile?.brand?.signature || configuracao.general?.signature || "Descontinhos da Babi") : (configuracao.general?.signature || "Descontinhos da Babi");
                 const contexto = {
                     produto: produto.titulo,
                     preco_original: configuracao.offers?.includeOriginalPrice ? formatarBRL(produto.precoOriginal) : "",
@@ -21196,6 +21196,6 @@ async function gerarOferta() {
         }
         verificarStatus();
     </script>
-<script id="rd-icons">try{var RD_ICONS={"\u{1F680}":'<svg viewBox="0 0 24 24"><path d="M12 2c3 2 4 5 4 8l3 3-4 1a5 5 0 0 1-6 0l-4-1 3-3c0-3 1-6 4-8z"/><circle cx="12" cy="10" r="2"/></svg>',"\u{1F4CA}":'<svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M2 20h20"/></svg>',"\u{1F6D2}":'<svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 3h3l2.6 12.5a2 2 0 0 0 2 1.5h8.8a2 2 0 0 0 2-1.6L22 7H6"/></svg>',"\u{1F4B0}":'<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></svg>',"\u{2B50}":'<svg viewBox="0 0 24 24"><path d="M12 2l3 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.8 20.6l1.4-6.8L2.1 9.1 9 8.3z"/></svg>',"\u{1F6CD}":'<svg viewBox="0 0 24 24"><path d="M6 7h12l1 14H5L6 7z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',"\u{1F91D}":'<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M15.5 3.1a4 4 0 0 1 0 7.8"/></svg>',"\u{1F50D}":'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',"\u{1F4E6}":'<svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/></svg>',"\u{1F465}":'<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M15.5 3.1a4 4 0 0 1 0 7.8"/></svg>',"\u{1F4AC}":'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>',"\u{1F517}":'<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',"\u{1F39F}":'<svg viewBox="0 0 24 24"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6z"/><path d="M13 5v2M13 11v2M13 17v2"/></svg>',"\u{1F4C8}":'<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>',"\u{2699}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',"\u{1F514}":'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',"\u{1F3E0}":'<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>',"\u{1F4F1}":'<svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',"\u{1F525}":'<svg viewBox="0 0 24 24"><path d="M12 2s1 3-2 6c-2 2-3 3-3 6a5 5 0 0 0 10 0c0-2-1-3.5-2-5-.3 1.5-1 2.5-2 3 .5-3-1-7-1-10z"/></svg>',"\u{26A1}":'<svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>'};window.rdSwapIcons=function(){var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentElement;if(!p)return NodeFilter.FILTER_REJECT;var t=p.tagName;if(t==='SCRIPT'||t==='STYLE'||t==='OPTION'||t==='SELECT'||t==='TEXTAREA')return NodeFilter.FILTER_REJECT;if(p.closest('#mensagemFinal'))return NodeFilter.FILTER_REJECT;return /[\u2600-\u27BF\u{1F000}-\u{1FAFF}]/u.test(n.nodeValue)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;}});var ns=[];while(w.nextNode()){ns.push(w.currentNode);}ns.forEach(function(n){var h=n.nodeValue;Object.keys(RD_ICONS).forEach(function(k){if(h.indexOf(k)>-1){h=h.split(k).join('<span class="rd-ic">'+RD_ICONS[k]+'</span>');}});if(h!==n.nodeValue){var d=document.createElement('span');d.innerHTML=h;n.parentElement.replaceChild(d,n);}});};window.rdSwapIcons();}catch(e){}</script><script id="rd-icons2">try{Object.assign(RD_ICONS,{"\u{1F4A1}":'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>',"\u{1F4CB}":'<svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',"\u{2795}":'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',"\u{26A0}":'<svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',"\u{2139}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',"\u{2705}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>',"\u{274C}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>',"\u{1F550}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',"\u{1F4C5}":'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',"\u{1F3AF}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',"\u{1F4E3}":'<svg viewBox="0 0 24 24"><path d="M3 11l18-7v14L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',"\u{1F3F7}":'<svg viewBox="0 0 24 24"><path d="M20.6 13.4 11 3H4v7l9.6 10.4a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.5" cy="7.5" r="1"/></svg>',"\u{1F504}":'<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',"\u{1F5D1}":'<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',"\u{270F}":'<svg viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>',"\u{1F441}":'<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'});window.rdSwapIcons();}catch(e){}</script><script id="rd-icons3">try{Object.assign(RD_ICONS,{"\u{1F512}":'<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',"\u{1F464}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></svg>',"\u{1F4DD}":'<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>',"\u{1F4E4}":'<svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',"\u{1F4E5}":'<svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg>',"\u{1F3C6}":'<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a1 1 0 0 0-1 1c0 2.5 2 4 4 4M17 6h3a1 1 0 0 1 1 1c0 2.5-2 4-4 4"/></svg>',"\u{1F48E}":'<svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9l4-6z"/><path d="M2 9h20M12 21 8 9l4-6 4 6-4 12"/></svg>',"\u{1F4F7}":'<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2v11z"/><circle cx="12" cy="13" r="4"/></svg>',"\u{2709}":'<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></svg>',"\u{1F310}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg>',"\u{1F6E1}":'<svg viewBox="0 0 24 24"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/></svg>',"\u{1F4CC}":'<svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',"\u{1F4B3}":'<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',"\u{1F6AB}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M5.5 5.5l13 13"/></svg>',"\u{1F50E}":'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',"\u{1F4CE}":'<svg viewBox="0 0 24 24"><path d="M21 12.5 12.5 21a5.5 5.5 0 0 1-7.8-7.8L14 3.9a3.7 3.7 0 0 1 5.2 5.2l-9.3 9.3a1.8 1.8 0 0 1-2.6-2.6L15 8"/></svg>',"\u{1F5C2}":'<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg>'});window.rdSwapIcons();}catch(e){}</script><script id="rd-brand">try{var esc=function(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};var tp={};try{tp=JSON.parse(localStorage.getItem('affiliatesync_tenant_profile')||'{}')||{};}catch(e){}var val=function(v,d){if(v==null||v==='')return d;if(typeof v==='object'){return v.name||v.nome||v.label||v.title||d;}return String(v);};var bname=val(tp.pageName||tp.page||tp.name||tp.brandName,'VemDescontinhoAí');var bop=val(tp.operator||tp.operador,'Lucas e Bárbara Moliterno');var bseg=val(tp.segment||tp.segmento,'Variedades');var blogo=tp.logo||tp.logoUrl||tp.logoData||'';if(typeof blogo==='object'){blogo=blogo.url||blogo.src||blogo.data||'';}var words=bname.replace(/[^A-Za-z\u00C0-\u00FA ]/g,'').split(' ').filter(Boolean);var ini=(words.length>1?words.map(function(w){return w.charAt(0);}).slice(0,2).join(''):(words[0]||'BG').slice(0,2)).toUpperCase();var mn=document.querySelector('main');var bar=document.createElement('div');bar.className='rd-banner';bar.innerHTML='<b>Pre-visualizacao do redesign</b><span>Paleta roxo/azul neon mantida - Icones SVG profissionais - Profundidade 3D subtil - Marca do assinante em destaque no topo</span>';if(mn){mn.insertBefore(bar,mn.firstChild);}else{document.body.insertBefore(bar,document.body.firstChild);}var hdr=document.querySelector('main header')||document.querySelector('header')||document.querySelector('.topbar');var lock=document.createElement('div');lock.className='rd-brand';lock.setAttribute('aria-label','Identidade da marca');lock.innerHTML='<div class="rd-brand-logo">'+(blogo?'<img src="'+esc(blogo)+'" alt="Logotipo da pagina">':esc(ini))+'</div><div><div class="rd-brand-name">'+esc(bname)+'</div><div class="rd-brand-meta">'+esc(bop)+' - '+esc(bseg)+' - Plano Profissional - White-label</div></div>';if(hdr){hdr.style.display='flex';hdr.style.alignItems='center';hdr.style.gap='12px';hdr.insertBefore(lock,hdr.firstChild);}else if(mn){mn.insertBefore(lock,bar.nextSibling);}window.rdEnsureBrand=function(){if(!document.querySelector('.rd-banner')){var mn2=document.querySelector('main');var bar2=document.createElement('div');bar2.className='rd-banner';bar2.innerHTML='<b>Pre-visualizacao do redesign</b><span>Paleta roxo/azul neon mantida - Icones SVG profissionais - Profundidade 3D subtil - Marca do assinante em destaque no topo</span>';if(mn2){mn2.insertBefore(bar2,mn2.firstChild);}}if(!document.querySelector('.rd-brand')){var hdr2=document.querySelector('main header')||document.querySelector('header')||document.querySelector('.topbar');if(hdr2){hdr2.style.display='flex';hdr2.style.alignItems='center';hdr2.style.gap='12px';hdr2.insertBefore(lock,hdr2.firstChild);}}};var tm=null;var mo=new MutationObserver(function(){if(tm)return;tm=setTimeout(function(){tm=null;window.rdSwapIcons();window.rdEnsureBrand();},300);});mo.observe(document.body,{childList:true,subtree:true});}catch(e){}</script>
+<script id="rd-icons">try{var RD_ICONS={"\u{1F680}":'<svg viewBox="0 0 24 24"><path d="M12 2c3 2 4 5 4 8l3 3-4 1a5 5 0 0 1-6 0l-4-1 3-3c0-3 1-6 4-8z"/><circle cx="12" cy="10" r="2"/></svg>',"\u{1F4CA}":'<svg viewBox="0 0 24 24"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M2 20h20"/></svg>',"\u{1F6D2}":'<svg viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2 3h3l2.6 12.5a2 2 0 0 0 2 1.5h8.8a2 2 0 0 0 2-1.6L22 7H6"/></svg>',"\u{1F4B0}":'<svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 12h.01M18 12h.01"/></svg>',"\u{2B50}":'<svg viewBox="0 0 24 24"><path d="M12 2l3 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.2 5.8 20.6l1.4-6.8L2.1 9.1 9 8.3z"/></svg>',"\u{1F6CD}":'<svg viewBox="0 0 24 24"><path d="M6 7h12l1 14H5L6 7z"/><path d="M9 10V6a3 3 0 0 1 6 0v4"/></svg>',"\u{1F91D}":'<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M15.5 3.1a4 4 0 0 1 0 7.8"/></svg>',"\u{1F50D}":'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',"\u{1F4E6}":'<svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 12v10"/></svg>',"\u{1F465}":'<svg viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.9"/><path d="M15.5 3.1a4 4 0 0 1 0 7.8"/></svg>',"\u{1F4AC}":'<svg viewBox="0 0 24 24"><path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5c-1.5 0-3-.4-4.2-1L3 20l1-5.3A8.5 8.5 0 1 1 21 11.5z"/></svg>',"\u{1F517}":'<svg viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg>',"\u{1F39F}":'<svg viewBox="0 0 24 24"><path d="M3 9V7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 6v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-6z"/><path d="M13 5v2M13 11v2M13 17v2"/></svg>',"\u{1F4C8}":'<svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>',"\u{2699}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg>',"\u{1F514}":'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg>',"\u{1F3E0}":'<svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V21h14V9.5"/><path d="M9 21v-6h6v6"/></svg>',"\u{1F4F1}":'<svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>',"\u{1F525}":'<svg viewBox="0 0 24 24"><path d="M12 2s1 3-2 6c-2 2-3 3-3 6a5 5 0 0 0 10 0c0-2-1-3.5-2-5-.3 1.5-1 2.5-2 3 .5-3-1-7-1-10z"/></svg>',"\u{26A1}":'<svg viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8z"/></svg>'};window.rdSwapIcons=function(){var w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT,{acceptNode:function(n){var p=n.parentElement;if(!p)return NodeFilter.FILTER_REJECT;var t=p.tagName;if(t==='SCRIPT'||t==='STYLE'||t==='OPTION'||t==='SELECT'||t==='TEXTAREA')return NodeFilter.FILTER_REJECT;if(p.closest('#mensagemFinal'))return NodeFilter.FILTER_REJECT;return /[\u2600-\u27BF\u{1F000}-\u{1FAFF}]/u.test(n.nodeValue)?NodeFilter.FILTER_ACCEPT:NodeFilter.FILTER_REJECT;}});var ns=[];while(w.nextNode()){ns.push(w.currentNode);}ns.forEach(function(n){var h=n.nodeValue;Object.keys(RD_ICONS).forEach(function(k){if(h.indexOf(k)>-1){h=h.split(k).join('<span class="rd-ic">'+RD_ICONS[k]+'</span>');}});if(h!==n.nodeValue){var d=document.createElement('span');d.innerHTML=h;n.parentElement.replaceChild(d,n);}});};window.rdSwapIcons();}catch(e){}</script><script id="rd-icons2">try{Object.assign(RD_ICONS,{"\u{1F4A1}":'<svg viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.4 1 2.3h6c0-.9.4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg>',"\u{1F4CB}":'<svg viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>',"\u{2795}":'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',"\u{26A0}":'<svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',"\u{2139}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>',"\u{2705}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12.5l2.5 2.5L16 9.5"/></svg>',"\u{274C}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg>',"\u{1F550}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>',"\u{1F4C5}":'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>',"\u{1F3AF}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg>',"\u{1F4E3}":'<svg viewBox="0 0 24 24"><path d="M3 11l18-7v14L3 13v-2z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>',"\u{1F3F7}":'<svg viewBox="0 0 24 24"><path d="M20.6 13.4 11 3H4v7l9.6 10.4a2 2 0 0 0 2.8 0l4.2-4.2a2 2 0 0 0 0-2.8z"/><circle cx="7.5" cy="7.5" r="1"/></svg>',"\u{1F504}":'<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg>',"\u{1F5D1}":'<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>',"\u{270F}":'<svg viewBox="0 0 24 24"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg>',"\u{1F441}":'<svg viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>'});window.rdSwapIcons();}catch(e){}</script><script id="rd-icons3">try{Object.assign(RD_ICONS,{"\u{1F512}":'<svg viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',"\u{1F464}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-1a8 8 0 0 1 16 0v1"/></svg>',"\u{1F4DD}":'<svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6z"/><path d="M14 2v6h6M9 13h6M9 17h6"/></svg>',"\u{1F4E4}":'<svg viewBox="0 0 24 24"><path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4 20-7z"/></svg>',"\u{1F4E5}":'<svg viewBox="0 0 24 24"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.7 4H7.3a2 2 0 0 0-1.8 1.1z"/></svg>',"\u{1F3C6}":'<svg viewBox="0 0 24 24"><path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a1 1 0 0 0-1 1c0 2.5 2 4 4 4M17 6h3a1 1 0 0 1 1 1c0 2.5-2 4-4 4"/></svg>',"\u{1F48E}":'<svg viewBox="0 0 24 24"><path d="M6 3h12l4 6-10 12L2 9l4-6z"/><path d="M2 9h20M12 21 8 9l4-6 4 6-4 12"/></svg>',"\u{1F4F7}":'<svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2v11z"/><circle cx="12" cy="13" r="4"/></svg>',"\u{2709}":'<svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 6l-10 7L2 6"/></svg>',"\u{1F310}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20 15 15 0 0 1 0-20z"/></svg>',"\u{1F6E1}":'<svg viewBox="0 0 24 24"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/></svg>',"\u{1F4CC}":'<svg viewBox="0 0 24 24"><path d="M12 21s-7-5.5-7-11a7 7 0 0 1 14 0c0 5.5-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>',"\u{1F4B3}":'<svg viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>',"\u{1F6AB}":'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M5.5 5.5l13 13"/></svg>',"\u{1F50E}":'<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>',"\u{1F4CE}":'<svg viewBox="0 0 24 24"><path d="M21 12.5 12.5 21a5.5 5.5 0 0 1-7.8-7.8L14 3.9a3.7 3.7 0 0 1 5.2 5.2l-9.3 9.3a1.8 1.8 0 0 1-2.6-2.6L15 8"/></svg>',"\u{1F5C2}":'<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2v11z"/></svg>'});window.rdSwapIcons();}catch(e){}</script><script id="rd-brand">try{var esc=function(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};var tp={};try{tp=JSON.parse(localStorage.getItem('affiliatesync_tenant_profile')||'{}')||{};}catch(e){}var val=function(v,d){if(v==null||v==='')return d;if(typeof v==='object'){return v.name||v.nome||v.label||v.title||d;}return String(v);};var bname=val(tp.pageName||tp.page||tp.name||tp.brandName,'Descontinhos da Babi');var bop=val(tp.operator||tp.operador,'Lucas e Bárbara Moliterno');var bseg=val(tp.segment||tp.segmento,'Variedades');var blogo=tp.logo||tp.logoUrl||tp.logoData||'';if(typeof blogo==='object'){blogo=blogo.url||blogo.src||blogo.data||'';}var words=bname.replace(/[^A-Za-z\u00C0-\u00FA ]/g,'').split(' ').filter(Boolean);var ini=(words.length>1?words.map(function(w){return w.charAt(0);}).slice(0,2).join(''):(words[0]||'BG').slice(0,2)).toUpperCase();var mn=document.querySelector('main');var bar=document.createElement('div');bar.className='rd-banner';bar.innerHTML='<b>Pre-visualizacao do redesign</b><span>Paleta roxo/azul neon mantida - Icones SVG profissionais - Profundidade 3D subtil - Marca do assinante em destaque no topo</span>';if(mn){mn.insertBefore(bar,mn.firstChild);}else{document.body.insertBefore(bar,document.body.firstChild);}var hdr=document.querySelector('main header')||document.querySelector('header')||document.querySelector('.topbar');var lock=document.createElement('div');lock.className='rd-brand';lock.setAttribute('aria-label','Identidade da marca');lock.innerHTML='<div class="rd-brand-logo">'+(blogo?'<img src="'+esc(blogo)+'" alt="Logotipo da pagina">':esc(ini))+'</div><div><div class="rd-brand-name">'+esc(bname)+'</div><div class="rd-brand-meta">'+esc(bop)+' - '+esc(bseg)+' - Plano Profissional - White-label</div></div>';if(hdr){hdr.style.display='flex';hdr.style.alignItems='center';hdr.style.gap='12px';hdr.insertBefore(lock,hdr.firstChild);}else if(mn){mn.insertBefore(lock,bar.nextSibling);}window.rdEnsureBrand=function(){if(!document.querySelector('.rd-banner')){var mn2=document.querySelector('main');var bar2=document.createElement('div');bar2.className='rd-banner';bar2.innerHTML='<b>Pre-visualizacao do redesign</b><span>Paleta roxo/azul neon mantida - Icones SVG profissionais - Profundidade 3D subtil - Marca do assinante em destaque no topo</span>';if(mn2){mn2.insertBefore(bar2,mn2.firstChild);}}if(!document.querySelector('.rd-brand')){var hdr2=document.querySelector('main header')||document.querySelector('header')||document.querySelector('.topbar');if(hdr2){hdr2.style.display='flex';hdr2.style.alignItems='center';hdr2.style.gap='12px';hdr2.insertBefore(lock,hdr2.firstChild);}}};var tm=null;var mo=new MutationObserver(function(){if(tm)return;tm=setTimeout(function(){tm=null;window.rdSwapIcons();window.rdEnsureBrand();},300);});mo.observe(document.body,{childList:true,subtree:true});}catch(e){}</script>
 </body>
 </html>

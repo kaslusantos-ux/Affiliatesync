@@ -1,7 +1,7 @@
 # Affiliatesync
 
 AffiliateSync é um protótipo demonstrativo do painel
-VemDescontinhoAí para centralizar ofertas, cupons, links, templates,
+Descontinhos da Babi para centralizar ofertas, cupons, links, templates,
 lotes, contatos, estatísticas e configurações.
 
 ## Requisitos
@@ -35,7 +35,7 @@ Esta versão opera com:
 
 - Painel, ofertas, garimpo, lotes, contatos e cupons.
 - Templates, webhooks simulados, estatísticas e links.
-- White-label com a marca VemDescontinhoAí.
+- White-label com a marca Descontinhos da Babi.
 - Organização demonstrativa liderada por Lucas.
 - Troca simulada de usuário, equipe e permissões locais.
 - Sessões simuladas e restauração da identidade padrão.

@@ -1,0 +1,157 @@
+"use strict";
+// Etapa 2 item 1: estado do lote no Supabase.
+// Config/agendamento, itens (pendente/enviando/enviada/duvidosa/erro/simulada)
+// e contador diario vivem no Supabase, nao no disco efemero do Render.
+// Regra anti-duplicado: item sai de pendente para enviando ANTES do envio,
+// com PATCH condicional. Se o processo cair no meio, na volta o item vira
+// duvidosa e nunca e reenviado automaticamente.
+
+function configuracao(env) {
+  const fonte = env || process.env;
+  const url = String(fonte.SUPABASE_URL || "").trim().replace(/\/$/, "");
+  const chave = String(fonte.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  return { url, chave, configurado: Boolean(url && chave) };
+}
+
+function diaSaoPaulo(agora) {
+  const data = agora ? new Date(agora) : new Date();
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(data);
+}
+
+function criarRepositorioSupabase(opcoes) {
+  const opts = opcoes || {};
+  const cfg = configuracao(opts.env);
+  const fetchImpl = opts.fetch || globalThis.fetch;
+  async function chamar(caminho, metodo, corpo, prefer) {
+    if (!cfg.configurado) throw new Error("Supabase nao configurado");
+    const resposta = await fetchImpl(cfg.url + "/rest/v1/" + caminho, {
+      method: metodo || "GET",
+      headers: {
+        apikey: cfg.chave,
+        Authorization: "Bearer " + cfg.chave,
+        "Content-Type": "application/json",
+        Prefer: prefer || "return=representation"
+      },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo)
+    });
+    const texto = await resposta.text();
+    let dados = null;
+    try { dados = texto ? JSON.parse(texto) : null; } catch (e) { dados = texto; }
+    if (!resposta.ok) {
+      const detalhe = dados && dados.message ? dados.message : texto;
+      throw new Error("Supabase " + resposta.status + ": " + detalhe);
+    }
+    return dados;
+  }
+  return {
+    fonte: "supabase",
+    configurado: cfg.configurado,
+    async carregarConfig() {
+      const linhas = await chamar("lote_estado?id=eq.principal&select=config", "GET");
+      return linhas && linhas[0] ? linhas[0].config : null;
+    },
+    async salvarConfig(config) {
+      await chamar("lote_estado", "POST",
+        { id: "principal", config, atualizado_em: new Date().toISOString() },
+        "resolution=merge-duplicates,return=minimal");
+    },
+    async garantirItens(itens) {
+      if (itens.length) {
+        await chamar("lote_itens", "POST", itens.map((item, i) => ({
+          id: item.id, posicao: i, oferta: item.oferta || {}, status: "pendente"
+        })), "resolution=ignore-duplicates,return=minimal");
+      }
+      const ids = itens.map((item) => encodeURIComponent(item.id)).join(",");
+      if (!ids) return [];
+      return chamar("lote_itens?id=in.(" + ids + ")&select=id,status,posicao&order=posicao", "GET");
+    },
+    async reivindicar(id) {
+      const linhas = await chamar(
+        "lote_itens?id=eq." + encodeURIComponent(id) + "&status=in.(pendente,erro,simulada)",
+        "PATCH", { status: "enviando", atualizado_em: new Date().toISOString() });
+      return Boolean(linhas && linhas.length);
+    },
+    async atualizarItem(id, status, detalhe) {
+      const campos = { status, detalhe: detalhe || null, atualizado_em: new Date().toISOString() };
+      if (status === "enviada") campos.enviado_em = campos.atualizado_em;
+      await chamar("lote_itens?id=eq." + encodeURIComponent(id), "PATCH", campos, "return=minimal");
+    },
+    async marcarDuvidosas() {
+      const linhas = await chamar("lote_itens?status=eq.enviando", "PATCH",
+        { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() });
+      return linhas ? linhas.length : 0;
+    },
+    async contador(dia) {
+      const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=enviados", "GET");
+      return linhas && linhas[0] ? Number(linhas[0].enviados) || 0 : 0;
+    },
+    async incrementarContador(dia) {
+      const total = await chamar("rpc/incrementar_contador_diario", "POST", { p_dia: dia });
+      return Number(total) || 0;
+    }
+  };
+}
+
+// Processa o lote contra um repositorio (Supabase ou fake de teste).
+// enviar(item) e o unico ponto que fala com o WhatsApp; nos testes e falso.
+async function processarLote(opcoes) {
+  const repo = opcoes.repositorio;
+  const dia = opcoes.dia || diaSaoPaulo();
+  const limite = Number(opcoes.limiteDiario) || 0;
+  const simulacao = Boolean(opcoes.simulacao);
+  const aguardar = opcoes.aguardar || ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const existentes = await repo.garantirItens(opcoes.itens);
+  const statusPorId = {};
+  existentes.forEach((linha) => { statusPorId[linha.id] = linha.status; });
+  let contador = simulacao ? 0 : await repo.contador(dia);
+  const resultados = [];
+  for (let i = 0; i < opcoes.itens.length; i++) {
+    const item = opcoes.itens[i];
+    const anterior = statusPorId[item.id];
+    if (anterior === "enviada" || anterior === "enviando" || anterior === "duvidosa") {
+      resultados.push({ id: item.id, status: anterior, pulada: true, motivo: "ja consta como " + anterior });
+      continue;
+    }
+    if (!simulacao && limite > 0 && contador >= limite) {
+      resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "limite diario atingido" });
+      continue;
+    }
+    if (opcoes.deveParar && opcoes.deveParar()) {
+      resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "pausado" });
+      continue;
+    }
+    if (opcoes.antesDeEnviar) {
+      const pode = await opcoes.antesDeEnviar(item);
+      if (!pode) {
+        resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "preco_nao_confirmado" });
+        continue;
+      }
+    }
+    const reivindicado = await repo.reivindicar(item.id);
+    if (!reivindicado) {
+      resultados.push({ id: item.id, status: "duvidosa", pulada: true, motivo: "nao reivindicado" });
+      continue;
+    }
+    if (!simulacao) contador = await repo.incrementarContador(dia);
+    try {
+      await opcoes.enviar(item);
+      const statusFinal = simulacao ? "simulada" : "enviada";
+      await repo.atualizarItem(item.id, statusFinal, simulacao ? "simulacao" : null);
+      resultados.push({ id: item.id, status: statusFinal });
+      if (opcoes.registrar) await opcoes.registrar(item, statusFinal);
+    } catch (erro) {
+      // Queda simulada: o processo real nao conseguiria gravar nada aqui.
+      // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
+      if (erro && erro.simularQueda) throw erro;
+      await repo.atualizarItem(item.id, "erro", String(erro && erro.message || erro));
+      resultados.push({ id: item.id, status: "erro", motivo: String(erro && erro.message || erro) });
+      if (opcoes.registrar) await opcoes.registrar(item, "erro");
+    }
+    if (opcoes.intervaloMs && i < opcoes.itens.length - 1) await aguardar(opcoes.intervaloMs);
+  }
+  return { resultados, contadorDiario: contador, dia };
+}
+
+module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote };
