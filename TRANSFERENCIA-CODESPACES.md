@@ -25,3 +25,10 @@
 - Barbara entra como colaboradora com a conta GitHub real dela e abre Codespace proprio na branch; nao usar senha/codigo dela por terceiros, nao criar conta duplicada.
 - O Codespace dela NAO tera .env/segredos automaticamente: configurar variaveis localmente/Codespaces secrets conforme necessario, sem colar segredos no Git. Nomes usados pelo projeto incluem PANEL_PASSWORD, SESSION_SECRET, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SHOPEE_APP_ID, SHOPEE_APP_SECRET e a futura SHOPEE_CREDENCIAIS_CHAVE.
 - Maquina atual: 2 CPUs, 7,8 GiB RAM. Uso informado: 90% (US$ 9,75 de US$ 10,80), orcamento US$ 0, renova 2027-01-01.
+
+## Atualizacao 16/12/2026 - Shopee por conta construida na branch
+- Branch contas2-shopee-por-conta com tela /minha-shopee, rotas status/conectar/remover, teste busca+link curto ao salvar, roteamento buscar/lojas/encurtar pela conta, bloqueio 403 sem fallback para operadores e fallback ambiente so lucas-barbara.
+- Testes locais: shopee-conta-teste.js OK; integracao Mariana sem Shopee: status nao conectado, buscar/lojas/encurtar bloqueados, credencial errada com erro claro.
+- NAO publicar na main/Render sem nova aprovacao do Lucas.
+- Antes de publicar: 1) no Supabase, abrir SQL Editor e executar integralmente supabase-contas-shopee.sql; 2) no Render, em Environment, criar SHOPEE_CREDENCIAIS_CHAVE com valor forte gerado fora do Git/chat e salvar; 3) so entao merge/deploy aprovado e cada pessoa cola o proprio App ID/Secret em /minha-shopee.
+- Secundario PWA: verificar manifest, favicon/apple-touch-icon, tamanhos/maskable e nome para atalho no tablet sair com logo oficial; incluir no proximo publish aprovado.
