@@ -332,14 +332,26 @@ app.post('/api/resolver-link', async (req, res) => {
     const u = new URL(url);
     if (!/(shopee|shp\.ee|mercadolivre|meli\.la)/i.test(u.hostname)) return res.status(400).json({ erro: 'Link não é da Shopee nem do Mercado Livre.' });
     let finalUrl = url, html = '';
+    const urlsVisitadas = [url];
     try {
-      const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' }, signal: AbortSignal.timeout(12000) });
-      finalUrl = r.url || url;
-      html = (await r.text()).slice(0, 400000);
+      let urlAtual = url;
+      for (let salto = 0; salto < 8; salto++) {
+        const r = await fetch(urlAtual, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
+        const destino = r.headers.get('location');
+        if (r.status >= 300 && r.status < 400 && destino) {
+          urlAtual = new URL(destino, urlAtual).href;
+          urlsVisitadas.push(urlAtual);
+          finalUrl = urlAtual;
+          continue;
+        }
+        finalUrl = urlAtual;
+        html = (await r.text()).slice(0, 400000);
+        break;
+      }
     } catch (e) {}
         let proximoLink = '';
     try { proximoLink = new URL(finalUrl).searchParams.get('next') || ''; if (proximoLink && finalUrl.indexOf('/verify/') >= 0) finalUrl = proximoLink; } catch (e) {}
-    const textoBase = finalUrl + ' ' + proximoLink + ' ' + html;
+    const textoBase = urlsVisitadas.join(' ') + ' ' + finalUrl + ' ' + proximoLink + ' ' + html;
     let textoDecodificado = textoBase;
     try { textoDecodificado = decodeURIComponent(textoBase); } catch (e) {}
     const texto = textoBase + ' ' + textoDecodificado;
