@@ -11,7 +11,7 @@ const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
 process.env.TZ = 'America/Sao_Paulo';
 // Reconsulta preco/disponibilidade antes de cada envio automatico real.
-whatsappAuto.definirVerificador(async function verificarOferta(oferta) {
+async function verificarOferta(oferta, req) {
   try {
     const titulo = String((oferta && oferta.titulo) || '').trim();
     if (!titulo || precoDaOferta(oferta) === null) return false;
@@ -32,7 +32,8 @@ whatsappAuto.definirVerificador(async function verificarOferta(oferta) {
     }
     return false;
   } catch { return false; }
-});
+}
+whatsappAuto.definirVerificador(function (oferta) { return verificarOferta(oferta, { headers: {} }); });
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -333,6 +334,19 @@ app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
   } catch (e) { res.status(400).json({ erro: e.message }); }
 });
 
+app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
+  try {
+    const corpo = req.body || {};
+    const oferta = corpo.oferta;
+    if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ erro: 'Envie exatamente uma oferta.' });
+    if (!/shopee/i.test(String(oferta.loja || oferta.mercado || ''))) return res.status(400).json({ erro: 'O teste de preview aceita somente oferta Shopee.' });
+    const st = whatsappAuto.status();
+    if (!st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
+    if (String(st.grupoNome || '').toLowerCase() !== 'affiliatesync_teste') return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
+    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, textoPuro: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
+    res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: st.grupoNome }));
+  } catch (e) { res.status(400).json({ erro: e.message }); }
+});
 app.post('/api/whatsapp-auto/pausar', async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/retomar', async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
