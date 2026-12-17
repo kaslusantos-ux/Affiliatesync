@@ -22086,7 +22086,7 @@ async function renderConfiguracoesCompleta(sec){
   box.innerHTML='<ul><li>Shopee: '+(shopee.configurada?'✅ conectada/configurada':'⚠️ não configurada')+'</li>'
    +'<li>WhatsApp assistido: ✅ disponível em Lotes (envio com toque)</li>'
    +'<li>WhatsApp automático (não oficial): '+(wa.enabled?'ligado':'desligado')+' · estado: '+escaparLote(wa.estado)+'</li>'
-   +'<li>Mercado Livre: busca/resolução de link pelo painel, sem conta conectada aqui</li>'+itemContas+'</ul>';
+   +'<li>Mercado Livre: busca/resolução de link pelo painel, sem conta conectada aqui</li><li><a href="/minha-shopee">Conectar sua Shopee</a> — App ID e Secret da sua conta</li>'+itemContas+'</ul>';
  }catch(e){box.textContent='Não consegui conferir as integrações agora: '+e.message;}
 }
 function renderDashboardOriginal(sec){

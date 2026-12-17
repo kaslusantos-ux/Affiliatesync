@@ -25,7 +25,7 @@ whatsappAuto.definirVerificador(async function verificarOferta(oferta) {
     ].filter((b, idx, a) => b.keyword && a.findIndex((x) => x.keyword === b.keyword && x.page === b.page) === idx);
     for (const busca of buscas) {
       for (let tentativa = 0; tentativa < 2; tentativa++) {
-        const nodes = await shopeeApi.buscarOfertasShopee({ keyword: busca.keyword, page: busca.page, limit: 10, sortType: 1 });
+        const nodes = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais, keyword: busca.keyword, page: busca.page, limit: 10, sortType: 1 });
         if (confirmarPreco(oferta, nodes)) return true;
         if (tentativa < 1) await new Promise((resolve) => setTimeout(resolve, 1000));
       }
@@ -40,6 +40,8 @@ const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
 const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
 const contasPainel = require('./contas');
 const { paginaContas } = require('./contas-pagina');
+const shopeeConta = require('./shopee-conta');
+const { paginaMinhaShopee } = require('./shopee-conta-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
 
@@ -106,6 +108,17 @@ function sessaoValida(req) {
 }
 function ehAdmin(req) {
   return sessaoValida(req) && (req.sessaoLegada || !!(req.conta && req.conta.admin));
+}
+
+function loginAtual(req) { sessaoValida(req); return req.conta ? req.conta.login : "lucas-barbara"; }
+async function credenciaisShopee(req) {
+  const login = loginAtual(req);
+  const ambiente = process.env.SHOPEE_APP_ID && process.env.SHOPEE_APP_SECRET ? { appId: process.env.SHOPEE_APP_ID, secret: process.env.SHOPEE_APP_SECRET } : null;
+  return shopeeConta.resolverCredenciais(login, ambiente);
+}
+function responderErroShopee(res, erro) {
+  if (erro && erro.codigo === "SHOPEE_NAO_CONECTADA") return res.status(403).json({ ok: false, codigo: erro.codigo, erro: erro.message });
+  return res.status(502).json({ ok: false, erro: "Nao conseguimos falar com a Shopee agora. Tente de novo em instantes." });
 }
 
 const tentativasLogin = new Map();
@@ -363,13 +376,12 @@ app.post('/api/resolver-link', async (req, res) => {
     res.json({ finalUrl, shopId, itemId, titulo: /opaanlp/i.test(og('title')) ? '' : og('title'), imagem: og('image'), preco: precoMeta });
   } catch (e) { res.status(400).json({ erro: 'Não foi possível resolver este link.' }); }
 });
-app.get('/api/shopee/status', (req, res) => {
-  const configurada = Boolean(
-    process.env.SHOPEE_APP_ID?.trim() &&
-    process.env.SHOPEE_APP_SECRET?.trim()
-  );
-  res.json({ configurada });
-});
+app.get("/minha-shopee", (req, res) => { if (!sessaoValida(req)) return res.redirect("/login"); const nome = req.conta ? req.conta.nome : "Lucas"; res.type("html").send(paginaMinhaShopee(nome)); });
+app.get("/api/minha-shopee/status", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); const login = loginAtual(req); const status = await shopeeConta.statusDaConta(login); res.json({ conectado: status.conectado, fallbackAdmin: login === "lucas-barbara" && !status.conectado }); });
+app.post("/api/minha-shopee/conectar", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); const appId = String((req.body || {}).appId || "").trim(); const secret = String((req.body || {}).secret || "").trim(); if (!appId || !secret) return res.status(400).json({ erro: "Cole o App ID e o Secret completos." }); try { await shopeeApi.testarCredenciaisShopee({ appId, secret }); await shopeeConta.salvarCredenciais(loginAtual(req), appId, secret); res.json({ conectado: true }); } catch (erro) { res.status(400).json({ erro: erro.message }); } });
+app.post("/api/minha-shopee/remover", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); await shopeeConta.removerCredenciais(loginAtual(req)); res.json({ conectado: false }); });
+
+app.get('/api/shopee/status', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Faca login.' }); const login=loginAtual(req); const status=await shopeeConta.statusDaConta(login); const fallback=login==='lucas-barbara' && Boolean(process.env.SHOPEE_APP_ID && process.env.SHOPEE_APP_SECRET); res.json({ configurada: status.conectado || fallback, conectado: status.conectado, fallbackAdmin: fallback && !status.conectado }); });
 
 app.get('/api/shopee/buscar', async (req, res) => {
   const lerInteiro = (nome, padrao) => {
@@ -397,7 +409,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
   }
 
   try {
-    const resultado = await shopeeApi.buscarOfertasShopee({
+    const resultado = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais,
       keyword: typeof req.query.q === 'string' ? req.query.q : '',
       page,
       limit,
@@ -411,7 +423,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
     }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
-    return res.status(502).json({ erro: 'Falha ao consultar a Shopee.', detalhes: erro.message });
+    return responderErroShopee(res, erro);
   }
 });
 
@@ -419,8 +431,8 @@ app.get('/api/shopee/lojas', async (req, res) => {
   if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'nao_autenticado' });
   const keyword = typeof req.query.q === 'string' ? req.query.q.trim() : '';
   if (!keyword) return res.status(400).json({ ok: false, erro: 'Informe o nome da loja.' });
-  try { const lojas = await shopeeApi.buscarLojasShopee({ keyword, limit: 10 }); return res.json({ ok: true, lojas }); }
-  catch (erro) { return res.status(502).json({ ok: false, erro: erro.message }); }
+  try { const lojas = await shopeeApi.buscarLojasShopee({ credenciais: (await credenciaisShopee(req)).credenciais, keyword, limit: 10 }); return res.json({ ok: true, lojas }); }
+    catch (erro) { return responderErroShopee(res, erro); }
 });
 
 app.post('/api/shopee/encurtar', async (req, res) => {
@@ -430,13 +442,13 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   }
 
   try {
-    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, (Array.isArray(subIds) && subIds.length) ? subIds : ["affiliatesync", "whatsapp"]);
+    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais);
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
     }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
-    return res.status(502).json({ erro: 'Falha ao gerar link na Shopee.', detalhes: erro.message });
+    return responderErroShopee(res, erro); //, detalhes: erro.message });
   }
 });
 

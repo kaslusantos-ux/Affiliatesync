@@ -20,7 +20,8 @@ const PRODUCT_OFFER_FIELDS = `
   shopType
 `;
 
-function obterCredenciaisShopee() {
+function obterCredenciaisShopee(credenciais) {
+  if (credenciais && credenciais.appId && credenciais.secret) return { appId: String(credenciais.appId).trim(), secret: String(credenciais.secret).trim() };
     const appId = process.env.SHOPEE_APP_ID?.trim();
     const appSecret = process.env.SHOPEE_APP_SECRET?.trim();
 
@@ -40,7 +41,7 @@ function gerarAssinaturaShopee(appId, timestamp, corpo, appSecret) {
         .digest('hex');
 }
 
-async function chamarShopeeGraphQL(query) {
+async function chamarShopeeGraphQL(query, credenciais) {
     if (typeof query !== 'string' || query.trim() === '') {
         throw new TypeError('A consulta GraphQL deve ser uma string não vazia.');
     }
@@ -78,7 +79,7 @@ function validarInteiro(nome, valor) {
     }
 }
 
-async function buscarOfertasShopee({ itemId = null, shopId = null,
+async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId = null,
     keyword = '',
     page = 1,
     limit = 20,
@@ -116,10 +117,10 @@ async function buscarOfertasShopee({ itemId = null, shopId = null,
       }
     `;
 
-    return chamarShopeeGraphQL(query);
+    return chamarShopeeGraphQL(query, credenciais);
 }
 
-async function gerarLinkCurtoShopee(originUrl, subIds = []) {
+async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = []) {
     if (typeof originUrl !== 'string' || originUrl.trim() === '') {
         throw new TypeError('originUrl deve ser uma string não vazia.');
     }
@@ -138,7 +139,7 @@ async function gerarLinkCurtoShopee(originUrl, subIds = []) {
         }
       }
     `;
-    const resultado = await chamarShopeeGraphQL(query);
+    const resultado = await chamarShopeeGraphQL(query, credenciais);
     const link = resultado.dados?.data?.generateShortLink;
 
     if (!link || typeof link.shortLink !== 'string' || typeof link.longLink !== 'string') {
@@ -152,7 +153,7 @@ async function gerarLinkCurtoShopee(originUrl, subIds = []) {
     return { httpStatus: resultado.httpStatus, dados: link };
 }
 
-async function buscarLojasShopee({ keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {
+async function buscarLojasShopee({ credenciais = null, keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {
 validarInteiro('page', page);
 validarInteiro('limit', limit);
   const query = [
@@ -173,7 +174,7 @@ validarInteiro('limit', limit);
     '  }',
     '}'
   ].join(String.fromCharCode(10));
-  const resultado = await chamarShopeeGraphQL(query);
+  const resultado = await chamarShopeeGraphQL(query, credenciais);
   const nodes = resultado && resultado.shopOfferV2 && Array.isArray(resultado.shopOfferV2.nodes) ? resultado.shopOfferV2.nodes : [];
   if (!nodes.length && keyword) {
     const busca = await buscarOfertasShopee({ keyword, limit: 50 });
@@ -188,11 +189,28 @@ validarInteiro('limit', limit);
   return nodes.map((n) => ({ shopId: n.shopId, nome: n.shopName, comissao: n.commissionRate, imagem: n.imageUrl, link: n.offerLink, avaliacao: n.ratingStar }));
 }
 
+async function testarCredenciaisShopee(credenciais) {
+  try {
+    const busca = await buscarOfertasShopee({ keyword: "oferta", limit: 1, credenciais });
+    const nodes = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
+    const url = nodes[0] && (nodes[0].offerLink || nodes[0].productLink) ? nodes[0].offerLink || nodes[0].productLink : "https://shopee.com.br";
+    const curto = await gerarLinkCurtoShopee(url, [], credenciais);
+    const link = curto && curto.dados && curto.dados.data && curto.dados.data.generateShortLink ? curto.dados.data.generateShortLink.shortLink : "";
+    if (!link) throw new Error("sem link");
+    return { ok: true };
+  } catch (e) {
+    const erro = new Error("Nao conseguimos confirmar sua Shopee. Confira se copiou o App ID e o Secret completos, sem espacos, e tente de novo.");
+    erro.codigo = "CREDENCIAIS_INVALIDAS";
+    throw erro;
+  }
+}
+
 module.exports = {
     obterCredenciaisShopee,
     gerarAssinaturaShopee,
     chamarShopeeGraphQL,
     buscarOfertasShopee,
-    gerarLinkCurtoShopee
+    gerarLinkCurtoShopee,
+  testarCredenciaisShopee
 };
 module.exports.buscarLojasShopee = buscarLojasShopee;

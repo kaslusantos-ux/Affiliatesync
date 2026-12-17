@@ -1,0 +1,32 @@
+process.env.SHOPEE_CREDENCIAIS_CHAVE = "chave-de-teste-local";
+process.env.SHOPEE_CONTAS_ARQUIVO = "/tmp/shopee-contas-teste.json";
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
+const fs = require("fs"); try { fs.unlinkSync(process.env.SHOPEE_CONTAS_ARQUIVO); } catch (e) {}
+const assert = require("assert");
+const conta = require("./shopee-conta");
+const { paginaMinhaShopee } = require("./shopee-conta-pagina");
+(async () => {
+  const pacote = conta.criptografar("segredo-ficticio");
+  assert(!pacote.includes("segredo-ficticio"));
+  assert.strictEqual(conta.descriptografar(pacote), "segredo-ficticio");
+  await conta.salvarCredenciais("mariana", "app-mariana", "secret-mariana");
+  await conta.salvarCredenciais("patricia", "app-patricia", "secret-patricia");
+  assert.strictEqual((await conta.credenciaisDaConta("mariana")).appId, "app-mariana");
+  assert.strictEqual((await conta.credenciaisDaConta("patricia")).secret, "secret-patricia");
+  const status = await conta.statusDaConta("mariana");
+  assert.deepStrictEqual(status, { conectado: true });
+  assert(!JSON.stringify(status).includes("secret"));
+  const arquivo = fs.readFileSync(process.env.SHOPEE_CONTAS_ARQUIVO, "utf8");
+  assert(!arquivo.includes("secret-mariana") && !arquivo.includes("app-mariana"));
+  await assert.rejects(() => conta.resolverCredenciais("rafael", { appId: "ambiente", secret: "ambiente" }), /Conecte sua Shopee/);
+  const fallback = await conta.resolverCredenciais("lucas-barbara", { appId: "ambiente", secret: "ambiente" });
+  assert.strictEqual(fallback.origem, "ambiente-admin");
+  await conta.salvarCredenciais("mariana", "app-novo", "secret-novo");
+  assert.strictEqual((await conta.credenciaisDaConta("mariana")).appId, "app-novo");
+  await conta.removerCredenciais("mariana");
+  assert.strictEqual(await conta.credenciaisDaConta("mariana"), null);
+  const pagina = paginaMinhaShopee("Mariana");
+  assert(pagina.includes("Conectar sua Shopee") && pagina.includes("@media(max-width:760px)") && pagina.includes("Open API"));
+  assert(!pagina.includes("secret-novo"));
+  console.log("SHOPEE_CONTA_TESTES_OK");
+})().catch((e) => { console.error(e.message); process.exit(1); });
