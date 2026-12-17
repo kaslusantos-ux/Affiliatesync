@@ -21475,6 +21475,86 @@ function loteAgendar(){
 }
 function loteCancelarAgendamento(){loteAgendamentoSalvar({});renderFilaAprovadas();}
 function loteSalvarIntervalo(){var inp=document.getElementById('loteIntervalo');if(!inp)return;var v=Math.min(300,Math.max(0,parseInt(inp.value||'45',10)||0));try{localStorage.setItem('affiliatesyncLoteIntervaloV1',String(v));}catch(e){}}
+/* BACKUP_FILA_INICIO */
+function backupFilaValorSeguro(v){return (typeof v==='string'||typeof v==='number'||typeof v==='boolean')&&v===v?v:undefined;}
+function backupFilaProduto(produto){
+  var campos=['id','itemId','productName','nome','titulo','title','name','price','priceMin','priceMax','preco','precoMin','precoMax','priceDiscountRate','discountRate','desconto','moeda','currency','imageUrl','imagem','foto','image','offerLink','productLink','link','url','shopId','shopName','lojaId','loja','marketplace','plataforma','fonte','source','ratingStar','rating','sales','vendas','categoryId','categoryName','categoria'];
+  var saida={};
+  if(!produto||typeof produto!=='object')return saida;
+  campos.forEach(function(campo){var valor=backupFilaValorSeguro(produto[campo]);if(valor!==undefined)saida[campo]=valor;});
+  return saida;
+}
+function montarBackupFilaAparelho(dados){
+  dados=dados&&typeof dados==='object'?dados:{};
+  var origem=Array.isArray(dados.fila)?dados.fila:[];
+  var fila=origem.map(function(item){
+    item=item&&typeof item==='object'?item:{};
+    return {p:backupFilaProduto(item.p),msg:typeof item.msg==='string'?item.msg:'',estado:typeof item.estado==='string'?item.estado:null,criadaEm:(typeof item.criadaEm==='string'||typeof item.criadaEm==='number')?item.criadaEm:null,selecionada:!!item.selecionada};
+  });
+  var contagens={total:fila.length,selecionadas:0,pendentes:0,enviando:0,enviadas:0,erros:0,outrosEstados:0};
+  fila.forEach(function(item){
+    if(item.selecionada)contagens.selecionadas++;
+    if(item.estado==='pendente')contagens.pendentes++;
+    else if(item.estado==='enviando')contagens.enviando++;
+    else if(item.estado==='enviada')contagens.enviadas++;
+    else if(item.estado==='erro')contagens.erros++;
+    else contagens.outrosEstados++;
+  });
+  var conta=null;
+  if(dados.conta&&typeof dados.conta==='object'){
+    conta={};
+    var contaId=backupFilaValorSeguro(dados.conta.id);
+    var contaNome=backupFilaValorSeguro(dados.conta.nome);
+    if(contaId!==undefined)conta.id=contaId;
+    if(contaNome!==undefined)conta.nome=contaNome;
+    if(!Object.keys(conta).length)conta=null;
+  }
+  var agendamento=null;
+  if(dados.agendamento&&typeof dados.agendamento==='object'&&(typeof dados.agendamento.horario==='string'||typeof dados.agendamento.horario==='number')){
+    agendamento={horario:dados.agendamento.horario,alertado:!!dados.agendamento.alertado};
+  }
+  var intervalo=(typeof dados.intervaloSegundos==='number'&&isFinite(dados.intervaloSegundos)&&dados.intervaloSegundos>=0)?dados.intervaloSegundos:null;
+  var exportadoEm=dados.exportadoEm instanceof Date?dados.exportadoEm.toISOString():(typeof dados.exportadoEm==='string'&&dados.exportadoEm?dados.exportadoEm:new Date().toISOString());
+  return {tipo:'affiliatesync-fila-aparelho',versao:1,exportadoEm:exportadoEm,origem:'fila-local',conta:conta,contagens:contagens,agendamento:agendamento,intervaloSegundos:intervalo,fila:fila};
+}
+function nomeArquivoBackupFila(data){
+  var d=data instanceof Date?data:new Date(data);
+  if(isNaN(d.getTime()))d=new Date();
+  function dois(n){return String(n).padStart(2,'0');}
+  return 'affiliatesync-fila-aparelho-'+d.getFullYear()+dois(d.getMonth()+1)+dois(d.getDate())+'-'+dois(d.getHours())+dois(d.getMinutes())+'.json';
+}
+function backupFilaLerJson(chave,padrao){
+  var bruto=localStorage.getItem(chave);
+  return bruto===null?padrao:JSON.parse(bruto);
+}
+function baixarBackupFilaAparelho(){
+  try{
+    var fila=backupFilaLerJson('affiliatesyncFilaAprovadasV1',[]);
+    if(!Array.isArray(fila))throw new Error('fila local inválida');
+    var agendamento=backupFilaLerJson('affiliatesyncLoteAgendadoV1',null);
+    var intervaloBruto=localStorage.getItem('affiliatesyncLoteIntervaloV1');
+    var intervalo=intervaloBruto===null?null:Math.min(300,Math.max(0,parseInt(intervaloBruto,10)));
+    if(intervalo!==null&&!isFinite(intervalo))intervalo=null;
+    var conta=null;
+    var contaId=localStorage.getItem('affiliatesyncUsuarioAtivoV1');
+    if(contaId){conta={id:contaId};try{var usuarios=backupFilaLerJson('affiliatesyncUsuariosV1',[]);var ativa=Array.isArray(usuarios)?usuarios.filter(function(u){return u&&String(u.id)===String(contaId);})[0]:null;if(ativa&&typeof ativa.nome==='string'&&ativa.nome)conta.nome=ativa.nome;}catch(eConta){}}
+    var agora=new Date();
+    var backup=montarBackupFilaAparelho({fila:fila,conta:conta,agendamento:agendamento,intervaloSegundos:intervalo,exportadoEm:agora});
+    var blob=new Blob([JSON.stringify(backup,null,2)],{type:'application/json'});
+    var url=URL.createObjectURL(blob);
+    var link=document.createElement('a');
+    link.href=url;
+    link.download=nomeArquivoBackupFila(agora);
+    link.style.display='none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function(){URL.revokeObjectURL(url);},1000);
+  }catch(e){
+    alert('Não foi possível baixar o backup neste aparelho. Confira se o navegador permite downloads e tente novamente. Nada foi enviado e sua fila não foi alterada.');
+  }
+}
+/* BACKUP_FILA_FIM */
 function loteVerificarAgendamento(){
  var ag=loteAgendamentoLer();
  if(ag.horario&&!ag.alertado&&Date.now()>=new Date(ag.horario).getTime()){
@@ -22078,7 +22158,8 @@ async function renderConfiguracoesCompleta(sec){
   +lista.map(function(x){return '<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;border:1px solid #e5e7eb;border-radius:14px;padding:12px;margin:8px 0"><span>'+(x.id===u.id?'✅ ':'👤 ')+'<strong>'+escaparLote(x.nome)+'</strong> · '+escaparLote(x.pagina)+'</span><button type="button" class="btn-sec" onclick="trocarUsuario(\''+x.id+'\')">Usar este usuário</button></div>';}).join('')
   +'<p><small>Cadastro e troca são neste aparelho por enquanto. Login individual na nuvem vem depois.</small></p></div>'
   +'<div class="card" style="padding:22px;margin-bottom:18px"><h3 style="margin-top:0">Integrações reais</h3><div id="configIntegracoes">Conferindo...</div></div>'
-  +'<div class="card" style="padding:22px;margin-bottom:60px"><h3 style="margin-top:0">Sessão neste aparelho</h3><button type="button" class="btn-sec" style="min-height:48px;color:#b91c1c" onclick="sairDoPainel()">🚪 Sair</button></div>';
+  +'<div class="card" style="padding:22px;margin-bottom:18px"><h3 style="margin-top:0">Backup neste aparelho</h3><p style="color:#cbd5e1;line-height:1.5">Baixa um arquivo com ofertas, links e status salvos neste aparelho. Não envia nada.</p><button class="btn-sec" style="width:100%;min-height:48px" onclick="baixarBackupFilaAparelho()">Exportar fila deste aparelho</button></div>'
++'<div class="card" style="padding:22px;margin-bottom:60px"><h3 style="margin-top:0">Sessão neste aparelho</h3><button type="button" class="btn-sec" style="min-height:48px;color:#b91c1c" onclick="sairDoPainel()">🚪 Sair</button></div>';
  var box=document.getElementById('configIntegracoes'); var euContas = await fetch('/api/contas/eu').then(function(r){return r.ok?r.json():null;}).catch(function(){return null;}); var itemContas = euContas && (euContas.conta||euContas).login === 'lucas-barbara' && (euContas.conta||euContas).admin ? '<li><a href="/contas">Contas e convites</a> — gerar e copiar convite de cada pessoa</li>' : '';
  try{
   var shopee=await (await fetch('/api/shopee/status')).json();
