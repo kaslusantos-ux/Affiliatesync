@@ -49,7 +49,7 @@ async function supabaseFetch(caminho, opcoes) {
   const texto = await r.text();
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch (e) {}
-  if (!r.ok) { const erro = new Error("Nao foi possivel guardar com seguranca agora. Tente de novo em instantes."); erro.codigo = "ARMAZENAMENTO"; throw erro; }
+  if (!r.ok) { console.error('[shopee-conta] Supabase respondeu', r.status, (dados && dados.code) || 'sem-codigo'); const erro = new Error("Nao foi possivel guardar com seguranca agora. Tente de novo em instantes."); erro.codigo = "ARMAZENAMENTO"; throw erro; }
   return dados;
 }
 function lerArquivo() {
