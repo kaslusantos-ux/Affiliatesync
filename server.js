@@ -341,8 +341,8 @@ app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
     if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ erro: 'Envie exatamente uma oferta.' });
     if (!/shopee/i.test(String(oferta.loja || oferta.mercado || ''))) return res.status(400).json({ erro: 'O teste de preview aceita somente oferta Shopee.' });
     const st = whatsappAuto.status();
-    if (!st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
-    if (String(st.grupoNome || '').toLowerCase() !== 'affiliatesync_teste') return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
+    if (!corpo.simulacao && !st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
+    if (!corpo.simulacao && String(st.grupoNome || '').toLowerCase() !== 'affiliatesync_teste') return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
     const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, textoPuro: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
     res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: st.grupoNome }));
   } catch (e) { res.status(400).json({ erro: e.message }); }
