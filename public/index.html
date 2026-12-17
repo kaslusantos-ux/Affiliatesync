@@ -21675,6 +21675,8 @@ async function whatsappAutoRender(){
   +'<details><summary>Ver proteções</summary><p>Proteções ativas: intervalo mínimo de 30s, limite diário, pausa imediata, para tudo se desconectar ou der erro, registro de envios e nunca reenvia duplicado. Uma oferta por mensagem, com foto e texto com respiro.</p></details>'
   +'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">'
   +'<button type="button" class="btn-sec" onclick="whatsappAutoEnviar(true)">Simular envio do lote selecionado</button>'
++'<button type="button" class="btn-sec" onclick="whatsappAutoTestePreview(true)">Simular preview sem foto (1 oferta)</button>'
++'<button type="button" class="btn-sec" onclick="whatsappAutoTestePreview(false)">Enviar teste preview sem foto (1 oferta)</button>'
   +'<button type="button" class="btn-oficial-grande" onclick="whatsappAutoEnviar(false)">Enviar lote automaticamente</button></div>'
   +'<div id="waAutoResultado"></div>'
   +(log.length?'<details><summary>Registro de envios (últimos '+Math.min(log.length,10)+')</summary><ul>'+log.slice(0,10).map(function(e){return '<li>'+new Date(e.em).toLocaleString('pt-BR')+' · '+escaparLote(e.modo)+' · '+escaparLote(e.status)+' · '+escaparLote(e.titulo||'')+(e.grupoNome?' · '+escaparLote(e.grupoNome):'')+'</li>';}).join('')+'</ul></details>':'')
@@ -21720,6 +21722,22 @@ async function whatsappAutoGrupos(silencioso){
   if(atual)sel.value=atual;
   if(!silencioso)alert(dados.grupos.length+' grupo(s) encontrado(s). Escolha o grupo de destino na lista.');
  }catch(e){alert(e.message);}
+}
+async function whatsappAutoTestePreview(simulacao){
+var ofertas=whatsappAutoOfertasSelecionadas().filter(function(o){return /shopee/i.test(String(o.loja||o.mercado||o.link||''));});
+var box=document.getElementById('waAutoResultado');
+if(!ofertas.length){if(box)box.innerHTML='<p>Nenhuma oferta Shopee aprovada e pendente selecionada.</p>';return;}
+var oferta=Object.assign({},ofertas[0],{loja:'Shopee'});
+if(!simulacao&&!confirm('Enviar 1 oferta em texto puro, sem foto, para AffiliateSync_TESTE?'))return;
+if(box)box.innerHTML='<p>'+(simulacao?'Simulando':'Enviando')+' teste de preview sem foto...</p>';
+try{
+var r=await whatsappAutoChamar('/api/whatsapp-auto/teste-preview',{method:'POST',body:JSON.stringify({oferta:oferta,simulacao:!!simulacao})});
+var item=(r.resultados||[])[0]||{};
+if(!simulacao&&item.status==='enviada'){var fila=filaAprovadasLer();var idx=fila.findIndex(function(it){return it.estado!=='enviada'&&(it.p.productName||'')===oferta.titulo;});if(idx>=0){fila[idx].estado='enviada';filaAprovadasSalvar(fila);}}
+var payload=item.payload||{};
+var html='<p><strong>Teste preview sem foto:</strong> '+escaparLote(item.status||'sem status')+' - destino '+escaparLote(r.grupoNome||'')+' - texto puro: '+(payload.text?'sim, sem foto':'nao')+'</p>'+(payload.text?'<pre style="white-space:pre-wrap">'+escaparLote(payload.text)+'</pre>':'')+(item.motivo?'<p>'+escaparLote(item.motivo)+'</p>':'');
+await whatsappAutoRender();box=document.getElementById('waAutoResultado');if(box)box.innerHTML=html;
+}catch(e){if(box)box.innerHTML='<p>Erro no teste de preview: '+escaparLote(e.message)+'</p>';}
 }
 async function whatsappAutoEnviar(simulacao){
  var ofertas=whatsappAutoOfertasSelecionadas();
