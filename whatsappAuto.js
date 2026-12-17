@@ -16,6 +16,7 @@ const DIR_SESSAO = path.join(DIR, 'session');
 const ARQ_CONFIG = path.join(DIR, 'config.json');
 const ARQ_LOG = path.join(DIR, 'log.json');
 const INTERVALO_MINIMO = 30;
+const LINHA_FINAL_OFERTA = '_Esta oferta pode acabar a qualquer momento!_';
 
 let sock = null;
 let estadoConexao = 'desconectado'; // desconectado | aguardando_qr | conectado | erro
@@ -46,7 +47,10 @@ function enviadosHoje() {
   return lerLog().filter(function (e) { return e.modo === 'real' && (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') && String(e.em).slice(0, 10) === hojeLocal(); }).length;
 }
 function mensagemLimpa(msg) {
-  return String(msg || '').replace(/Vem[ ]*Descontinho[ ]*A./gi, 'Descontinhos da Babi').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n\n');
+  const texto = String(msg || '').replace(/Vem[ ]*Descontinho[ ]*A./gi, 'Descontinhos da Babi').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n\n');
+  if (!/https?:\/\//i.test(texto)) return texto;
+  const semLinhaFinal = texto.split('\n').filter(function (l) { return l.trim() !== LINHA_FINAL_OFERTA; }).join('\n');
+  return semLinhaFinal.replace(/\n+$/, '') + '\n\n' + LINHA_FINAL_OFERTA;
 }
 function chaveDedupe(modo, grupoJid, oferta) {
   return crypto.createHash('sha256').update([modo, grupoJid, oferta.titulo || '', oferta.link || ''].join('|')).digest('hex');
@@ -68,10 +72,10 @@ function imagemOferta(oferta) {
   const bruto = [oferta.imagem, oferta.imageUrl, oferta.foto, oferta.image].find(function (v) { return typeof v === "string" && new RegExp("^https?://", "i").test(v.trim()); });
   return bruto ? bruto.trim() : "";
 }
-function montarPayloadOferta(oferta) {
+function montarPayloadOferta(oferta, opcoes) {
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
-  const imagem = imagemOferta(oferta);
+  const imagem = opcoes && opcoes.textoPuro ? '' : imagemOferta(oferta);
   return imagem ? { image: { url: imagem }, caption: texto } : { text: texto };
 }
 
@@ -277,7 +281,7 @@ async function enviarLote(ofertas, opcoes) {
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
-        const payload = montarPayloadOferta(item.oferta);
+        const payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
         if (simulacao) return payload;
         if (pararFila || lerConfig().pausado) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
         await sock.sendMessage(cfg.grupoJid, payload);
@@ -304,4 +308,4 @@ module.exports = { pausar, retomar,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };

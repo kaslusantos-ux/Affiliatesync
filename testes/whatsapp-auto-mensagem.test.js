@@ -15,4 +15,12 @@ assert.deepStrictEqual(wa.montarPayloadOferta({mensagemPronta:"Pronta",imageUrl:
 assert.throws(()=>wa.montarPayloadOferta({titulo:"Sem texto",imagem:"https://exemplo.test/a.png"}),/sem texto/);
 assert.throws(()=>wa.montarPayloadOferta({msg:"[object Object]"}),/sem texto/);
 assert.strictEqual(wa.nomeVisivel(nomeAntigo),"Descontinhos da Babi");
+assert.strictEqual(wa.LINHA_FINAL_OFERTA,"_Esta oferta pode acabar a qualquer momento!_");
+assert.ok(payload.caption.endsWith("\n\n"+wa.LINHA_FINAL_OFERTA));
+assert.strictEqual(payload.caption.split(wa.LINHA_FINAL_OFERTA).length-1,1);
+const payloadTexto=wa.montarPayloadOferta(oferta,{textoPuro:true});
+assert.ok(!payloadTexto.image);
+assert.ok(payloadTexto.text.endsWith("\n\n"+wa.LINHA_FINAL_OFERTA));
+const payloadDuplicado=wa.montarPayloadOferta({msg:"Oi https://s.shopee.com.br/x\n\n"+wa.LINHA_FINAL_OFERTA+"\n\n"+wa.LINHA_FINAL_OFERTA},{textoPuro:true});
+assert.strictEqual(payloadDuplicado.text.split(wa.LINHA_FINAL_OFERTA).length-1,1);
 console.log("whatsapp-auto-mensagem: OK");
