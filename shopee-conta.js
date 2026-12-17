@@ -1,5 +1,6 @@
 "use strict";
 const crypto = require("crypto");
+const { normalizarUrlSupabase } = require("./supabaseUrl");
 const fs = require("fs");
 const path = require("path");
 
@@ -34,7 +35,7 @@ function descriptografar(pacote) {
 }
 
 function supabaseConfig() {
-  const url = String(process.env.SUPABASE_URL || "").replace(/\/$/, "");
+  const url = normalizarUrlSupabase(process.env.SUPABASE_URL);
   const chaveServico = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
   return url && chaveServico ? { url, chaveServico } : null;
 }
