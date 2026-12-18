@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { aplicarPreviewCompartilhado, montarPayloadOferta } = require('../whatsappAuto');
+const { aplicarPreviewCompartilhado, montarPayloadOferta, montarLinkPreviewHq } = require('../whatsappAuto');
 const ofertaPreview = require('../ofertaPreview');
 const front = require('../public/js/preview-compartilhado');
 
@@ -23,8 +23,8 @@ test('todas as rotas WhatsApp usam preview foto grande clicavel', function () {
     const r = aplicarPreviewCompartilhado(oferta(), { rota, textoPuro: rota === 'teste-preview' });
     assert.equal(r.preview, true, rota);
     assert.equal(r.payload.image, undefined, rota);
-    assert.match(r.payload.text, /https:\/\/affiliatesync\.onrender\.com\/oferta\/[A-Za-z0-9_-]+/, rota);
-    assert.ok(!r.payload.text.includes(LINK), rota);
+    assert.ok(r.payload.text.includes(LINK), rota);
+    assert.ok(!r.payload.text.includes('affiliatesync.onrender.com'), rota); assert.equal(r.payload.linkPreviewInfo['matched-text'], LINK, rota); assert.equal((r.payload.text.match(/https:\/\//g) || []).length, 1, rota);
     assert.ok(r.payload.text.includes('Kit Colmeia Organizadora 6 Pecas'), rota);
     assert.ok(r.payload.text.includes('R$ 20,37'), rota);
     assert.ok(r.payload.text.includes('pode acabar a qualquer momento'), rota);
@@ -40,7 +40,7 @@ test('todas as rotas WhatsApp usam preview foto grande clicavel', function () {
 test('lote automatico sem textoPuro tambem usa preview', function () {
   const payload = montarPayloadOferta(oferta());
   assert.equal(payload.image, undefined);
-  assert.match(payload.text, /\/oferta\//);
+  assert.ok(payload.text.includes(LINK)); assert.ok(!payload.text.includes('affiliatesync.onrender.com')); assert.equal(payload.linkPreviewInfo['matched-text'], LINK);
 });
 
 test('gerador rapido so com texto e imagem extrai titulo loja e preco do texto', function () {
@@ -78,7 +78,7 @@ test('outro link do texto e preservado e so o afiliado vira preview', function (
   const r = aplicarPreviewCompartilhado(oferta({ texto }), { rota: 'publicar-rapido' });
   assert.equal(r.preview, true);
   assert.ok(r.payload.text.includes('https://exemplo.test/cupom'));
-  assert.ok(!r.payload.text.includes(LINK));
+  assert.ok(r.payload.text.includes(LINK)); assert.ok(!r.payload.text.includes('affiliatesync.onrender.com')); 
 });
 
 test('front do gerador monta pedido e usa fallback sem quebrar', function () {
@@ -86,5 +86,5 @@ test('front do gerador monta pedido e usa fallback sem quebrar', function () {
   assert.equal(pedido.rota, 'gerador-rapido');
   assert.equal(pedido.oferta.link, LINK);
   assert.deepEqual(front.aplicarResposta('original', null), { texto: 'original', preview: false, motivo: 'fallback' });
-  assert.equal(front.aplicarResposta('original', { preview: true, texto: 'com /o/abc', url: 'https://affiliatesync.onrender.com/o/abc' }).preview, true);
+  assert.equal(front.aplicarResposta('original', { preview: true, texto: 'com ' + LINK, url: LINK }).preview, true); }); test('linkPreview HQ usa matchedText Shopee sem segundo link', function () { const r = aplicarPreviewCompartilhado(oferta(), { rota: 'lote-automatico' }); const payload = montarLinkPreviewHq(r.payload, { title: r.titulo, description: r.descricao, 'canonical-url': 'https://affiliatesync.onrender.com/o/abc', 'matched-text': 'https://affiliatesync.onrender.com/o/abc', jpegThumbnail: Buffer.from('thumb'), highQualityThumbnail: { directPath: '/hq' } }); assert.ok(payload.text.includes(LINK)); assert.ok(!payload.text.includes('affiliatesync')); assert.equal((payload.text.match(/https:\/\//g) || []).length, 1); assert.equal(payload.linkPreview['matched-text'], LINK); assert.equal(payload.linkPreview['canonical-url'], LINK); assert.equal(payload.linkPreview.highQualityThumbnail.directPath, '/hq'); assert.equal(payload.linkPreviewInfo, undefined); }); //
 });
