@@ -330,11 +330,11 @@ app.get('/api/whatsapp-auto/grupos', async (req, res) => {
 app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
-    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { simulacao: !!corpo.simulacao }));
+    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { simulacao: !!corpo.simulacao, rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
   } catch (e) { res.status(400).json({ erro: e.message }); }
 });
 
-app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
+app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); const payload = await linkCurto.substituirUrlTokenPorCurta(resultado.payload, process.env.PUBLIC_BASE_URL); const urlCurta = payload.urlPreview || resultado.urlOg; console.log('[preview-compartilhado] rota=' + rota + ' link_curto=' + (payload.urlPreview ? 'sim' : 'nao')); return res.json({ ok: true, preview: true, motivo: 'ok', texto: payload.text, url: urlCurta, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => { app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
     const oferta = corpo.oferta;
@@ -343,7 +343,7 @@ app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
     const st = whatsappAuto.status();
     if (!corpo.simulacao && !st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
     if (!whatsappAuto.destinoTesteValido(st, await whatsappAuto.listarGrupos().catch(function () { return []; }))) return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
-    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, textoPuro: true, ignorarPausa: true, pularVerificacaoPreco: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
+    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, rota: 'teste-preview', textoPuro: true, ignorarPausa: true, pularVerificacaoPreco: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
     return res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: whatsappAuto.normalizarNomeGrupo(st.grupoNome) })); } catch (e) { registrarErro('rota whatsapp-auto/teste-preview', e); if (res.headersSent) return; return res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/pausar', async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
