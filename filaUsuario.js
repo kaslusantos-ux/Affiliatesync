@@ -25,7 +25,7 @@ function produtoDoItem(item) {
 
 function tituloDoItem(item) {
   const p = produtoDoItem(item);
-  return String(p.titulo || p.nome || item.titulo || '').trim();
+  return String(p.productName || p.titulo || p.nome || item.titulo || '').trim();
 }
 
 function estadoDoItem(item) {
@@ -34,15 +34,13 @@ function estadoDoItem(item) {
 
 function chaveDoItem(item) {
   const p = produtoDoItem(item);
-  return String(p.id || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
+  return String(p.id || p.productLink || p.offerLink || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
 }
 
 function idDoItem(item) {
   return crypto.createHash('sha256').update(chaveDoItem(item)).digest('hex').slice(0, 32);
 }
 
-// Remove enviadas, duplicados e itens invalidos. Mantem pendente, erro,
-// duvidosa e nao selecionada exatamente como estavam (inclusive a ordem).
 function limparFila(itens) {
   if (!Array.isArray(itens)) return [];
   const vistos = new Set();
@@ -64,8 +62,6 @@ function limparFila(itens) {
   return saida;
 }
 
-// Aplica resultados de um lote: so "enviada" confirmada sai da fila.
-// Erro, duvidosa, pulada e pendente permanecem para revisao/reenvio.
 function reconciliarResultados(fila, resultados) {
   let restante = Array.isArray(fila) ? fila.slice() : [];
   const removidas = [];
@@ -82,9 +78,6 @@ function reconciliarResultados(fila, resultados) {
   return { fila: limparFila(restante), removidas, mantidas };
 }
 
-// Item de lote_itens pertence ao usuario gravado em oferta._usuario.
-// Item legado (sem dono, anterior a esta etapa) so pertence a conta
-// principal, para nao vazar para operadores nem sumir em silencio.
 function pertenceAoUsuario(item, usuario) {
   const dono = normalizarUsuario(item && item.oferta && item.oferta._usuario);
   const quem = normalizarUsuario(usuario);
@@ -96,11 +89,18 @@ function criarRepositorioMemoria() {
   const porUsuario = new Map();
   return {
     fonte: 'memoria',
-    async carregar(usuario) { return limparFila(porUsuario.get(usuario) || []); },
+    async carregar(usuario) {
+      const registro = porUsuario.get(usuario);
+      return {
+        fila: limparFila(registro ? registro.fila : []),
+        atualizadoEm: registro ? registro.atualizadoEm : null
+      };
+    },
     async salvar(usuario, itens) {
       const fila = limparFila(itens);
-      porUsuario.set(usuario, fila);
-      return fila;
+      const atualizadoEm = new Date().toISOString();
+      porUsuario.set(usuario, { fila, atualizadoEm });
+      return { fila, atualizadoEm };
     }
   };
 }
@@ -134,16 +134,21 @@ function criarRepositorioSupabase(opcoes) {
     fonte: 'supabase',
     async carregar(usuario) {
       const url = base + '?usuario=eq.' + encodeURIComponent(usuario) +
-        '&select=item&order=posicao.asc';
+        '&select=item,atualizado_em&order=posicao.asc';
       const resposta = await chamar(url, { method: 'GET' });
       const linhas = await resposta.json();
-      return limparFila((Array.isArray(linhas) ? linhas : []).map((linha) => linha.item));
+      const lista = Array.isArray(linhas) ? linhas : [];
+      const atualizadoEm = lista.reduce(
+        (maior, linha) => (!maior || linha.atualizado_em > maior ? linha.atualizado_em : maior),
+        null
+      );
+      return { fila: limparFila(lista.map((linha) => linha.item)), atualizadoEm };
     },
     async salvar(usuario, itens) {
       const fila = limparFila(itens);
-      const agora = new Date().toISOString();
+      const atualizadoEm = new Date().toISOString();
       const linhas = fila.map((item, posicao) => ({
-        usuario, id: idDoItem(item), posicao, item, atualizado_em: agora
+        usuario, id: idDoItem(item), posicao, item, atualizado_em: atualizadoEm
       }));
       if (linhas.length) {
         await chamar(base + '?on_conflict=usuario,id', {
@@ -157,7 +162,7 @@ function criarRepositorioSupabase(opcoes) {
         ? '?usuario=eq.' + encodeURIComponent(usuario) + '&id=not.in.(' + ids + ')'
         : '?usuario=eq.' + encodeURIComponent(usuario);
       await chamar(base + filtro, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
-      return fila;
+      return { fila, atualizadoEm };
     }
   };
 }
@@ -173,33 +178,56 @@ function criarServicoFila(opcoes) {
       return { valor: await operacao(memoria), fonte: 'memoria', aviso: String(erro.message || erro) };
     }
   }
-  return {
+  const servico = {
     async carregarFila(usuarioBruto) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       const r = await comFallback((repo) => repo.carregar(usuario));
-      return { usuario, fila: r.valor, fonte: r.fonte, aviso: r.aviso || null };
+      return {
+        usuario,
+        fila: r.valor.fila,
+        atualizadoEm: r.valor.atualizadoEm || null,
+        fonte: r.fonte,
+        aviso: r.aviso || null
+      };
     },
-    async salvarFila(usuarioBruto, itens) {
+    async salvarFila(usuarioBruto, itens, opcoesSalvar) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
+      const base = opcoesSalvar && opcoesSalvar.baseAtualizadoEm;
+      if (base) {
+        const atual = await servico.carregarFila(usuario);
+        if (atual.atualizadoEm && atual.atualizadoEm > base) {
+          const erro = new Error('fila atualizada em outro aparelho');
+          erro.codigo = 'FILA_DESATUALIZADA';
+          erro.atual = atual;
+          throw erro;
+        }
+      }
       const r = await comFallback((repo) => repo.salvar(usuario, itens));
-      // Espelha em memoria para leitura imediata mesmo se o Supabase cair depois.
-      await memoria.salvar(usuario, r.valor);
-      return { usuario, fila: r.valor, fonte: r.fonte, aviso: r.aviso || null };
+      await memoria.salvar(usuario, r.valor.fila);
+      return {
+        usuario,
+        fila: r.valor.fila,
+        atualizadoEm: r.valor.atualizadoEm || null,
+        fonte: r.fonte,
+        aviso: r.aviso || null
+      };
     },
     async removerEnviadas(usuarioBruto, resultados) {
-      const atual = await this.carregarFila(usuarioBruto);
+      const atual = await servico.carregarFila(usuarioBruto);
       const reconciliada = reconciliarResultados(atual.fila, resultados);
-      const salva = await this.salvarFila(atual.usuario, reconciliada.fila);
+      const salva = await servico.salvarFila(atual.usuario, reconciliada.fila);
       return {
         usuario: atual.usuario,
         fila: salva.fila,
+        atualizadoEm: salva.atualizadoEm,
         removidas: reconciliada.removidas.map(tituloDoItem),
         fonte: salva.fonte
       };
     }
   };
+  return servico;
 }
 
 const servico = criarServicoFila();
@@ -215,7 +243,7 @@ module.exports = {
   reconciliarResultados,
   pertenceAoUsuario,
   carregarFila: (usuario) => servico.carregarFila(usuario),
-  salvarFila: (usuario, itens) => servico.salvarFila(usuario, itens),
+  salvarFila: (usuario, itens, opcoes) => servico.salvarFila(usuario, itens, opcoes),
   removerEnviadas: (usuario, resultados) => servico.removerEnviadas(usuario, resultados),
   __test: { criarRepositorioMemoria, criarRepositorioSupabase, criarServicoFila }
 };
