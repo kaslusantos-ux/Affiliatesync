@@ -57,7 +57,7 @@ async function chamarShopeeGraphQL(query, credenciais) {
             'Content-Type': 'application/json',
             Authorization: `SHA256 Credential=${appId}, Timestamp=${timestamp}, Signature=${assinatura}`
         },
-        body: corpo
+        body: corpo, signal: AbortSignal.timeout(10000)
     });
 
     let dados;
