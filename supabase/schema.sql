@@ -83,3 +83,14 @@ grant select, insert, update, delete on public.contas_painel to service_role;
 alter table public.lote_itens add column if not exists detalhe text;
 alter table public.lote_itens add column if not exists enviado_em timestamptz;
 alter table public.lote_contador_diario add column if not exists enviados integer not null default 0;
+
+-- Link curto /o/:id do preview: dados da oferta no servidor, sem token na URL.
+create table if not exists public.links_curtos (
+  id text primary key,
+  dados jsonb not null,
+  criado_em timestamptz not null default now(),
+  atualizado_em timestamptz not null default now()
+);
+alter table public.links_curtos enable row level security;
+create index if not exists links_curtos_criado_em_idx on public.links_curtos (criado_em desc);
+grant select, insert, update, delete on public.links_curtos to service_role;
