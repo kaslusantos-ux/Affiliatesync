@@ -19177,7 +19177,7 @@ select option{background:#171233;color:#f8fafc}
             return `
                 <div class="webhook-warning"><strong>MODO SIMULAÇÃO — nenhum webhook externo foi recebido e nenhuma mensagem real foi enviada.</strong></div>
                 <div class="webhook-toolbar">
-                    <button class="webhook-button primary" type="button" onclick="iniciarSequenciaWebhook()">Simular sequência completa</button>
+                     
                     <button class="webhook-button" type="button" onclick="abrirAbaWebhook('simulator')">Gerar evento individual</button>
                     <button class="webhook-button" type="button" onclick="reprocessarPendentesWebhook()">Reprocessar pendentes</button>
                     <button class="webhook-button" type="button" onclick="exportarEventosWebhook()">Exportar eventos</button>
@@ -20220,7 +20220,7 @@ select option{background:#171233;color:#f8fafc}
                         <div><h1><span class="module-title-icon" aria-hidden="true">🚀</span> Central de Lotes e Disparos</h1><p class="batches-muted">Modo Simulação · nenhuma publicação real</p></div>
                         <div class="batches-heading-actions">
                             <button class="batches-button primary" type="button" onclick="alternarAbaLotes('create')">Criar novo lote</button>
-                            <button class="batches-button" type="button" onclick="simularProximoLote()">Simular processamento</button>
+                             
                             <button class="batches-button" type="button" onclick="carregarDadosLotes();renderizarCentralLotes()">Atualizar dados</button>
                             <button class="batches-button danger" type="button" onclick="limparDadosDemonstrativosLotes()">Limpar dados demonstrativos</button>
                         </div>
@@ -21674,9 +21674,9 @@ async function whatsappAutoRender(){
   +'<label>Limite diário de ofertas<br><input type="number" id="waAutoLimite" min="1" max="100" value="'+st.limiteDiario+'" onchange="whatsappAutoSalvar()" style="padding:10px;border-radius:10px;width:120px"></label></div>'
   +'<details><summary>Ver proteções</summary><p>Proteções ativas: intervalo mínimo de 30s, limite diário, pausa imediata, para tudo se desconectar ou der erro, registro de envios e nunca reenvia duplicado. Uma oferta por mensagem, com foto e texto com respiro.</p></details>'
   +'<div style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0">'
-  +'<button type="button" class="btn-sec" onclick="whatsappAutoEnviar(true)">Simular envio do lote selecionado</button>'
-+'<button type="button" class="btn-sec" onclick="whatsappAutoTestePreview(true)">Simular preview sem foto (1 oferta)</button>'
-+'<button type="button" class="btn-sec" onclick="whatsappAutoTestePreview(false)">Enviar teste preview sem foto (1 oferta)</button>'
+  +' '
++' '
++' '
   +'<button type="button" class="btn-oficial-grande" onclick="whatsappAutoEnviar(false)">Enviar lote automaticamente</button></div>'
   +'<div id="waAutoResultado"></div>'
   +(log.length?'<details><summary>Registro de envios (últimos '+Math.min(log.length,10)+')</summary><ul>'+log.slice(0,10).map(function(e){return '<li>'+new Date(e.em).toLocaleString('pt-BR')+' · '+escaparLote(e.modo)+' · '+escaparLote(e.status)+' · '+escaparLote(e.titulo||'')+(e.grupoNome?' · '+escaparLote(e.grupoNome):'')+'</li>';}).join('')+'</ul></details>':'')
