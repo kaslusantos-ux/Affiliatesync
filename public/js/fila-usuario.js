@@ -1,0 +1,148 @@
+// Fila aprovada sincronizada com o servidor por conta logada.
+// Sem layout/DOM: so reconcilia dados. Enviada confirmada sai da fila;
+// pendente, erro, duvidosa e nao selecionada permanecem.
+(function () {
+  'use strict';
+  var iniciado = false;
+  var pronto = false;
+  var usuarioServidor = '';
+  var baseAtualizadoEm = null;
+  var temporizador = null;
+  var pendenteSalvar = null;
+  var salvando = false;
+
+  function produto(item) { return (item && (item.p || item.oferta || item)) || {}; }
+  function titulo(item) {
+    var p = produto(item);
+    return String(p.productName || p.titulo || p.nome || (item && item.titulo) || '').trim();
+  }
+  function chave(item) {
+    var p = produto(item);
+    return String(p.id || p.productLink || p.offerLink || p.link || p.url || titulo(item) || '').trim();
+  }
+  function estado(item) { return String((item && (item.estado || item.status)) || 'pendente').toLowerCase(); }
+
+  function limpar(fila) {
+    var vistos = {};
+    return (Array.isArray(fila) ? fila : []).filter(function (item) {
+      if (!item || estado(item) === 'enviada' || !chave(item)) return false;
+      var k = chave(item);
+      if (vistos[k]) return false;
+      vistos[k] = true;
+      return true;
+    });
+  }
+
+  function reconciliar(fila, resultados) {
+    var restante = (Array.isArray(fila) ? fila : []).slice();
+    var removidas = [];
+    (Array.isArray(resultados) ? resultados : []).forEach(function (resultado) {
+      if (!resultado || estado(resultado) !== 'enviada') return;
+      var alvo = String(resultado.titulo || '').trim();
+      var indice = restante.findIndex(function (item) { return titulo(item) === alvo; });
+      if (indice >= 0) removidas.push(restante.splice(indice, 1)[0]);
+    });
+    return { fila: limpar(restante), removidas: removidas };
+  }
+
+  // Servidor manda; item local novo (aprovado depois da ultima sincronizacao
+  // do servidor) entra no fim para nao perder trabalho feito offline.
+  function mesclar(servidor, local, servidorAtualizadoEm) {
+    var base = limpar(servidor);
+    var chaves = {};
+    base.forEach(function (item) { chaves[chave(item)] = true; });
+    var limite = servidorAtualizadoEm ? Date.parse(servidorAtualizadoEm) : 0;
+    limpar(local).forEach(function (item) {
+      if (chaves[chave(item)]) return;
+      var aprovado = item.aprovadoEm ? Date.parse(item.aprovadoEm) : 0;
+      if (!base.length || !limite || aprovado > limite) base.push(item);
+    });
+    return base;
+  }
+
+  function pedir(metodo, corpo) {
+    return fetch('/api/whatsapp-auto/fila', {
+      method: metodo,
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: corpo ? JSON.stringify(corpo) : undefined
+    }).then(function (resposta) {
+      return resposta.json().catch(function () { return {}; }).then(function (dados) {
+        return { ok: resposta.ok, status: resposta.status, dados: dados };
+      });
+    });
+  }
+
+  function salvarAgora(fila) {
+    if (!pronto) { pendenteSalvar = fila; return Promise.resolve(null); }
+    if (salvando) { pendenteSalvar = fila; return Promise.resolve(null); }
+    salvando = true;
+    return pedir('PUT', { fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm })
+      .then(function (r) {
+        if (r.ok && r.dados) baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
+        return r;
+      })
+      .catch(function () { return null; })
+      .then(function (r) {
+        salvando = false;
+        if (pendenteSalvar) {
+          var proxima = pendenteSalvar;
+          pendenteSalvar = null;
+          return salvarAgora(proxima);
+        }
+        return r;
+      });
+  }
+
+  function agendarSalvar(fila) {
+    pendenteSalvar = limpar(fila);
+    if (!pronto) return;
+    clearTimeout(temporizador);
+    temporizador = setTimeout(function () {
+      var atual = pendenteSalvar;
+      pendenteSalvar = null;
+      if (atual) salvarAgora(atual);
+    }, 600);
+  }
+
+  // Chamado uma vez pela leitura local da fila. Se outra conta usou este
+  // aparelho, a fila do servidor da conta atual substitui a local.
+  function iniciar(opcoes) {
+    if (iniciado || !opcoes) return;
+    iniciado = true;
+    var local = [];
+    try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
+    pedir('GET').then(function (r) {
+      if (!r.ok || !r.dados) { pronto = false; return; }
+      usuarioServidor = r.dados.usuario || '';
+      baseAtualizadoEm = r.dados.atualizadoEm || null;
+      var donoLocal = '';
+      try { donoLocal = localStorage.getItem('affiliatesyncFilaUsuarioV1') || ''; } catch (e) {}
+      var mesmaConta = !donoLocal || donoLocal === usuarioServidor;
+      var filaFinal = mesmaConta
+        ? mesclar(r.dados.fila || [], local, baseAtualizadoEm)
+        : limpar(r.dados.fila || []);
+      try { localStorage.setItem('affiliatesyncFilaUsuarioV1', usuarioServidor); } catch (e) {}
+      pronto = true;
+      try { opcoes.aplicar(filaFinal); } catch (e) {}
+      if (pendenteSalvar) {
+        var pendente = pendenteSalvar;
+        pendenteSalvar = null;
+        salvarAgora(mesmaConta ? mesclar(filaFinal, pendente, baseAtualizadoEm) : filaFinal);
+      } else if (JSON.stringify(filaFinal) !== JSON.stringify(limpar(r.dados.fila || []))) {
+        salvarAgora(filaFinal);
+      }
+    }).catch(function () { pronto = false; });
+  }
+
+  window.FilaUsuario = {
+    limpar: limpar,
+    reconciliar: reconciliar,
+    mesclar: mesclar,
+    iniciar: iniciar,
+    agendarSalvar: agendarSalvar,
+    salvarAgora: salvarAgora,
+    usuario: function () { return usuarioServidor; },
+    pronto: function () { return pronto; }
+  };
+})();
