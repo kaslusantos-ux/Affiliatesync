@@ -21737,7 +21737,7 @@ if(!simulacao&&item.status==='enviada'){var fila=filaAprovadasLer();var idx=fila
 var payload=item.payload||{};
 var html='<p><strong>Teste preview sem foto:</strong> '+escaparLote(item.status||'sem status')+' - destino '+escaparLote(r.grupoNome||'')+' - texto puro: '+(payload.text?'sim, sem foto':'nao')+'</p>'+(payload.text?'<pre style="white-space:pre-wrap">'+escaparLote(payload.text)+'</pre>':'')+(item.motivo?'<p>'+escaparLote(item.motivo)+'</p>':'');
 await whatsappAutoRender();box=document.getElementById('waAutoResultado');if(box)box.innerHTML=html;
-}catch(e){if(box)box.innerHTML='<p>Nao foi possivel concluir o teste de preview. Confira a conexao e o destino AffiliateSync_TESTE e tente novamente.</p>';}
+}catch(e){if(box)box.innerHTML='<p>Nao foi possivel concluir o teste de preview: '+escaparLote(e.message||e)+'. Confira a conexao e o destino AffiliateSync_TESTE e tente novamente.</p>';}
 }
 async function whatsappAutoEnviar(simulacao){
  var ofertas=whatsappAutoOfertasSelecionadas();
