@@ -24,7 +24,7 @@ let qrDataUrl = null;
 let ultimoErro = '';
 let sessaoInfo = { fonte: 'local', precisaNovoQr: false, aviso: null }; let qrPendente = false; let desconexaoManual = false;
 let processando = false;
-let pararFila = false;
+let pararFila = false; let cacheGrupos = { quando: 0, grupos: [] };
 
 function garantirDir() { fs.mkdirSync(DIR_SESSAO, { recursive: true }); }
 function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; } }
@@ -174,7 +174,7 @@ async function desconectar(apagarSessao) { desconexaoManual = true;
 }
 async function listarGrupos() {
   if (!sock || estadoConexao !== 'conectado') throw new Error('WhatsApp nao conectado. Conecte pelo QR primeiro.');
-  const grupos = await sock.groupFetchAllParticipating();
+  if (cacheGrupos.grupos.length && Date.now() - cacheGrupos.quando < 5 * 60 * 1000) return cacheGrupos.grupos; const grupos = await sock.groupFetchAllParticipating();
   return Object.values(grupos).map(function (g) {
     return { jid: g.id, nome: nomeVisivel(g.subject || '(sem nome)'), participantes: (g.participants || []).length };
   }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
