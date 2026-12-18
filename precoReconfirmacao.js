@@ -95,7 +95,7 @@ function analisarConfirmacao(oferta, nodes) {
   if (precoSalvo === null) {
     return Object.assign(base, { ok: false, codigo: 'sem_preco_salvo', motivo: 'A oferta salva não tem preço para reconfirmar; não enviada para não anunciar preço inventado.' });
   }
-  const lista = Array.isArray(nodes) ? nodes : [];
+  const lista = nodesDaResposta(nodes);
   const encontrados = lista.filter((node) => mesmoProduto(oferta, node));
   if (!encontrados.length) {
     return Object.assign(base, {
