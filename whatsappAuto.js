@@ -175,7 +175,7 @@ async function desconectar(apagarSessao) { desconexaoManual = true;
 async function listarGrupos() {
   if (!sock || estadoConexao !== 'conectado') throw new Error('WhatsApp nao conectado. Conecte pelo QR primeiro.');
   if (cacheGrupos.grupos.length && Date.now() - cacheGrupos.quando < 5 * 60 * 1000) return cacheGrupos.grupos; const grupos = await sock.groupFetchAllParticipating();
-  const lista = Object.values(grupos).map(function (g) {
+  const grupos = await sock.groupFetchAllParticipating(); const lista = Object.values(grupos).map(function (g) {
     return { jid: g.id, nome: nomeVisivel(g.subject || '(sem nome)'), participantes: (g.participants || []).length };
   }).sort(function (a, b) { return a.nome.localeCompare(b.nome); }); cacheGrupos = { quando: Date.now(), grupos: lista }; return lista;
 }
@@ -277,7 +277,7 @@ async function enviarLote(ofertas, opcoes) {
       aguardar: esperar,
       deveParar: () => pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado),
       antesDeEnviar: async (item) => {
-        if (!verificarOferta) return true;
+        if (opcoes && opcoes.pularVerificacaoPreco) return true; if (!verificarOferta) return true;
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
