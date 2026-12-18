@@ -31,8 +31,8 @@ test('todas as rotas WhatsApp usam preview foto grande clicavel', function () {
     assert.equal(r.payload.linkPreviewInfo.title, 'Kit Colmeia Organizadora 6 Pecas', rota);
     assert.match(r.payload.linkPreviewInfo.description, /Shopee - R\$ 20,37/, rota);
     const token = r.urlOg.split('/oferta/')[1];
-    const dados = ofertaPreview.decodificarToken(token);
-    assert.equal(dados.destino, LINK, rota);
+    const dados = ofertaPreview.decodificar(token);
+    assert.equal(dados.link, LINK, rota);
     assert.equal(dados.imagem, IMAGEM, rota);
   }
 });
