@@ -24,7 +24,7 @@ function criarCenario(opcoes = {}) {
     status: () => ({ conectado: opcoes.conectado === true, grupoNome: 'AffiliateSync_TESTE' }),
     destinoTesteValido: () => opcoes.destinoValido !== false,
     listarGrupos: async () => [],
-    enviarLote: async (args) => {
+    enviarLote: async (_ofertas, args) => {
       chamadas.enviarLote.push(args);
       if (opcoes.erroEnviar) throw new Error(opcoes.erroEnviar);
       return { ok: true, simulacao: args.simulacao, enviados: 0 };
@@ -75,7 +75,7 @@ const ofertaValida = {
   plataforma: 'shopee',
   titulo: 'Cabo Lightning',
   preco: 'R$ 10,00',
-  linkAfiliado: 'https://shopee.com.br/item-de-teste',
+  loja: 'Shopee', link: 'https://shopee.com.br/item-de-teste', linkAfiliado: 'https://shopee.com.br/item-de-teste',
 };
 
 async function executar(opcoes, corpo) {
@@ -110,7 +110,7 @@ test('validação de oferta inválida responde 400 uma única vez e não envia',
 test('validação de plataforma responde 400 uma única vez e não envia', async () => {
   const { chamadas, res } = await executar(
     {},
-    { oferta: { ...ofertaValida, plataforma: 'mercadolivre' }, simulacao: true }
+    { oferta: { ...ofertaValida, plataforma: 'mercadolivre', loja: 'Mercado Livre', link: 'https://mercadolivre.com.br/item-de-teste', linkAfiliado: 'https://mercadolivre.com.br/item-de-teste' }, simulacao: true }
   );
   assert.equal(res.respostas, 1);
   assert.equal(res.statusCode, 400);
