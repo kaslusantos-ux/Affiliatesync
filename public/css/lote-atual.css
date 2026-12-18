@@ -1,0 +1,17 @@
+/* Painel lote atual: regras isoladas .lote-atual-*, sem tocar layout aprovado
+   nem CSS de aparelho (celular/tablet/notebook). Mesmas faixas do
+   README-ambientes.md; tablet aprovado permanece intacto. */
+.lote-atual{flex:1 1 100%;width:100%;box-sizing:border-box;margin-top:10px;padding:12px;border:1px solid rgba(255,255,255,.14);border-radius:12px;background:rgba(255,255,255,.04);font-size:14px;line-height:1.45}
+.lote-atual-titulo{font-weight:700;margin-bottom:6px}
+.lote-atual-resumo{display:flex;flex-wrap:wrap;gap:6px 14px}
+.lote-atual-progresso{height:8px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;margin:8px 0}
+.lote-atual-progresso-barra{height:100%;background:#25d366;border-radius:999px}
+.lote-atual-itens{margin:8px 0 0;padding-left:20px;max-height:260px;overflow:auto}
+.lote-atual-itens li{margin:3px 0;overflow-wrap:anywhere}
+.lote-atual-status{font-weight:700;text-transform:capitalize}
+.lote-atual-ordem{margin-top:8px;overflow-wrap:anywhere}
+@media (max-width:640px){.lote-atual{padding:10px;font-size:13px}.lote-atual-resumo{gap:4px 10px}.lote-atual-itens{max-height:200px;padding-left:18px}}
+@media (min-width:641px) and (max-width:1180px){.lote-atual{padding:12px;font-size:14px}.lote-atual-itens{max-height:260px}}
+@media (min-width:1181px) and (max-width:1366px) and (pointer:coarse){.lote-atual{padding:12px;font-size:14px}}
+@media (min-width:1181px) and (pointer:fine){.lote-atual{padding:14px;font-size:14px}.lote-atual-itens{max-height:320px}}
+@media (min-width:1367px){.lote-atual{padding:14px}}
