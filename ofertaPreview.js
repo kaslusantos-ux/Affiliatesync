@@ -84,7 +84,7 @@ function htmlPreviewOferta(dados, urlPropria, opcoes = {}) {
     "<p>Redirecionando para a oferta...</p>" +
     "<p><a href=\"" + l + "\"><img src=\"" + i + "\" alt=\"" + t + "\" style=\"max-width:100%\"></a></p>" +
     "<p><a href=\"" + l + "\">" + t + "</a></p>" +
-    "<script>location.replace(" + destino + ");</script>" +
+    (opcoes.semRedirect ? "" : "<script>location.replace(" + destino + ");</script>") +
     "</body></html>"
   );
 }
