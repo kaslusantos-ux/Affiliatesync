@@ -74,7 +74,7 @@ function htmlPreviewOferta(dados, urlPropria) {
     "<meta property=\"og:type\" content=\"product\">" +
     "<meta property=\"og:title\" content=\"" + t + "\">" +
     "<meta property=\"og:description\" content=\"" + d + "\">" +
-    "<meta property=\"og:image\" content=\"" + i + "\">" +
+    "<meta property=\"og:image\" content=\"" + i + "\">" +     "<meta property=\"og:image:secure_url\" content=\"" + i + "\">" +     "<meta property=\"og:site_name\" content=\"Descontinhos da Babi\">" +     "<meta name=\"description\" content=\"" + d + "\">" +
     "<meta property=\"og:url\" content=\"" + u + "\">" +
     "<meta name=\"twitter:card\" content=\"summary_large_image\">" +
     "<meta name=\"twitter:title\" content=\"" + t + "\">" +
