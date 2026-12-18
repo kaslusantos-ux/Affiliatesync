@@ -9,5 +9,5 @@ jobs:
         with:
           node-version: 20
       - run: npm ci --ignore-scripts
-      - run: node --check server.js && node --check whatsappAuto.js
+      - run: node --check server.js && node --check whatsappAuto.js && node --check recheckPreco.js && node --check precoReconfirmacao.js && node --check loteEstado.js && node --check shopeeApi.js
       - run: node --test testes/
