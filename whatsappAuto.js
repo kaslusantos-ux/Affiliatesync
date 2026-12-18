@@ -24,7 +24,7 @@ let qrDataUrl = null;
 let ultimoErro = '';
 let sessaoInfo = { fonte: 'local', precisaNovoQr: false, aviso: null }; let qrPendente = false; let desconexaoManual = false;
 let processando = false;
-let pararFila = false;
+let pararFila = false; let cacheGrupos = { quando: 0, grupos: [] };
 
 function garantirDir() { fs.mkdirSync(DIR_SESSAO, { recursive: true }); }
 function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; } }
@@ -75,7 +75,7 @@ function imagemOferta(oferta) {
 function montarPayloadOferta(oferta, opcoes) {
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
-  if (opcoes && opcoes.textoPuro) { const link = String(oferta.link || oferta.url || oferta.offerLink || (texto.match(/https?:\/\/\S+/) || [])[0] || '').trim(); if (!link) return { text: texto }; const preco = oferta.precoFormatado || (typeof oferta.preco === 'number' ? 'R$ ' + oferta.preco.toFixed(2).replace('.', ',') : oferta.preco); const descricao = [oferta.loja || oferta.mercado || oferta.marketplace, preco].filter(Boolean).join(' - ').slice(0, 200); const linkPreview = { 'canonical-url': link, 'matched-text': link, title: String(oferta.titulo || oferta.productName || descricao || link).slice(0, 200), description: descricao, previewType: 0 }; if (Buffer.isBuffer(oferta.thumbnailBuffer) && oferta.thumbnailBuffer.length) linkPreview.jpegThumbnail = oferta.thumbnailBuffer; return { text: texto, linkPreview }; } const imagem = imagemOferta(oferta);
+  if (opcoes && opcoes.textoPuro) { const link = String(oferta.link || oferta.url || oferta.offerLink || (texto.match(/https?:\/\/\S+/) || [])[0] || '').trim(); if (!link) return { text: texto }; const preco = oferta.precoFormatado || (typeof oferta.preco === 'number' ? 'R$ ' + oferta.preco.toFixed(2).replace('.', ',') : oferta.preco); const descricao = [oferta.loja || oferta.mercado || oferta.marketplace, preco].filter(Boolean).join(' - ').slice(0, 200); const linkPreview = { 'canonical-url': link, 'matched-text': link, title: String(oferta.titulo || oferta.productName || descricao || link).slice(0, 200), description: descricao, previewType: 0, jpegThumbnailBytes: Buffer.isBuffer(oferta.thumbnailBuffer) ? oferta.thumbnailBuffer.length : 0 }; if (Buffer.isBuffer(oferta.thumbnailBuffer) && oferta.thumbnailBuffer.length) linkPreview.jpegThumbnail = oferta.thumbnailBuffer; return { text: texto, linkPreview }; } const imagem = imagemOferta(oferta);
   return imagem ? { image: { url: imagem }, caption: texto } : { text: texto };
 }
 
@@ -144,7 +144,7 @@ async function conectar() {
   const makeWASocket = baileys.default;
   desconexaoManual = false; const usarSessaoCriptografada = sessaoCriptografada.configurado(); sessaoInfo.fonte = usarSessaoCriptografada ? 'supabase-criptografada' : 'local'; let auth; try { auth = usarSessaoCriptografada ? await sessaoCriptografada.criarAuthStateCriptografado() : await baileys.useMultiFileAuthState(DIR_SESSAO); } catch (e) { estadoConexao = "desconectado"; qrPendente = false; qrDataUrl = null; ultimoErro = mensagemQrNaoGerado("sessão do WhatsApp", e); registrarErro("whatsapp-auto/conectar antes do QR", ultimoErro); throw new Error(ultimoErro); }
   estadoConexao = 'aguardando_qr'; qrPendente = true;
-  sock = makeWASocket({ auth: auth.state, printQRInTerminal: false, browser: ['AffiliateSync', 'Chrome', '1.0'] });
+  sock = makeWASocket({ generateHighQualityLinkPreview: true, auth: auth.state, printQRInTerminal: false, browser: ['AffiliateSync', 'Chrome', '1.0'] });
   sock.ev.on('creds.update', auth.saveCreds);
   sock.ev.on('connection.update', async function (update) {
     const connection = update.connection; const qr = update.qr; const lastDisconnect = update.lastDisconnect;
@@ -174,10 +174,10 @@ async function desconectar(apagarSessao) { desconexaoManual = true;
 }
 async function listarGrupos() {
   if (!sock || estadoConexao !== 'conectado') throw new Error('WhatsApp nao conectado. Conecte pelo QR primeiro.');
-  const grupos = await sock.groupFetchAllParticipating();
-  return Object.values(grupos).map(function (g) {
+  if (cacheGrupos.grupos.length && Date.now() - cacheGrupos.quando < 5 * 60 * 1000) return cacheGrupos.grupos; const grupos = await sock.groupFetchAllParticipating();
+  const lista = Object.values(grupos).map(function (g) {
     return { jid: g.id, nome: nomeVisivel(g.subject || '(sem nome)'), participantes: (g.participants || []).length };
-  }).sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+  }).sort(function (a, b) { return a.nome.localeCompare(b.nome); }); cacheGrupos = { quando: Date.now(), grupos: lista }; return lista;
 }
 function esperar(ms) {
   return new Promise(function (resolve) {
@@ -277,7 +277,7 @@ async function enviarLote(ofertas, opcoes) {
       aguardar: esperar,
       deveParar: () => pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado),
       antesDeEnviar: async (item) => {
-        if (!verificarOferta) return true;
+        if (opcoes && opcoes.pularVerificacaoPreco) return true; if (!verificarOferta) return true;
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
