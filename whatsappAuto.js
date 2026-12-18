@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const OfertasRegras = require('./public/js/ofertas-regras.js');
 const supabaseHistorico = require('./supabaseHistorico');
-const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
+const loteEstado = require('./loteEstado'); const filaUsuario = require('./filaUsuario');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const sessaoCriptografada = require('./sessaoCriptografada');
 const alertasAcesso = require('./alertasAcesso');
 
@@ -239,11 +239,11 @@ function repositorioLocal(cfg, modo, itens) {
     },
     async reivindicar(id) {
       if (lerLog().some((r) => r.chave === id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa"))) return false;
-      if (modo === "real") registrarLog({ titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status: "enviando", modo, chave: id });
+      if (modo === "real") registrarLog({ usuario: porId[id].oferta._usuario || null, titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status: "enviando", modo, chave: id });
       return true;
     },
     async atualizarItem(id, status, detalhe) {
-      registrarLog({ titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status, modo, chave: id, detalhe: detalhe || undefined });
+      registrarLog({ usuario: porId[id].oferta._usuario || null, titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status, modo, chave: id, detalhe: detalhe || undefined });
     },
     async marcarDuvidosas() { marcarDuvidosas(); return 0; },
     async contador() { return enviadosHoje(); },
@@ -267,7 +267,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
   processando = true;
   pararFila = false;
   try {
-    const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta }));
+    const usuarioLote = filaUsuario.normalizarUsuario(opcoes && opcoes.usuario) || filaUsuario.USUARIO_LEGADO; const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta: Object.assign({}, oferta, { _usuario: usuarioLote, _loteId: usuarioLote + ':' + new Date().toISOString().slice(0, 16) }) }));
     const repo = repositorio() || repositorioLocal(cfg, modo, itens);
     const saida = await loteEstado.processarLote({
       itens, repositorio: repo, simulacao,
@@ -287,13 +287,13 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
         return payload;
       },
       registrar: async (item, statusFinal) => {
-        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)), grupoJid: cfg.grupoJid, chave: item.id });
+        registrarLog({ usuario: item.oferta._usuario || null, modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)), grupoJid: cfg.grupoJid, chave: item.id });
       }
     });
     estadoRemoto.contadorDiario = saida.contadorDiario; const resumo = resumoFeedbackLote({ selecionadas: itens.length, limiteDiario: cfg.limiteDiario, contadorDiario: saida.contadorDiario, resultados: saida.resultados });
     const titulos = {};
     itens.forEach((item) => { titulos[item.id] = item.oferta.titulo; });
-    return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario, resumo, mensagem: resumo.mensagem,
+    let filaAposEnvio = null; if (!simulacao) { try { filaAposEnvio = await filaUsuario.removerEnviadas(usuarioLote, saida.resultados.map((r) => ({ titulo: titulos[r.id], estado: r.status }))); } catch (e) { filaAposEnvio = null; } } return { ok: true, usuario: usuarioLote, filaRestante: filaAposEnvio ? filaAposEnvio.fila : null, removidasDaFila: filaAposEnvio ? filaAposEnvio.removidas : [], modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario, resumo, mensagem: resumo.mensagem,
       resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
         status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
         motivo: r.motivo || undefined, payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };

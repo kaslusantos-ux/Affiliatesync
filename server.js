@@ -5,7 +5,7 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
  * Desenvolvido para o Descontinhos da Babi
 */
 const express = require('express');
-const whatsappAuto = require('./whatsappAuto');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
+const whatsappAuto = require('./whatsappAuto');const filaUsuario = require('./filaUsuario'); const loteAtual = require('./loteAtual'); const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const { criarVerificador } = require('./recheckPreco');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
@@ -37,7 +37,7 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
   throw new RangeError('A variável PORT deve ser um inteiro entre 0 e 65535.');
 }
 
-app.use(express.json());
+app.use(express.json({ limit: '512kb' }));
 // --- Protecao por senha do painel (PANEL_PASSWORD) ---
 app.set("trust proxy", 1);
 app.use(express.urlencoded({ extended: false }));
@@ -304,10 +304,10 @@ app.get('/api/whatsapp-auto/grupos', async (req, res) => {
   try { res.json({ grupos: await whatsappAuto.listarGrupos() }); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
-app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
+app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Sessao invalida.' }); try { const usuario = loginAtual(req); const st = whatsappAuto.status(); const filaDados = await filaUsuario.lerFila(usuario); const itens = await loteEstado.listarItensUsuario(usuario); const resumo = loteAtual.resumirLoteAtual({ usuario, destino: st.grupoNome || null, conectado: st.conectado, processando: st.processando, intervaloSegundos: st.intervaloSegundos, limiteDiario: st.limiteDiario, contadorDiario: st.contadorDiario, enviadosHoje: st.enviadosHoje, fila: filaDados.fila, itens }); return res.json(Object.assign({ ok: true }, resumo)); } catch (erro) { registrarErro('rota whatsapp-auto/lote-atual', erro); return res.status(500).json({ ok: false, erro: 'Nao foi possivel ler o lote atual.' }); } }); app.get('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); try { return res.json(await filaUsuario.carregarFila(loginAtual(req))); } catch (erro) { return res.status(500).json({ erro: String(erro.message || erro) }); } }); app.put('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); if (!req.body || !Array.isArray(req.body.fila)) return res.status(400).json({ erro: 'Envie { fila: [...] }.' }); try { return res.json(await filaUsuario.salvarFila(loginAtual(req), req.body.fila, { baseAtualizadoEm: req.body.baseAtualizadoEm || null })); } catch (erro) { if (erro.codigo === 'FILA_DESATUALIZADA') return res.status(409).json({ erro: erro.message, atual: erro.atual }); return res.status(500).json({ erro: String(erro.message || erro) }); } }); app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
-    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { simulacao: !!corpo.simulacao, rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
+    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { usuario: loginAtual(req), simulacao: !!corpo.simulacao, rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
   } catch (e) { res.status(400).json({ erro: e.message }); }
 });
 

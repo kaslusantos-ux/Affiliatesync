@@ -46,13 +46,13 @@ async function registrar(evento, deps) {
     status: e.status || null,
     oferta_id: e.ofertaId || e.oferta_id || null,
     grupo_jid: e.grupoJid || e.grupo_jid || null,
-    detalhe: e.detalhe || {},
+    usuario: e.usuario || null, detalhe: Object.assign({}, e.detalhe || {}, { usuario: e.usuario || null }),
   };
-  return chamar(TABELA, {
+  try { return await chamar(TABELA, {
     method: "POST",
     headers: { Prefer: "return=representation" },
     body: JSON.stringify(corpo),
-  }, deps);
+  }, deps); } catch (erro) { if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro; delete corpo.usuario; return chamar(TABELA, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(corpo) }, deps); }
 }
 
 async function listar(limite, deps) {

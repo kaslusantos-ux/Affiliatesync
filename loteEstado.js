@@ -71,11 +71,11 @@ function criarRepositorioSupabase(opcoes) {
         return await chamar(rota, metodo, corpoAtual, preferencia);
       } catch (erro) {
         const ausentes = (opcionais || []).filter(
-          (coluna) => corpoAtual && coluna in corpoAtual && colunaAusente(erro, coluna)
+          (coluna) => corpoAtual && (Array.isArray(corpoAtual) ? corpoAtual.some((obj) => obj && coluna in obj) : coluna in corpoAtual) && colunaAusente(erro, coluna)
         );
         if (!ausentes.length) throw erro;
         corpoAtual = { ...corpoAtual };
-        for (const coluna of ausentes) delete corpoAtual[coluna];
+        for (const coluna of ausentes) if (Array.isArray(corpoAtual)) corpoAtual.forEach((obj) => { if (obj) delete obj[coluna]; }); else delete corpoAtual[coluna];
       }
     }
   }
@@ -94,13 +94,13 @@ function criarRepositorioSupabase(opcoes) {
     },
     async garantirItens(itens) {
       if (itens.length) {
-        await chamar("lote_itens", "POST", itens.map((item, i) => ({
-          id: item.id, posicao: i, oferta: item.oferta || {}, status: "pendente"
-        })), "resolution=ignore-duplicates,return=minimal");
+        await chamarTolerante("lote_itens", "POST", itens.map((item, i) => ({
+          id: item.id, posicao: i, oferta: item.oferta || {}, usuario: (item.oferta && item.oferta._usuario) || null, status: "pendente"
+        })), "resolution=ignore-duplicates,return=minimal", ["usuario"]);
       }
       const ids = itens.map((item) => encodeURIComponent(item.id)).join(",");
       if (!ids) return [];
-      return chamar("lote_itens?id=in.(" + ids + ")&select=id,status,posicao&order=posicao", "GET");
+      return chamar("lote_itens?id=in.(" + ids + ")&select=id,status,posicao,oferta&order=posicao", "GET");
     },
     async reivindicar(id) {
       const linhas = await chamar(
@@ -118,7 +118,7 @@ function criarRepositorioSupabase(opcoes) {
         { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() }, undefined, ["detalhe"]);
       return linhas ? linhas.length : 0;
     },
-    async contador(dia) {
+    async listarItensUsuario(usuario){if(!cfg.configurado)return[];const dono=String(usuario||'').trim();const campos='id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em';try{const linhas=await chamar('lote_itens?select='+campos+',usuario&usuario=eq.'+encodeURIComponent(dono)+'&order=criado_em.desc&limit=200','GET');return Array.isArray(linhas)?linhas:[];}catch(erro){if(!/usuario/i.test(String((erro&&erro.message)||erro)))throw erro;const linhas=await chamar('lote_itens?select='+campos+'&order=criado_em.desc&limit=200','GET');return(Array.isArray(linhas)?linhas:[]).filter((item)=>{const donoItem=item&&item.oferta&&item.oferta._usuario;return donoItem?donoItem===dono:dono==='lucas-barbara';});}},async contador(dia) {
       // Banco antigo guarda o total na coluna "total"; o schema atual usa
       // "enviados". select=* le a que existir, sem travar a inicializacao.
       const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=*", "GET");
@@ -142,13 +142,13 @@ async function processarLote(opcoes) {
   const aguardar = opcoes.aguardar || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const existentes = await repo.garantirItens(opcoes.itens);
   const statusPorId = {};
-  existentes.forEach((linha) => { statusPorId[linha.id] = linha.status; });
+  const donoPorId = {}; existentes.forEach((linha) => { statusPorId[linha.id] = linha.status; donoPorId[linha.id] = linha.usuario || (linha.oferta && linha.oferta._usuario) || null; });
   let contador = simulacao ? 0 : await repo.contador(dia);
   const resultados = [];
   for (let i = 0; i < opcoes.itens.length; i++) {
     const item = opcoes.itens[i];
     const anterior = statusPorId[item.id];
-    if (anterior === "enviada" || anterior === "enviando" || anterior === "duvidosa") {
+    const donoAnterior = donoPorId[item.id]; const donoAtual = item.oferta && item.oferta._usuario; if (donoAnterior && donoAtual && donoAnterior !== donoAtual && anterior !== "enviada") { resultados.push({ id: item.id, status: "duvidosa", pulada: true, motivo: "item de outro usuario" }); continue; } if (anterior === "enviada" || anterior === "enviando" || anterior === "duvidosa") {
       resultados.push({ id: item.id, status: anterior, pulada: true, motivo: "ja consta como " + anterior });
       continue;
     }
@@ -193,4 +193,4 @@ async function processarLote(opcoes) {
   return { resultados, contadorDiario: contador, dia };
 }
 
-module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote };
+module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote, listarItensUsuario: (usuario, deps) => criarRepositorioSupabase(deps).listarItensUsuario(usuario) };
