@@ -57,7 +57,7 @@ async function registrar(evento, deps) {
 
 async function listar(limite, deps) {
   const n = Math.min(Math.max(parseInt(limite, 10) || 20, 1), 100);
-  return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps); } catch (erro) { if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro; delete corpo.usuario; return chamar(TABELA, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(corpo) }, deps); }
+  return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
 }
 
 async function buscarPorMarcador(marcador, deps) {
