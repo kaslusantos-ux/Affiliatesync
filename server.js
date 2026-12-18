@@ -343,8 +343,8 @@ app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
     const st = whatsappAuto.status();
     if (!corpo.simulacao && !st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
     if (!whatsappAuto.destinoTesteValido(st, await whatsappAuto.listarGrupos().catch(function () { return []; }))) return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
-    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, textoPuro: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
-    res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: whatsappAuto.normalizarNomeGrupo(st.grupoNome) }));
+    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, textoPuro: true, ignorarPausa: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
+    res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: whatsappAuto.normalizarNomeGrupo(st.grupoNome) })); } catch (e) { registrarErro('rota whatsapp-auto/teste-preview', e); res.status(400).json({ erro: e.message }); } //
   } catch (e) { res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/pausar', async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
