@@ -29,7 +29,7 @@
     var desconto = R.numero(p.priceDiscountRate != null ? p.priceDiscountRate : p.descontoPct);
     var antigo = R.numero(p.precoAntigo) || R.precoAntigo(preco, desconto);
     return {
-      indice: indice, bruto: p, nome: p.productName || p.nome || 'Produto sem nome',
+      indice: indice, bruto: p, itemId: p.itemId || '', shopId: p.shopId || '', priceMin: p.priceMin, priceMax: p.priceMax, productLink: p.productLink || '', nome: p.productName || p.nome || 'Produto sem nome',
       loja: p.loja || 'Shopee', categoria: p.categoria || (document.getElementById('garimpoRealTermo') || {}).value || '',
       preco: preco, precoAntigo: antigo, descontoPct: desconto || R.descontoPct(antigo, preco),
       economia: R.economia(antigo, preco), comissaoPct: Math.round(R.numero(p.commissionRate) * 1000) / 10,
