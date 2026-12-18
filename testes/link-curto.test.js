@@ -54,3 +54,18 @@ test("crawler recebe OG e humano recebe redirect", () => {
   assert.equal(linkCurto.decidirResposta({ userAgent: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36" }), "redirect");
   assert.equal(linkCurto.decidirResposta({ userAgent: "Mozilla/5.0 Chrome/120", query: { preview: "1" } }), "og");
 });
+
+test("dependencias do preview HQ do Baileys estao instaladas", () => {
+  const pkg = require("../package.json");
+  assert.ok(pkg.dependencies["link-preview-js"]);
+  assert.ok(pkg.dependencies.sharp);
+  assert.doesNotThrow(() => require.resolve("link-preview-js"));
+  assert.doesNotThrow(() => require.resolve("sharp"));
+});
+
+test("OG do link curto nao tem meta refresh nem script de redirect", () => {
+  const html = ofertaPreview.htmlPreviewOferta(dados, "https://affiliatesync.onrender.com/o/AbC12345", { semRedirect: true });
+  assert.match(html, /property="og:image"/);
+  assert.doesNotMatch(html, /http-equiv="refresh"/i);
+  assert.doesNotMatch(html, /window\.location\.replace/);
+});
