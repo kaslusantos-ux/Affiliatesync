@@ -26,10 +26,10 @@
   function atualizar() { fetch('/api/whatsapp-auto/lote-atual', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(render).catch(function () { render(null); }); }
   function salvarERender(fila) { if (typeof window.filaAprovadasSalvar === 'function') window.filaAprovadasSalvar(fila); if (typeof window.renderFilaAprovadas === 'function') window.renderFilaAprovadas(); atualizar(); }
   function ligar() {
-    var misturarBtn = document.getElementById('misturarCategoriasFila');
-    var desfazerBtn = document.getElementById('desfazerMisturaFila');
-    if (misturarBtn && window.MisturarCategorias) misturarBtn.addEventListener('click', function () { salvarERender(window.MisturarCategorias.misturarCategorias(filaLocal()).fila); });
-    if (desfazerBtn && window.MisturarCategorias) desfazerBtn.addEventListener('click', function () { salvarERender(window.MisturarCategorias.restaurarOrdemOriginal(filaLocal())); });
+    document.addEventListener('click', function (ev) { if (!window.MisturarCategorias) return; if (ev.target && ev.target.id === 'misturarCategoriasFila') salvarERender(window.MisturarCategorias.misturarCategorias(filaLocal()).fila); if (ev.target && ev.target.id === 'desfazerMisturaFila') salvarERender(window.MisturarCategorias.restaurarOrdemOriginal(filaLocal())); });
+    if (window.MutationObserver) new MutationObserver(function () { var p = document.getElementById('loteAtualPainel'); if (p && !p.innerHTML) atualizar(); }).observe(document.body, { childList: true, subtree: true });
+    
+    
     atualizar();
     setInterval(atualizar, 15000);
   }
