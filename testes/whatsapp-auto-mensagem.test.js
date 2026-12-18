@@ -23,4 +23,4 @@ assert.ok(!payloadTexto.image);
 assert.ok(payloadTexto.text.endsWith("\n\n"+wa.LINHA_FINAL_OFERTA));
 const payloadDuplicado=wa.montarPayloadOferta({msg:"Oi https://s.shopee.com.br/x\n\n"+wa.LINHA_FINAL_OFERTA+"\n\n"+wa.LINHA_FINAL_OFERTA},{textoPuro:true});
 assert.strictEqual(payloadDuplicado.text.split(wa.LINHA_FINAL_OFERTA).length-1,1);
-console.log("whatsapp-auto-mensagem: OK");
+assert.strictEqual(wa.normalizarNomeGrupo("AffiliateSync_TESTE (3 participantes)"),"AffiliateSync_TESTE"); assert.strictEqual(wa.destinoTesteValido({grupoNome:"AffiliateSync_TESTE (3 participantes)",grupoJid:"teste@g.us"},[{jid:"teste@g.us",nome:"AffiliateSync_TESTE"},{jid:"oficial@g.us",nome:"DESCONTINHOS DA BABI"}]),true); assert.strictEqual(wa.destinoTesteValido({grupoNome:"AffiliateSync_TESTE (3 participantes)",grupoJid:"oficial@g.us"},[{jid:"teste@g.us",nome:"AffiliateSync_TESTE"},{jid:"oficial@g.us",nome:"DESCONTINHOS DA BABI"}]),false); assert.strictEqual(wa.destinoTesteValido({grupoNome:"DESCONTINHOS DA BABI (83 participantes)",grupoJid:"oficial@g.us"},[]),false); console.log("whatsapp-auto-mensagem: OK");
