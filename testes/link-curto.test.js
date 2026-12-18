@@ -40,7 +40,7 @@ test("salvar no Supabase usa links_curtos", async () => {
     chamadas.push({ url, opcoes });
     return { ok: true, status: 201, json: async () => [] };
   };
-  const env = { SUPABASE_URL: "https://exemplo.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "segredo" };
+  const env = { SUPABASE_URL: "https://exemplo.supabase.co/rest/v1", SUPABASE_SERVICE_ROLE_KEY: "segredo" };
   const salvo = await linkCurto.salvarLinkCurto(dados, { env, fetchImpl, id: "Teste123" });
   assert.equal(salvo.supabase, "ok");
   assert.match(chamadas[0].url, /\/rest\/v1\/links_curtos/);
@@ -67,5 +67,5 @@ test("OG do link curto nao tem meta refresh nem script de redirect", () => {
   const html = ofertaPreview.htmlPreviewOferta(dados, "https://affiliatesync.onrender.com/o/AbC12345", { semRedirect: true });
   assert.match(html, /property="og:image"/);
   assert.doesNotMatch(html, /http-equiv="refresh"/i);
-  assert.doesNotMatch(html, /window\.location\.replace/);
+  assert.doesNotMatch(html, /location\.replace/);
 });
