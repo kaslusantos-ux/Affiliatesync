@@ -91,7 +91,7 @@ function status() {
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
-    enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
+    enviadosHoje: enviadosHoje(), contadorDiario: estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario, restantesHoje: Math.max(0, cfg.limiteDiario - (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario)), limiteAtingido: (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario) >= cfg.limiteDiario, historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }
@@ -251,9 +251,8 @@ function repositorioLocal(cfg, modo, itens) {
   };
 }
 
-async function enviarLote(ofertas, opcoes) { opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
-  const cfg = lerConfig();
-  const simulacao = Boolean(opcoes && opcoes.simulacao);
+function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(function(x){return x.status==='enviada'||x.status==='simulada';}).length;var puladas=r.filter(function(x){return x.pulada;}).length;var erros=r.filter(function(x){return x.status==='erro';}).length;var restantesHoje=Math.max(0,e.limiteDiario-e.contadorDiario);var mensagem=(!enviadas&&restantesHoje===0)?'Nada foi enviado: limite diario atingido. '+e.selecionadas+' selecionada(s), limite de '+e.limiteDiario+' por dia, contador diario do servidor em '+e.contadorDiario+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.':'Lote concluido: '+enviadas+' enviada(s), '+puladas+' pulada(s) e '+erros+' erro(s), de '+e.selecionadas+' selecionada(s). Limite diario: '+e.limiteDiario+'; contador diario: '+e.contadorDiario+'; restantes hoje: '+restantesHoje+'.';return{selecionadas:e.selecionadas,enviadas:enviadas,puladas:puladas,erros:erros,limiteDiario:e.limiteDiario,contadorDiario:e.contadorDiario,restantesHoje:restantesHoje,mensagem:mensagem};;}async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
+  
   const modo = simulacao ? "simulacao" : "real";
   if (processando) throw new Error("Ja existe um lote em andamento.");
   if (!simulacao) {
@@ -291,10 +290,10 @@ async function enviarLote(ofertas, opcoes) { opcoes = Object.assign({}, opcoes |
         registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)), grupoJid: cfg.grupoJid, chave: item.id });
       }
     });
-    estadoRemoto.contadorDiario = saida.contadorDiario;
+    estadoRemoto.contadorDiario = saida.contadorDiario; const resumo = resumoFeedbackLote({ selecionadas: itens.length, limiteDiario: cfg.limiteDiario, contadorDiario: saida.contadorDiario, resultados: saida.resultados });
     const titulos = {};
     itens.forEach((item) => { titulos[item.id] = item.oferta.titulo; });
-    return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario,
+    return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario, resumo, mensagem: resumo.mensagem,
       resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
         status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
         motivo: r.motivo || undefined, payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };
@@ -304,7 +303,7 @@ async function enviarLote(ofertas, opcoes) { opcoes = Object.assign({}, opcoes |
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
 async function pausar(){return salvarConfig({pausado:true});}
 async function retomar(){return salvarConfig({pausado:false});}
-module.exports = { pausar, retomar,
+module.exports = { pausar, retomar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
