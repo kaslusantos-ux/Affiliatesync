@@ -118,7 +118,7 @@ function criarRepositorioSupabase(opcoes) {
         { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() }, undefined, ["detalhe"]);
       return linhas ? linhas.length : 0;
     },
-    async contador(dia) {
+    async listarItensUsuario(usuario){if(!cfg.configurado)return[];const dono=String(usuario||'').trim();const campos='id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em';try{const linhas=await chamar('lote_itens?select='+campos+',usuario&usuario=eq.'+encodeURIComponent(dono)+'&order=criado_em.desc&limit=200','GET');return Array.isArray(linhas)?linhas:[];}catch(erro){if(!/usuario/i.test(String((erro&&erro.message)||erro)))throw erro;const linhas=await chamar('lote_itens?select='+campos+'&order=criado_em.desc&limit=200','GET');return(Array.isArray(linhas)?linhas:[]).filter((item)=>{const donoItem=item&&item.oferta&&item.oferta._usuario;return donoItem?donoItem===dono:dono==='lucas-barbara';});}},async contador(dia) {
       // Banco antigo guarda o total na coluna "total"; o schema atual usa
       // "enviados". select=* le a que existir, sem travar a inicializacao.
       const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=*", "GET");
@@ -193,4 +193,4 @@ async function processarLote(opcoes) {
   return { resultados, contadorDiario: contador, dia };
 }
 
-module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote };
+module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote, listarItensUsuario: (usuario, deps) => criarRepositorioSupabase(deps).listarItensUsuario(usuario) };
