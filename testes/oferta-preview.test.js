@@ -43,6 +43,6 @@ test('payload texto puro mantem unico link Shopee visivel e OG oculto para foto 
   assert.ok(payload.text.includes(dados.link)); assert.ok(!payload.text.includes('affiliatesync.onrender.com')); assert.equal(payload.linkPreviewInfo['matched-text'], dados.link); assert.match(payload.linkPreviewInfo['canonical-url'], /\/oferta\//);
   assert.equal(payload.linkPreview, undefined, 'linkPreview manual sem highQualityThumbnail bloqueia a foto HQ clicavel');
   assert.equal(payload.image, undefined);
-  assert.ok(!payload.text.includes(dados.link));
+  assert.ok(payload.text.includes(dados.link));
   assert.match(payload.text, /_Esta oferta pode acabar a qualquer momento!_$/);
 });
