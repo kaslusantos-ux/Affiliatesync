@@ -259,7 +259,7 @@ async function enviarLote(ofertas, opcoes) {
   if (!simulacao) {
     if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== "1") throw new Error("Envio real bloqueado nesta etapa. Use a simulacao.");
     if (!cfg.enabled) throw new Error("Envio automatico desativado.");
-    if (cfg.pausado) throw new Error("Envio automatico pausado.");
+    if (cfg.pausado && !(opcoes && opcoes.ignorarPausa)) throw new Error("Envio automatico pausado.");
     if (estadoConexao !== "conectado" || !sock) throw new Error("WhatsApp nao conectado.");
     if (!cfg.grupoJid) throw new Error("Grupo de destino nao selecionado.");
   }
@@ -275,7 +275,7 @@ async function enviarLote(ofertas, opcoes) {
       limiteDiario: cfg.limiteDiario,
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
-      deveParar: () => pararFila || lerConfig().pausado,
+      deveParar: () => pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado),
       antesDeEnviar: async (item) => {
         if (!verificarOferta) return true;
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
@@ -283,7 +283,7 @@ async function enviarLote(ofertas, opcoes) {
       enviar: async (item) => {
         if (opcoes && opcoes.textoPuro && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { const resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } const payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
         if (simulacao) return payload;
-        if (pararFila || lerConfig().pausado) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
+        if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
         await sock.sendMessage(cfg.grupoJid, payload);
         return payload;
       },
