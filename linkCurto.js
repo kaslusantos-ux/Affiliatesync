@@ -121,7 +121,7 @@ async function substituirUrlTokenPorCurta(payload, base, opcoes = {}) {
   if (!payload || typeof payload.text !== "string") return payload;
   const achado = payload.text.match(/https?:\/\/[^\s]+\/oferta\/([A-Za-z0-9_-]+)/);
   if (!achado) return payload;
-  const dados = ofertaPreview.decodificarToken(achado[1]);
+  const dados = ofertaPreview.decodificar(achado[1]);
   if (!dados) {
     console.log("[link-curto] substituicao resultado=token_invalido");
     return payload;
