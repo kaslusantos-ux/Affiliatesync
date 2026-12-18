@@ -5,7 +5,7 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
  * Desenvolvido para o Descontinhos da Babi
 */
 const express = require('express');
-const whatsappAuto = require('./whatsappAuto');const ofertaPreview = require('./ofertaPreview');
+const whatsappAuto = require('./whatsappAuto');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const { confirmarPreco, precoDaOferta } = require('./precoReconfirmacao');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
@@ -170,7 +170,7 @@ ${erro}
 </body>
 </html>`;
 }
-app.get("/oferta/:token", (req, res) => { const dados = ofertaPreview.decodificar(req.params.token); if (!dados) return res.status(404).send("Oferta nao encontrada"); const url = req.protocol + "://" + req.get("host") + req.originalUrl; res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": "text/html; charset=utf-8" }); return res.send(ofertaPreview.htmlPreviewOferta(dados, url)); });app.get("/health", (req, res) => {
+app.get("/oferta/:token", (req, res) => { const dados = ofertaPreview.decodificar(req.params.token); if (!dados) return res.status(404).send("Oferta nao encontrada"); const url = req.protocol + "://" + req.get("host") + req.originalUrl; res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": "text/html; charset=utf-8" }); return res.send(ofertaPreview.htmlPreviewOferta(dados, url)); });app.get("/o/:id", async (req, res) => { const dados = await linkCurto.buscarLinkCurto(req.params.id); if (!dados) { console.log(`[link-curto] rota resultado=404`); return res.status(404).type("html").send("<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Oferta não encontrada</title></head><body><h1>Oferta não encontrada</h1></body></html>"); } const decisao = linkCurto.decidirResposta({ userAgent: req.get("user-agent"), query: req.query }); const urlPropria = `${linkCurto.basePublica(process.env.PUBLIC_BASE_URL) || ""}/o/${req.params.id}`; console.log(`[link-curto] rota id=${req.params.id} decisao=${decisao} ua=${linkCurto.ehCrawler(req.get("user-agent")) ? "crawler" : "humano"}`); if (decisao === "redirect") { res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); return res.redirect(302, dados.link); } res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" }); return res.status(200).send(ofertaPreview.htmlPreviewOferta(dados, urlPropria, { semRedirect: true })); }); app.get("/health", (req, res) => {
     res.json({ status: "ok" });
 });
 // Contas-1: primeiro acesso, minha conta e trava de admin.
@@ -218,7 +218,7 @@ app.get("/logout", (req, res) => {
     return res.redirect("/login");
 });
 app.use((req, res, next) => {
-    if (req.path.startsWith("/oferta/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
+    if (req.path.startsWith("/oferta/") || req.path.startsWith("/o/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
     if (!PANEL_PASSWORD) {
         if (IS_PRODUCTION) {
             if (req.path.startsWith("/api/")) {
