@@ -6,34 +6,11 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
 */
 const express = require('express');
 const whatsappAuto = require('./whatsappAuto');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
-const { confirmarPreco, precoDaOferta } = require('./precoReconfirmacao');
+const { criarVerificador } = require('./recheckPreco');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
 process.env.TZ = 'America/Sao_Paulo';
-// Reconsulta preco/disponibilidade antes de cada envio automatico real.
-async function verificarOferta(oferta, req) {
-  try {
-    const titulo = String((oferta && oferta.titulo) || '').trim();
-    if (!titulo || precoDaOferta(oferta) === null) return false;
-    const palavras = titulo.split(/\s+/).filter(Boolean);
-    const buscas = [
-      { keyword: titulo.slice(0, 80), page: 1 },
-      { keyword: titulo.slice(0, 80), page: 2 },
-      { keyword: titulo.slice(0, 80), page: 3 },
-      { keyword: palavras.slice(0, 6).join(' '), page: 1 },
-      { keyword: palavras.slice(0, 4).join(' '), page: 1 },
-    ].filter((b, idx, a) => b.keyword && a.findIndex((x) => x.keyword === b.keyword && x.page === b.page) === idx);
-    for (const busca of buscas) {
-      for (let tentativa = 0; tentativa < 2; tentativa++) {
-        const nodes = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais, keyword: busca.keyword, page: busca.page, limit: 10, sortType: 1 });
-        if (confirmarPreco(oferta, nodes)) return true;
-        if (tentativa < 1) await new Promise((resolve) => setTimeout(resolve, 1000));
-      }
-    }
-    return false;
-  } catch { return false; }
-}
-whatsappAuto.definirVerificador(function (oferta) { return verificarOferta(oferta, { headers: {} }); });
+whatsappAuto.definirVerificador(criarVerificador({ buscar: function (p) { return shopeeApi.buscarOfertasShopee(p); }, credenciais: async function () { return (await credenciaisShopee({ headers: {} })).credenciais; } })); // recheck: recheckPreco.jswhatsappAuto.definirVerificador(criarVerificador({ buscar: function (p) { return shopeeApi.buscarOfertasShopee(p); }, credenciais: async function () { return (await credenciaisShopee({ headers: {} })).credenciais; } }));
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
