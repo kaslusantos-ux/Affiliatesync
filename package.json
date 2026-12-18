@@ -9,6 +9,6 @@
   "dependencies": {
     "@whiskeysockets/baileys": "^7.2.1",
     "express": "^4.19.2",
-    "qrcode": "^1.5.4"
+    "link-preview-js": "^3.0.0",    "qrcode": "^1.5.4"
   }
 }
