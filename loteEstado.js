@@ -125,7 +125,7 @@ function criarRepositorioSupabase(opcoes) {
       if (!linhas || !linhas[0]) return 0;
       return Math.max(Number(linhas[0].enviados) || 0, Number(linhas[0].total) || 0);
     },
-    async incrementarContador(dia) {
+    async listarItensUsuario(usuario) { if (!configurado) return []; const dono = String(usuario || '').trim(); const campos = 'id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em'; try { const linhas = await chamar('lote_itens?select=' + campos + ',usuario&usuario=eq.' + encodeURIComponent(dono) + '&order=criado_em.desc&limit=200', { method: 'GET' }); return Array.isArray(linhas) ? linhas : []; } catch (erro) { if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro; const linhas = await chamar('lote_itens?select=' + campos + '&order=criado_em.desc&limit=200', { method: 'GET' }); return (Array.isArray(linhas) ? linhas : []).filter((item) => { const donoItem = item && item.oferta && item.oferta._usuario; return donoItem ? donoItem === dono : dono === 'lucas-barbara'; }); } }, async incrementarContador(dia) {
       const total = await chamar("rpc/incrementar_contador_diario", "POST", { p_dia: dia });
       return Number(total) || 0;
     }
