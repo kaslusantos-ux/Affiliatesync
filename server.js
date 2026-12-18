@@ -5,7 +5,7 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
  * Desenvolvido para o Descontinhos da Babi
 */
 const express = require('express');
-const whatsappAuto = require('./whatsappAuto');
+const whatsappAuto = require('./whatsappAuto');const ofertaPreview = require('./ofertaPreview');
 const { confirmarPreco, precoDaOferta } = require('./precoReconfirmacao');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
@@ -170,7 +170,7 @@ ${erro}
 </body>
 </html>`;
 }
-app.get("/health", (req, res) => {
+app.get("/oferta/:token", (req, res) => { const dados = ofertaPreview.decodificar(req.params.token); if (!dados) return res.status(404).send("Oferta nao encontrada"); const url = req.protocol + "://" + req.get("host") + req.originalUrl; res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": "text/html; charset=utf-8" }); return res.send(ofertaPreview.htmlPreviewOferta(dados, url)); });app.get("/health", (req, res) => {
     res.json({ status: "ok" });
 });
 // Contas-1: primeiro acesso, minha conta e trava de admin.
@@ -218,7 +218,7 @@ app.get("/logout", (req, res) => {
     return res.redirect("/login");
 });
 app.use((req, res, next) => {
-    if (req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
+    if (req.path.startsWith("/oferta/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
     if (!PANEL_PASSWORD) {
         if (IS_PRODUCTION) {
             if (req.path.startsWith("/api/")) {
