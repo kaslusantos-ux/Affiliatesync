@@ -1,0 +1,91 @@
+"use strict";
+// Pagina publica por oferta (estilo Maricota): Open Graph com foto/titulo e
+// redirecionamento humano para o link de afiliado, sem alterar a comissao.
+// O token e stateless (base64url) e so aceita link Shopee + imagem Shopee,
+// para nao virar open redirect.
+function escaparHtml(v) {
+  return String(v || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+function urlHttps(v) {
+  try {
+    const u = new URL(String(v || ""));
+    return u.protocol === "https:" ? u : null;
+  } catch (e) {
+    return null;
+  }
+}
+function hostShopee(host) {
+  return host === "shopee.com.br" || host.endsWith(".shopee.com.br");
+}
+function hostImagem(host) {
+  return (
+    hostShopee(host) ||
+    host.endsWith(".susercontent.com") ||
+    host.endsWith(".shopeeusercontent.com")
+  );
+}
+function validarDados(d) {
+  if (!d) return null;
+  const titulo = String(d.titulo || "").trim().slice(0, 200);
+  const descricao = String(d.descricao || "").trim().slice(0, 300);
+  const link = urlHttps(d.link);
+  const imagem = urlHttps(d.imagem);
+  if (!titulo || !link || !hostShopee(link.hostname)) return null;
+  if (!imagem || !hostImagem(imagem.hostname)) return null;
+  return { titulo, descricao, link: link.href, imagem: imagem.href };
+}
+function codificar(dados) {
+  const v = validarDados(dados);
+  if (!v) return null;
+  const json = JSON.stringify({ t: v.titulo, d: v.descricao, l: v.link, i: v.imagem });
+  return Buffer.from(json, "utf8").toString("base64url");
+}
+function decodificar(token) {
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(String(token || "")) || String(token).length > 4000) return null;
+    const j = JSON.parse(Buffer.from(String(token), "base64url").toString("utf8"));
+    return validarDados({ titulo: j.t, descricao: j.d, link: j.l, imagem: j.i });
+  } catch (e) {
+    return null;
+  }
+}
+function montarUrlPreview(base, dados) {
+  const token = codificar(dados);
+  if (!token) return null;
+  return String(base || "").replace(/\/+$/, "") + "/oferta/" + token;
+}
+function htmlPreviewOferta(dados, urlPropria) {
+  const v = validarDados(dados);
+  if (!v) return null;
+  const t = escaparHtml(v.titulo);
+  const d = escaparHtml(v.descricao || v.titulo);
+  const i = escaparHtml(v.imagem);
+  const l = escaparHtml(v.link);
+  const u = escaparHtml(urlPropria || "");
+  const destino = JSON.stringify(v.link).replace(/</g, "\\u003c");
+  return (
+    "<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">" +
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
+    "<title>" + t + "</title>" +
+    "<meta property=\"og:type\" content=\"product\">" +
+    "<meta property=\"og:title\" content=\"" + t + "\">" +
+    "<meta property=\"og:description\" content=\"" + d + "\">" +
+    "<meta property=\"og:image\" content=\"" + i + "\">" +
+    "<meta property=\"og:url\" content=\"" + u + "\">" +
+    "<meta name=\"twitter:card\" content=\"summary_large_image\">" +
+    "<meta name=\"twitter:title\" content=\"" + t + "\">" +
+    "<meta name=\"twitter:description\" content=\"" + d + "\">" +
+    "<meta name=\"twitter:image\" content=\"" + i + "\">" +
+    "</head><body>" +
+    "<p>Redirecionando para a oferta...</p>" +
+    "<p><a href=\"" + l + "\"><img src=\"" + i + "\" alt=\"" + t + "\" style=\"max-width:100%\"></a></p>" +
+    "<p><a href=\"" + l + "\">" + t + "</a></p>" +
+    "<script>location.replace(" + destino + ");</script>" +
+    "</body></html>"
+  );
+}
+module.exports = { escaparHtml, validarDados, codificar, decodificar, montarUrlPreview, htmlPreviewOferta };
