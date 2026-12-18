@@ -282,7 +282,7 @@ async function enviarLote(ofertas, opcoes) {
       },
       enviar: async (item) => {
         if (opcoes && opcoes.textoPuro && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { let resposta = await fetch(imagem.includes('susercontent.com') && !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem); if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } let payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
-        if (simulacao) return payload;
+        if (simulacao) { if (opcoes && opcoes.textoPuro) payload = await prepararPreviewHq(payload); return payload; }
         if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
         if (opcoes && opcoes.textoPuro) payload = await prepararPreviewHq(payload); await sock.sendMessage(cfg.grupoJid, payload);
         return payload;
