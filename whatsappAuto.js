@@ -75,7 +75,7 @@ function imagemOferta(oferta) {
 function montarPayloadOferta(oferta, opcoes) {
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
-  const imagem = opcoes && opcoes.textoPuro ? '' : imagemOferta(oferta);
+  if (opcoes && opcoes.textoPuro) { const link = String(oferta.link || oferta.url || oferta.offerLink || (texto.match(/https?:\/\/\S+/) || [])[0] || '').trim(); if (!link) return { text: texto }; const preco = oferta.precoFormatado || (typeof oferta.preco === 'number' ? 'R$ ' + oferta.preco.toFixed(2).replace('.', ',') : oferta.preco); const descricao = [oferta.loja || oferta.mercado || oferta.marketplace, preco].filter(Boolean).join(' - ').slice(0, 200); const linkPreview = { 'canonical-url': link, 'matched-text': link, title: String(oferta.titulo || oferta.productName || descricao || link).slice(0, 200), description: descricao, previewType: 0 }; if (Buffer.isBuffer(oferta.thumbnailBuffer) && oferta.thumbnailBuffer.length) linkPreview.jpegThumbnail = oferta.thumbnailBuffer; return { text: texto, linkPreview }; } const imagem = imagemOferta(oferta);
   return imagem ? { image: { url: imagem }, caption: texto } : { text: texto };
 }
 
@@ -281,7 +281,7 @@ async function enviarLote(ofertas, opcoes) {
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
-        const payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
+        if (opcoes && opcoes.textoPuro && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { const resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } const payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
         if (simulacao) return payload;
         if (pararFila || lerConfig().pausado) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
         await sock.sendMessage(cfg.grupoJid, payload);
@@ -297,7 +297,7 @@ async function enviarLote(ofertas, opcoes) {
     return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario,
       resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
         status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
-        motivo: r.motivo || undefined, payload: r.payload || null })) };
+        motivo: r.motivo || undefined, payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };
   } finally { processando = false; }
 }
 
