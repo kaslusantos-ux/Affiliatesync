@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const OfertasRegras = require('./public/js/ofertas-regras.js');
 const supabaseHistorico = require('./supabaseHistorico');
-const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview');
+const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const sessaoCriptografada = require('./sessaoCriptografada');
 const alertasAcesso = require('./alertasAcesso');
 
@@ -18,7 +18,7 @@ const ARQ_LOG = path.join(DIR, 'log.json');
 const INTERVALO_MINIMO = 30;
 const LINHA_FINAL_OFERTA = '_Esta oferta pode acabar a qualquer momento!_';
 
-let sock = null;
+let sock = null; let baileysLib = null;
 let estadoConexao = 'desconectado'; // desconectado | aguardando_qr | conectado | erro
 let qrDataUrl = null;
 let ultimoErro = '';
@@ -72,7 +72,7 @@ function imagemOferta(oferta) {
   const bruto = [oferta.imagem, oferta.imageUrl, oferta.foto, oferta.image].find(function (v) { return typeof v === "string" && new RegExp("^https?://", "i").test(v.trim()); });
   return bruto ? bruto.trim() : "";
 }
-function montarPayloadOferta(oferta, opcoes) {
+async function prepararPreviewHq(payload) { if (!payload || typeof payload.text !== 'string') return payload; let resultado = await linkCurto.substituirUrlTokenPorCurta(payload, process.env.PUBLIC_BASE_URL); const url = resultado.urlPreview; if (!url) { console.log('[preview] getUrlInfo resultado=sem_url_curta'); return resultado; } if (!baileysLib || typeof baileysLib.getUrlInfo !== 'function' || !sock) { console.log('[preview] getUrlInfo resultado=baileys_indisponivel'); return resultado; } try { const info = await baileysLib.getUrlInfo(url, { fetchOpts: { timeout: 8000, headers: { 'user-agent': 'facebookexternalhit/1.1' } }, uploadImage: async (buffer) => { const preparada = await baileysLib.prepareWAMessageMedia({ image: buffer }, { upload: sock.waUploadToServer, mediaTypeOverride: 'thumbnail-link' }); console.log('[preview] upload_hq resultado=ok'); return preparada.imageMessage; } }); const hq = Boolean(info && info.highQualityThumbnail); const jpegBytes = info && info.jpegThumbnail ? Buffer.byteLength(info.jpegThumbnail) : 0; console.log(`[preview] getUrlInfo resultado=${info ? 'ok' : 'vazio'} titulo=${info && info.title ? 'sim' : 'nao'} descricao=${info && info.description ? 'sim' : 'nao'} imagem=${info && info.originalThumbnailUrl ? 'sim' : 'nao'} jpegThumbnailBytes=${jpegBytes} hq=${hq ? 'sim' : 'nao'}`); if (info && info.title) resultado = { ...resultado, linkPreview: info }; } catch (erro) { console.log(`[preview] getUrlInfo resultado=falhou erro=${erro && erro.message ? String(erro.message).slice(0, 160) : 'erro'}`); } return resultado; } function montarPayloadOferta(oferta, opcoes) {
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
   if (opcoes && opcoes.textoPuro) { const link = String(oferta.link || oferta.url || oferta.offerLink || (texto.match(/https?:\/\/\S+/) || [])[0] || '').trim(); if (!link) return { text: texto }; const preco = oferta.precoFormatado || (typeof oferta.preco === 'number' ? 'R$ ' + oferta.preco.toFixed(2).replace('.', ',') : oferta.preco); const descricao = [oferta.loja || oferta.mercado || oferta.marketplace, preco].filter(Boolean).join(' - ').slice(0, 200); const urlOg = ofertaPreview.montarUrlPreview(process.env.PUBLIC_BASE_URL || 'https://affiliatesync.onrender.com', { titulo: String(oferta.titulo || oferta.productName || 'Oferta Shopee'), descricao: descricao, link: link, imagem: imagemOferta(oferta) }); const linkFinal = urlOg || link; let textoFinal = urlOg ? texto.replace(/https?:\/\/\S+/g, urlOg) : texto; if (urlOg && !textoFinal.includes(urlOg)) textoFinal += String.fromCharCode(10) + urlOg; const linkPreview = { 'canonical-url': linkFinal, 'matched-text': linkFinal, title: String(oferta.titulo || oferta.productName || descricao || link).slice(0, 200), description: descricao, previewType: 0, jpegThumbnailBytes: Buffer.isBuffer(oferta.thumbnailBuffer) ? oferta.thumbnailBuffer.length : 0 }; if (Buffer.isBuffer(oferta.thumbnailBuffer) && oferta.thumbnailBuffer.length) linkPreview.jpegThumbnail = oferta.thumbnailBuffer; /* Sem linkPreview manual: ele nao tem highQualityThumbnail e impede o Baileys de gerar o preview HQ (foto grande clicavel) a partir do OG de /oferta/:token. */ return { text: textoFinal }; } const imagem = imagemOferta(oferta);
@@ -139,7 +139,7 @@ async function conectar() {
   if (sock && (estadoConexao === 'conectado' || estadoConexao === 'aguardando_qr')) return status();
   garantirDir();
   ultimoErro = '';
-  const baileys = await import('@whiskeysockets/baileys');
+  const baileys = await import('@whiskeysockets/baileys'); baileysLib = baileys;
   const QRCode = require('qrcode');
   const makeWASocket = baileys.default;
   desconexaoManual = false; const usarSessaoCriptografada = sessaoCriptografada.configurado(); sessaoInfo.fonte = usarSessaoCriptografada ? 'supabase-criptografada' : 'local'; let auth; try { auth = usarSessaoCriptografada ? await sessaoCriptografada.criarAuthStateCriptografado() : await baileys.useMultiFileAuthState(DIR_SESSAO); } catch (e) { estadoConexao = "desconectado"; qrPendente = false; qrDataUrl = null; ultimoErro = mensagemQrNaoGerado("sessão do WhatsApp", e); registrarErro("whatsapp-auto/conectar antes do QR", ultimoErro); throw new Error(ultimoErro); }
@@ -281,10 +281,10 @@ async function enviarLote(ofertas, opcoes) {
         try { return Boolean(await verificarOferta(item.oferta)); } catch (e) { return false; }
       },
       enviar: async (item) => {
-        if (opcoes && opcoes.textoPuro && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { let resposta = await fetch(imagem.includes('susercontent.com') && !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem); if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } const payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
+        if (opcoes && opcoes.textoPuro && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { let resposta = await fetch(imagem.includes('susercontent.com') && !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem); if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } let payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
         if (simulacao) return payload;
         if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
-        await sock.sendMessage(cfg.grupoJid, payload);
+        if (opcoes && opcoes.textoPuro) payload = await prepararPreviewHq(payload); await sock.sendMessage(cfg.grupoJid, payload);
         return payload;
       },
       registrar: async (item, statusFinal) => {
@@ -308,4 +308,4 @@ module.exports = { pausar, retomar,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, prepararPreviewHq, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
