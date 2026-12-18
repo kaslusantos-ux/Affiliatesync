@@ -58,7 +58,7 @@ function chaveDedupe(modo, grupoJid, oferta) {
 function marcarDuvidosas(){const log=lerLog();let mudou=false;log.forEach(function(e){if(e.status==='enviando'){e.status='duvidosa';mudou=true;}});if(mudou)gravarJson(ARQ_LOG,log);}
 marcarDuvidosas();
 let verificarOferta=null;function definirVerificador(fn){verificarOferta=fn;}
-function nomeVisivel(nome) {
+function normalizarNomeGrupo(nome){return String(nome||'').replace(/\s*\(\d+\s+participantes?\)\s*$/i,'').trim();} function destinoTesteValido(statusAtual,grupos){if(!statusAtual||normalizarNomeGrupo(statusAtual.grupoNome)!=='AffiliateSync_TESTE')return false; if(!Array.isArray(grupos)||!grupos.length)return true; return grupos.some(function(grupo){return grupo&&grupo.jid&&grupo.jid===statusAtual.grupoJid&&normalizarNomeGrupo(grupo.nome)==='AffiliateSync_TESTE';});} function nomeVisivel(nome) {   return String(nome || '').replace(/\s*\(\d+\s+participantes?\)\s*$/i, '').trim(); } function destinoTesteValido(statusAtual, grupos) {   if (!statusAtual || normalizarNomeGrupo(statusAtual.grupoNome) !== 'AffiliateSync_TESTE') return false;   if (!Array.isArray(grupos) || !grupos.length) return true;   return grupos.some(function (grupo) {     return grupo && grupo.jid && grupo.jid === statusAtual.grupoJid && normalizarNomeGrupo(grupo.nome) === 'AffiliateSync_TESTE';   }); } function nomeVisivel(nome) {
   return String(nome || "").replace(/Vem[ ]*Descontinho[ ]*A./gi, "Descontinhos da Babi");
 }
 function textoOferta(oferta) {
@@ -89,7 +89,7 @@ function status() {
     processando: processando,
     qr: estadoConexao === 'aguardando_qr' ? qrDataUrl : null,
     ultimoErro: ultimoErro,
-    grupoJid: cfg.grupoJid, grupoNome: nomeVisivel(cfg.grupoNome),
+    grupoJid: cfg.grupoJid, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
     enviadosHoje: enviadosHoje(), historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
@@ -103,7 +103,7 @@ async function salvarConfig(parcial) {
     if (parcial.grupoJid && !/@g\.us$/.test(parcial.grupoJid)) throw new Error('Grupo de destino invalido: escolha um grupo da lista.');
     cfg.grupoJid = parcial.grupoJid;
   }
-  if (typeof parcial.grupoNome === 'string') cfg.grupoNome = parcial.grupoNome.slice(0, 120);
+  if (typeof parcial.grupoNome === 'string') cfg.grupoNome = normalizarNomeGrupo(parcial.grupoNome).slice(0, 120);
   if (parcial.intervaloSegundos != null) {
     cfg.intervaloSegundos = Math.min(600, Math.max(INTERVALO_MINIMO, parseInt(parcial.intervaloSegundos, 10) || 50));
   }
@@ -288,7 +288,7 @@ async function enviarLote(ofertas, opcoes) {
         return payload;
       },
       registrar: async (item, statusFinal) => {
-        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(cfg.grupoNome), grupoJid: cfg.grupoJid, chave: item.id });
+        registrarLog({ modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)), grupoJid: cfg.grupoJid, chave: item.id });
       }
     });
     estadoRemoto.contadorDiario = saida.contadorDiario;
@@ -297,7 +297,7 @@ async function enviarLote(ofertas, opcoes) {
     return { ok: true, modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario,
       resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
         status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
-        motivo: r.motivo || undefined })) };
+        motivo: r.motivo || undefined, payload: r.payload || null })) };
   } finally { processando = false; }
 }
 
@@ -308,4 +308,4 @@ module.exports = { pausar, retomar,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
