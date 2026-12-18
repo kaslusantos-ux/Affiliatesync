@@ -21728,7 +21728,7 @@ var ofertas=whatsappAutoOfertasSelecionadas().filter(function(o){return /shopee/
 var box=document.getElementById('waAutoResultado');
 if(!ofertas.length){if(box)box.innerHTML='<p>Nenhuma oferta Shopee aprovada e pendente selecionada.</p>';return;}
 var oferta=Object.assign({},ofertas[0],{loja:'Shopee'});
-if(!simulacao&&!confirm('Enviar 1 oferta em texto puro, sem foto, para AffiliateSync_TESTE?'))return;
+if(!simulacao&&false)return;
 if(box)box.innerHTML='<p>'+(simulacao?'Simulando':'Enviando')+' teste de preview sem foto...</p>';
 try{
 var r=await whatsappAutoChamar('/api/whatsapp-auto/teste-preview',{method:'POST',body:JSON.stringify({oferta:oferta,simulacao:!!simulacao})});
