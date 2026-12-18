@@ -267,7 +267,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
   processando = true;
   pararFila = false;
   try {
-    const usuarioLote = filaUsuario.normalizarUsuario(opcoes && opcoes.usuario) || filaUsuario.USUARIO_LEGADO; const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta: Object.assign({}, oferta, { _usuario: usuarioLote }) }));
+    const usuarioLote = filaUsuario.normalizarUsuario(opcoes && opcoes.usuario) || filaUsuario.USUARIO_LEGADO; const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta: Object.assign({}, oferta, { _usuario: usuarioLote, _loteId: usuarioLote + ':' + new Date().toISOString().slice(0, 16) }) }));
     const repo = repositorio() || repositorioLocal(cfg, modo, itens);
     const saida = await loteEstado.processarLote({
       itens, repositorio: repo, simulacao,
