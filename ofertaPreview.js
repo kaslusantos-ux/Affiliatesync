@@ -58,7 +58,7 @@ function montarUrlPreview(base, dados) {
   if (!token) return null;
   return String(base || "").replace(/\/+$/, "") + "/oferta/" + token;
 }
-function htmlPreviewOferta(dados, urlPropria) {
+function htmlPreviewOferta(dados, urlPropria, opcoes = {}) {
   const v = validarDados(dados);
   if (!v) return null;
   const t = escaparHtml(v.titulo);
