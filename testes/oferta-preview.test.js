@@ -33,7 +33,7 @@ test('rejeita open redirect para fora da Shopee', () => {
 test('payload texto puro usa URL OG no texto e no matched-text', () => {
   const oferta = {
     titulo: dados.titulo,
-    loja: 'Shopee',
+    loja: 'Shopee', texto: ['Fone Bluetooth X55', 'Shopee', 'R$ 20,37', 'https://s.shopee.com.br/abc123', '_Esta oferta pode acabar a qualquer momento!_'].join(String.fromCharCode(10)),
     preco: 'R$ 20,37',
     link: dados.link,
     imagem: dados.imagem,
