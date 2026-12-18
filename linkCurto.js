@@ -3,7 +3,7 @@
 // nunca num token gigante na URL da mensagem. Crawler recebe OG 200 direto;
 // navegador humano recebe redirect 302 para o link de afiliado original.
 const crypto = require("node:crypto");
-const ofertaPreview = require("./ofertaPreview");
+const ofertaPreview = require("./ofertaPreview"); const { normalizarUrlSupabase } = require("./supabaseUrl");
 
 const ALFABETO = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const memoria = new Map();
@@ -21,7 +21,7 @@ function idValido(id) {
 }
 
 function configSupabase(env = process.env) {
-  const url = String(env.SUPABASE_URL || "").replace(/\/+$/, "");
+  const url = normalizarUrlSupabase(env.SUPABASE_URL || "");
   const chave = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_KEY || "";
   return url && chave ? { url, chave } : null;
 }
