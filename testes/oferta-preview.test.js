@@ -30,7 +30,7 @@ test('rejeita open redirect para fora da Shopee', () => {
   assert.equal(ofertaPreview.decodificar('token-invalido!!'), null);
 });
 
-test('payload texto puro usa URL OG no texto sem linkPreview manual (Baileys gera foto HQ)', () => {
+test('payload texto puro mantem unico link Shopee visivel e OG oculto para foto HQ', () => {
   const oferta = {
     titulo: dados.titulo,
     loja: 'Shopee', texto: ['Fone Bluetooth X55', 'Shopee', 'R$ 20,37', 'https://s.shopee.com.br/abc123', '_Esta oferta pode acabar a qualquer momento!_'].join(String.fromCharCode(10)),
@@ -40,7 +40,7 @@ test('payload texto puro usa URL OG no texto sem linkPreview manual (Baileys ger
     thumbnailBuffer: Buffer.from([0xff, 0xd8, 0xff]),
   };
   const payload = whatsappAuto.montarPayloadOferta(oferta, { textoPuro: true });
-  assert.match(payload.text, /https:\/\/affiliatesync\.onrender\.com\/oferta\//);
+  assert.ok(payload.text.includes(dados.link)); assert.ok(!payload.text.includes('affiliatesync.onrender.com')); assert.equal(payload.linkPreviewInfo['matched-text'], dados.link); assert.match(payload.linkPreviewInfo['canonical-url'], /\/oferta\//);
   assert.equal(payload.linkPreview, undefined, 'linkPreview manual sem highQualityThumbnail bloqueia a foto HQ clicavel');
   assert.equal(payload.image, undefined);
   assert.ok(!payload.text.includes(dados.link));
