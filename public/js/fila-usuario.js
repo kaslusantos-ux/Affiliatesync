@@ -9,7 +9,7 @@
   var baseAtualizadoEm = null;
   var temporizador = null;
   var pendenteSalvar = null;
-  var salvando = false;
+  var salvando = false;  var aplicarAtual = null;  var sincronizando = false;
 
   function produto(item) { return (item && (item.p || item.oferta || item)) || {}; }
   function titulo(item) {
@@ -107,9 +107,9 @@
 
   // Chamado uma vez pela leitura local da fila. Se outra conta usou este
   // aparelho, a fila do servidor da conta atual substitui a local.
-  function iniciar(opcoes) {
-    if (iniciado || !opcoes) return;
-    iniciado = true;
+  function sincronizarTempoReal(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=limpar(r.dados.fila||[]);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativado(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=limpar(r.dados.fila||[]);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoReal(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=limpar(r.dados.fila||[]);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativadoDesativado(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=limpar(r.dados.fila||[]);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativado() {     if (!pronto || sincronizando || salvando || pendenteSalvar || document.hidden) return;     sincronizando = true;     pedir('GET').then(function (r) {       if (!r.ok || !r.dados || !r.dados.atualizadoEm) return;       if (r.dados.atualizadoEm === baseAtualizadoEm) return;       baseAtualizadoEm = r.dados.atualizadoEm;       var fila = limpar(r.dados.fila || []);       try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}       if (window.renderFilaAprovadas) window.renderFilaAprovadas();       if (window.loteAtualAtualizar) window.loteAtualAtualizar();     }).catch(function () {}).then(function () { sincronizando = false; });   }    function iniciar(opcoes) {
+    }  function iniciar(opcoes) {    if (iniciado || !opcoes) return;
+    iniciado = true;     aplicarAtual = opcoes.aplicar || null;     setInterval(sincronizarTempoReal, 5000);
     var local = [];
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
     pedir('GET').then(function (r) {
