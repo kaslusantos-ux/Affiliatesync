@@ -15,3 +15,39 @@
     img[alt='Logo oficial do AffiliateSync'] { width: min(220px, 90%) !important; }
   }
 }
+
+/* Garimpo notebook (Lucas 19/12/2026): mesmo padrao do tablet, isolado aqui:
+   Buscar pela loja abaixo do Buscar pelo link, alinhado a direita sob ele,
+   mesma largura/altura/fonte; Nome da loja a esquerda na mesma linha. */
+@media (min-width:1181px) and (pointer:fine), (min-width:1367px) {
+  #garimpoRealTopo { --garimpo-acao-largura:196px; --garimpo-acao-altura:56px; }
+  #garimpoRealTopo .campo-link {
+    display:flex !important; flex-direction:row !important; flex-wrap:nowrap !important;
+    align-items:stretch !important; gap:10px !important; width:100% !important;
+    box-sizing:border-box !important; margin:12px 0 10px !important;
+  }
+  #garimpoRealTopo div:has(> #garimpoLojaNome) {
+    display:flex !important; flex-direction:row !important; flex-wrap:wrap !important;
+    align-items:stretch !important; gap:10px !important; width:100% !important;
+    box-sizing:border-box !important; margin-top:0 !important;
+  }
+  #linkOfertaGarimpo, #garimpoLojaNome {
+    flex:1 1 auto !important; width:auto !important; min-width:0 !important;
+    height:var(--garimpo-acao-altura) !important; min-height:var(--garimpo-acao-altura) !important;
+    padding:0 14px !important; margin:0 !important; font-size:16px !important;
+    box-sizing:border-box !important; border-radius:14px !important;
+  }
+  #garimpoLojaNome { order:1 !important; }
+  #garimpoRealTopo .campo-link > button,
+  #garimpoRealTopo div:has(> #garimpoLojaNome) > button {
+    flex:0 0 var(--garimpo-acao-largura) !important;
+    width:var(--garimpo-acao-largura) !important; max-width:var(--garimpo-acao-largura) !important;
+    height:var(--garimpo-acao-altura) !important; min-height:var(--garimpo-acao-altura) !important;
+    padding:0 14px !important; margin:0 !important; font-size:16px !important;
+    font-weight:700 !important; line-height:1.2 !important; white-space:nowrap !important;
+    box-sizing:border-box !important; border-radius:14px !important;
+    display:inline-flex !important; align-items:center !important; justify-content:center !important; gap:6px !important;
+  }
+  #garimpoRealTopo div:has(> #garimpoLojaNome) > button { order:2 !important; }
+  #garimpoLojaResultados { order:3 !important; flex:1 1 100% !important; width:100% !important; }
+}
