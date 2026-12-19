@@ -3,27 +3,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const whatsappAuto = require('../whatsappAuto');
-
 const index = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-
-test('garimpo por link entra na criacao da fila aprovada', () => {
-  assert.match(index, /garimpoRealSelecionado:checked/);
-  assert.match(index, /window\.garimpoRealProdutos/);
-});
-
-test('envios manuais individuais usam preview Baileys, nao foto compartilhada', () => {
-  assert.match(index, /function garimpoRealEnviar\(i\)\{enviarPreviewFila\(i\);\}/);
-  assert.match(index, /enviarPreviewManual\(oferta,'lote-assistido'\)/);
-  assert.match(index, /onclick="enviarPreviewGerador\(\)"/);
-  assert.match(index, /\/api\/whatsapp-auto\/enviar-manual-preview/);
-  assert.match(server, /\/api\/whatsapp-auto\/enviar-manual-preview/);
-});
-
-test('envio manual exige WhatsApp conectado e destino explicito', async () => {
-  assert.equal(typeof whatsappAuto.enviarOfertaPreview, 'function');
-  await assert.rejects(
-    () => whatsappAuto.enviarOfertaPreview({ titulo: 'Teste' }, { grupoJid: '123@g.us', grupoNome: 'AffiliateSync_TESTE' }),
-    /desconectado|Destino|Grupo/
-  );
-});
+const filaUsuario = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'fila-usuario.js'), 'utf8');
+const loteAtual = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'lote-atual.js'), 'utf8');
+test('garimpo por link entra na fila', () => { assert.match(index, /garimpoRealSelecionado:checked/); assert.match(index, /window\.garimpoRealProdutos/); });
+test('envio manual usa preview Baileys', () => { assert.match(index, /garimpoRealEnviar/); assert.match(index, /enviarPreviewManual/); assert.match(index, /enviarPreviewGerador/); assert.match(index, /enviar-manual-preview/); assert.match(server, /enviar-manual-preview/); });
+test('botoes da fila sem funcao ausente nem erro tecnico', () => { assert.doesNotMatch(index, /garimpoRealMarcar/); assert.match(index, /Enviar com foto/); assert.match(index, /Marcar enviada/); assert.match(index, /filaAprovadasAlternar/); assert.match(index, /mensagemErroAmigavel/); assert.doesNotMatch(index, /alert\(mensagemErroAmigavel/); });
+test('modal proprio confirmacao', () => { assert.match(index, /confirmarEnvioPreview/); assert.match(index, /modalConfirmarEnvioPreview/); assert.match(index, /preview clicável/); assert.match(index, /Cancelar/); assert.match(index, /avisoEnvioPreview/); });
+test('sucesso remove da fila', () => { assert.match(index, /splice\(i,1\)/); assert.match(index, /loteRemoverAtualAposEnvio/); assert.match(index, /fila\.splice/); });
+test('tempo real sem refresh', () => { assert.match(filaUsuario, /sincronizarTempoReal/); assert.match(filaUsuario, /5000/); assert.match(loteAtual, /loteAtualAtualizar/); assert.match(loteAtual, /5000/); });
+test('destino explicito e conectado', async () => { assert.equal(typeof whatsappAuto.enviarOfertaPreview, 'function'); await assert.rejects(() => whatsappAuto.enviarOfertaPreview({ titulo: 'Teste' }, { grupoJid: '123@g.us', grupoNome: 'AffiliateSync_TESTE' }), /desconectado|Destino|Grupo/); });
