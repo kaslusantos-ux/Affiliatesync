@@ -9103,7 +9103,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarContatos(valor) {
             estadoContatos.busca = valor;
             clearTimeout(buscaContatosTimer);
-            buscaContatosTimer = setTimeout(() => {
+            buscaContatosTimer = setTimeout(async () => {
                 salvarContatosStorage();
                 renderizarContatos();
                 const campo = $("contactsSearch");
@@ -9724,7 +9724,7 @@ select option{background:#171233;color:#f8fafc}
             if (!contato || contato.status === "blocked") return;
             if (contato.status === "unsubscribed" && await naoConfirmouCaixinha("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
             abrirFormularioContato(id);
-            setTimeout(() => {
+            setTimeout(async () => {
                 if ($("contactHasConsent")) {
                     $("contactHasConsent").checked = true;
                     alternarCamposConsentimento(true);
@@ -18194,7 +18194,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarTemplatesWhatsApp(valor) {
             estadoTemplatesWhatsApp.busca = valor;
             clearTimeout(templateBuscaTimer);
-            templateBuscaTimer = setTimeout(() => {
+            templateBuscaTimer = setTimeout(async () => {
                 salvarTemplatesWhatsApp();
                 renderizarTemplatesWhatsApp();
                 const campo = $("waTemplateSearch");
@@ -18285,7 +18285,7 @@ select option{background:#171233;color:#f8fafc}
             mudarAba("lotes");
             loteEmEdicao=null;
             estadoLotes.aba="create";
-            setTimeout(()=>{renderizarCentralLotes();const formTemplate=document.querySelector('#batchesCreateForm select[name="template"], [name="template"]');if(formTemplate)formTemplate.value=id;},0);
+            setTimeout(async()=>{renderizarCentralLotes();const formTemplate=document.querySelector('#batchesCreateForm select[name="template"], [name="template"]');if(formTemplate)formTemplate.value=id;},0);
         }
 
         function duplicarTemplateWhatsApp(id) {
@@ -18576,7 +18576,7 @@ select option{background:#171233;color:#f8fafc}
 
         function atualizarPreviaTemplateWhatsApp() {
             clearTimeout(templatePreviewTimer);
-            templatePreviewTimer = setTimeout(()=>{
+            templatePreviewTimer = setTimeout(async()=>{
                 const template = templatesWhatsApp.find((item)=>item.id===estadoTemplatesWhatsApp.templateEmEdicao);
                 if (!template) return;
                 const container = $("waPreviewContainer");
@@ -19293,7 +19293,7 @@ select option{background:#171233;color:#f8fafc}
                     renderizarWebhooks();
                     atualizarProgressoWebhook(100, "Duplicado identificado.");
                     mostrarFeedbackSimuladorWebhook("Evento duplicado identificado e ignorado.");
-                    setTimeout(() => {
+                    setTimeout(async () => {
                         atualizarProgressoWebhook(0, "");
                     }, 700);
                     return;
@@ -19328,7 +19328,7 @@ select option{background:#171233;color:#f8fafc}
                 console.error("Erro técnico na geração de evento webhook:", erro?.name || "Error");
             }
 
-            setTimeout(() => {
+            setTimeout(async () => {
                 const progresso = document.getElementById("webhookSimulationProgress");
                 const barra = document.getElementById("webhookSimulationProgressBar");
                 const rotulo = document.getElementById("webhookSimulationProgressText");
@@ -19786,7 +19786,7 @@ select option{background:#171233;color:#f8fafc}
             const visual = Math.min(900, Math.max(250, 250 + Number(lote.intervaloSegundos || 20) * 20));
             lote.progresso.processando = 1;
             lote.atualizadoEm = new Date().toISOString();
-            timeoutProcessamento = setTimeout(() => {
+            timeoutProcessamento = setTimeout(async () => {
                 timeoutProcessamento = null;
                 if (!lote || lote.status !== "processing") return;
                 let erro = null;
@@ -19831,7 +19831,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarProdutosLotes(valor) {
             estadoLotes.produtoBusca = valor;
             clearTimeout(buscaProdutosLotesTimer);
-            buscaProdutosLotesTimer = setTimeout(() => {
+            buscaProdutosLotesTimer = setTimeout(async () => {
                 salvarDadosLotes();
                 renderizarCentralLotes();
                 const campo = $("batchProductSearch");
@@ -20570,7 +20570,7 @@ function gerarConteudosLote(lote) {
             );
         }
 
-        function mudarAba(pagina) {
+        async function mudarAba(pagina) {
             if (pagina !== "webhooks") limparTimerWebhook();
             fecharMenuConta();
             if (
@@ -21812,7 +21812,7 @@ var criadaAgora=false;if(!sec){criadaAgora=true;sec=document.createElement('sect
 if(sec.parentNode!==main)main.appendChild(sec);
 sec.style.display='';if(criadaAgora){if(typeof renderFilaAprovadas==='function')renderFilaAprovadas();if(typeof renderNichos==='function')renderNichos('garimpoNichos','garimpo');}
 }new MutationObserver(injetarGarimpoReal).observe(document.body,{childList:true,subtree:true});injetarGarimpoReal();
-</script><script>function abrirBuscaShopee(){if(typeof abrirGerador===String.fromCharCode(102,117,110,99,116,105,111,110))abrirGerador();setTimeout(()=>{const el=document.getElementById(String.fromCharCode(98,117,115,99,97,83,104,111,112,101,101));if(el){el.scrollIntoView({behavior:String.fromCharCode(115,109,111,111,116,104),block:String.fromCharCode(99,101,110,116,101,114)});el.focus()}},150)}</script><script>
+</script><script>function abrirBuscaShopee(){if(typeof abrirGerador===String.fromCharCode(102,117,110,99,116,105,111,110))abrirGerador();setTimeout(async()=>{const el=document.getElementById(String.fromCharCode(98,117,115,99,97,83,104,111,112,101,101));if(el){el.scrollIntoView({behavior:String.fromCharCode(115,109,111,111,116,104),block:String.fromCharCode(99,101,110,116,101,114)});el.focus()}},150)}</script><script>
 function buscarTopoShopee(){var inp=document.getElementById('buscaTopo');var termo=inp?inp.value.trim():'';if(!termo){if(inp){inp.focus();inp.placeholder='Digite um produto para buscar na Shopee...';}return;}if(typeof mudarAba==='function')mudarAba('garimpo');setTimeout(function(){var t=document.getElementById('garimpoRealTermo');if(t)t.value=termo;if(typeof garimpoRealBuscar==='function')garimpoRealBuscar();var sec=document.getElementById('garimpoRealTopo');if(sec)sec.scrollIntoView({behavior:'smooth',block:'start'});},80);}
 function limparBuscaTopo(){var r=document.getElementById('garimpoRealResultados');if(r)r.innerHTML='';var st=document.getElementById('garimpoRealStatus');if(st)st.textContent='';var t=document.getElementById('garimpoRealTermo');if(t)t.value='';}
 (function(){if(typeof marcarCamposOnboarding==='function'){var orig=marcarCamposOnboarding;marcarCamposOnboarding=function(erros){orig(erros);if(erros&&erros.some(function(e){return /canal/i.test(e);})){var boxes=document.querySelectorAll('input[name="onbChannel"]');boxes.forEach(function(c){var l=c.closest('label');if(l)l.classList.add('onboarding-field-error');});if(boxes.length){boxes[0].scrollIntoView({behavior:'smooth',block:'center'});boxes[0].focus({preventScroll:true});}}};}})();
