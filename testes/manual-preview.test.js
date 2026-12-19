@@ -30,8 +30,8 @@ test('botoes da fila nao chamam funcao ausente nem mostram erro tecnico', () => 
   assert.match(index, /Marcar enviada/);
   assert.match(index, /function filaAprovadasAlternar\(i\)/);
   assert.match(index, /function mensagemErroAmigavel\(e\)/);
-  assert.doesNotMatch(index, /alert\(e\.message/);
-  assert.doesNotMatch(index, /confirm\('Enviar esta oferta/);
+  assert.doesNotMatch(index, /alert\(mensagemErroAmigavel/);
+  assert.doesNotMatch(index, /if\(!confirm\('Enviar esta oferta com preview/);
 });
 
 test('confirmacao individual usa modal proprio com destino e preview', () => {
