@@ -2,34 +2,54 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const raiz = path.join(__dirname, '..');
-function arquivos(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? arquivos(p) : [p];
-  });
-}
 function ler(rel) { return fs.readFileSync(path.join(raiz, rel), 'utf8'); }
+// Arquivos vivos da interface (backups e preview nao sao telas do app).
+function vivos() {
+  const js = fs.readdirSync(path.join(raiz, 'public', 'js')).filter((n) => n.endsWith('.js')).map((n) => 'public/js/' + n);
+  return ['public/index.html', ...js];
+}
+function funcaoAntes(texto, pos) {
+  const antes = texto.slice(0, pos);
+  const re = /(async\s+)?function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+  let m, ultimo = 'sem-funcao';
+  while ((m = re.exec(antes))) ultimo = (m[1] ? 'async ' : '') + m[2];
+  return ultimo;
+}
 
 test('interface nao usa alert, confirm ou prompt do navegador', () => {
   const achados = [];
-  for (const arq of arquivos(path.join(raiz, 'public'))) {
-    if (!/\.(html|js)$/.test(arq)) continue;
-    fs.readFileSync(arq, 'utf8').split('\n').forEach((linha, i) => {
-      if (/\b(alert|confirm|prompt)\s*\(/.test(linha)) achados.push(path.relative(raiz, arq) + ':' + (i + 1) + ' ' + linha.trim().slice(0, 200));
+  for (const rel of vivos()) {
+    const texto = ler(rel);
+    texto.split('\n').forEach((linha, i) => {
+      if (/\b(alert|confirm|prompt)\s*\(/.test(linha)) {
+        const pos = texto.split('\n').slice(0, i).join('\n').length;
+        achados.push(rel + ':' + (i + 1) + ' [' + funcaoAntes(texto, pos) + '] ' + linha.trim().slice(0, 160));
+      }
     });
   }
   assert.equal(achados.length, 0, 'Use a caixinha padrao:\n' + achados.join('\n'));
 });
 
-test('caixinha padrao, Garimpo e nome completo travados', () => {
+test('scripts inline do index tem sintaxe valida', () => {
+  const html = ler('public/index.html');
+  const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+  let m, n = 0;
+  while ((m = re.exec(html))) { if (m[1].trim()) { new vm.Script(m[1]); n++; } }
+  assert.ok(n > 0, 'scripts inline');
+});
+
+test('caixinha padrao, Garimpo, nome completo e padroes travados', () => {
   const html = ler('public/index.html');
   assert.ok(html.includes('function avisoCaixinha('), 'avisoCaixinha');
   assert.ok(html.includes('function confirmarCaixinha('), 'confirmarCaixinha');
+  assert.ok(html.includes('function pedirCaixinha('), 'pedirCaixinha');
   assert.ok(html.includes('Descontinhos da Babi'), 'nome completo');
   const btnLoja = html.indexOf('onclick="buscarLojaGarimpo()">');
   const campoLoja = html.indexOf('placeholder="Nome da loja na Shopee"');
-  assert.ok(btnLoja > -1 && campoLoja > btnLoja, 'Buscar pela loja logo abaixo do Buscar pelo link e antes do campo nome da loja');
+  assert.ok(btnLoja > -1 && campoLoja > btnLoja, 'Buscar pela loja abaixo do Buscar pelo link, antes do campo nome da loja');
   for (const css of ['public/css/celular.css', 'public/css/tablet.css', 'public/css/notebook.css']) assert.ok(fs.existsSync(path.join(raiz, css)), css);
-  assert.ok(ler('docs/PADROES-APROVADOS.md').includes('Sem deploy com lote ativo'), 'documento de padroes');
+  const doc = ler('docs/PADROES-APROVADOS.md');
+  for (const trecho of ['Sem deploy com lote ativo', 'Preview clicável', 'Fila no servidor', 'Misturar', 'Busca por link', 'Destino de envio sempre explícito', 'Descontinhos da Babi']) assert.ok(doc.includes(trecho), 'doc: ' + trecho);
 });
