@@ -1,0 +1,21 @@
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("fs");
+const w = require("../whatsappUsuario");
+test("whatsapp por usuario isolado com aceite e destino proprio", async () => {
+  assert.equal(w.sessaoId("Mariana"), "usuario-mariana");
+  assert.notEqual(w.sessaoId("mariana"), w.sessaoId("lucas-barbara"));
+  assert.equal(w.podeOficial("mariana", "operador"), true);
+  assert.equal(w.podeOficial("patricia", "operador"), false);
+  assert.equal(w.podeOficial("lucas-barbara", "admin"), true);
+  assert.equal(w.destinoValido([{ id: "123@g.us" }], "123@g.us"), true);
+  assert.equal(w.destinoValido([{ id: "123@g.us" }], "999@g.us"), false);
+  assert.equal(w.destinoValido([{ id: "123@g.us" }], "5511999999999@s.whatsapp.net"), false);
+  await assert.rejects(() => w.conectar("sem-aceite-teste"), /Aceite explicito/);
+  const sessao = fs.readFileSync("sessaoCriptografada.js", "utf8");
+  assert.match(sessao, /encodeURIComponent/);
+  assert.match(sessao, /encodeURIComponent\(id\)/);
+  const ui = fs.readFileSync("public/js/whatsapp-usuario.js", "utf8");
+  assert.match(ui, /aceito o risco/);
+  assert.match(ui, /Prova em teste|prova em teste/);
+});
