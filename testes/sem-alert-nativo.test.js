@@ -36,7 +36,7 @@ test('scripts inline do index tem sintaxe valida', () => {
   const html = ler('public/index.html');
   const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
   let m, n = 0;
-  while ((m = re.exec(html))) { if (m[1].trim()) { new vm.Script(m[1], { filename: 'index-inline-' + n + '.js' }); n++; } }
+  while ((m = re.exec(html))) { if (m[1].trim()) { try { new vm.Script(m[1], { filename: 'index-inline-' + n + '.js' }); } catch (e) { assert.fail(String(e.stack || e).slice(0, 900)); } n++; } }
   assert.ok(n > 0, 'scripts inline');
 });
 
