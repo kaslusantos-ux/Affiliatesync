@@ -20,6 +20,16 @@ test('envios manuais individuais usam preview Baileys, nao foto compartilhada', 
   assert.match(server, /\/api\/whatsapp-auto\/enviar-manual-preview/);
 });
 
+test('botoes da fila nao chamam funcao ausente nem mostram erro tecnico', () => {
+  assert.doesNotMatch(index, /garimpoRealMarcar/);
+  assert.match(index, /onclick="garimpoRealEnviar\(\$\{i\}\)"[^>]*>Enviar com foto/);
+  assert.match(index, /onclick="filaAprovadasAlternar\(\$\{i\}\)"[^>]*>Marcar enviada/);
+  assert.match(index, /function filaAprovadasAlternar\(i\)/);
+  assert.match(index, /f\[i\]\.estado='enviada';filaAprovadasSalvar\(f\);renderFilaAprovadas\(\);/);
+  assert.match(index, /function mensagemErroAmigavel\(e\)/);
+  assert.doesNotMatch(index, /alert\(e\.message\|\|'Nao foi possivel enviar com preview\.'\)/);
+});
+
 test('envio manual exige WhatsApp conectado e destino explicito', async () => {
   assert.equal(typeof whatsappAuto.enviarOfertaPreview, 'function');
   await assert.rejects(
