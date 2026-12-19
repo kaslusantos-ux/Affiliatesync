@@ -29,3 +29,10 @@ Registrado a pedido do Lucas em 18/12/2026. Toda melhoria futura deve respeitar 
 - **Sem deploy com lote ativo.** Confirmar lote livre antes de merge/deploy (PR marcado `[AGUARDA LOTE]` enquanto houver lote).
 - Só merge com CI verde; depois conferir o deploy no Render e fazer prova visual (ex.: cupons sem cupom na caixinha e tela do Garimpo).
 - Prova de teste registrada no PR: testes, merge, Render e prova visual.
+
+## Garimpo — botão da loja (travado 19/12/2026, print tablet do Lucas)
+
+- Tablet e notebook (arquivos isolados `tablet.css`/`notebook.css`): **Buscar pela loja** logo abaixo do **Buscar pelo link**, alinhado à direita sob ele, mesma largura (196px), altura (56px) e fonte (16px); nunca faixa de largura total.
+- Campo **Nome da loja** à esquerda, na mesma linha do botão da loja; campos do link e da loja uniformes (56px).
+- Celular (≤640px, `celular.css`) preservado: botões empilhados em largura total.
+- Nome **Descontinhos da Babi** completo preservado. Teste: `testes/garimpo-botao-loja.test.js`.
