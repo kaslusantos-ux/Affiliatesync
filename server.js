@@ -5,7 +5,7 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
  * Desenvolvido para o Descontinhos da Babi
 */
 const express = require('express');
-const whatsappAuto = require('./whatsappAuto');const filaUsuario = require('./filaUsuario'); const loteAtual = require('./loteAtual'); const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
+const whatsappUsuario = require('./whatsappUsuario'); const whatsappAuto = require('./whatsappAuto');const filaUsuario = require('./filaUsuario'); const loteAtual = require('./loteAtual'); const loteEstado = require('./loteEstado');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const { criarVerificador } = require('./recheckPreco');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');

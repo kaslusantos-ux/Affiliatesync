@@ -54,7 +54,7 @@ function descriptografar(pacote, chave) {
 }
 
 
-function criarRepositorioSessao(opcoes) {
+function criarRepositorioSessao(opcoes) { const id = String((opcoes || {}).id || "principal").replace(/[^a-z0-9_-]/gi, "").slice(0, 60) || "principal";
   const opts = opcoes || {};
   const fonte = opts.env || process.env;
   // Mesma normalizacao do lote: a SUPABASE_URL do Render pode vir com
@@ -85,16 +85,16 @@ function criarRepositorioSessao(opcoes) {
   }
   return {
     async carregarPacote() {
-      const linhas = await chamar("whatsapp_sessao?id=eq.principal&select=pacote", "GET");
+      const linhas = await chamar("whatsapp_sessao?id=eq." + encodeURIComponent(id) + "&select=pacote", "GET");
       return linhas && linhas[0] ? linhas[0].pacote : null;
     },
     async salvarPacote(pacote) {
       await chamar("whatsapp_sessao", "POST",
-        { id: "principal", pacote, atualizado_em: new Date().toISOString() },
+        { id, pacote, atualizado_em: new Date().toISOString() },
         "resolution=merge-duplicates,return=minimal");
     },
     async apagar() {
-      await chamar("whatsapp_sessao?id=eq.principal", "DELETE", undefined, "return=minimal");
+      await chamar("whatsapp_sessao?id=eq." + encodeURIComponent(id), "DELETE", undefined, "return=minimal");
     }
   };
 }
