@@ -5,7 +5,6 @@ const path = require('node:path');
 const vm = require('node:vm');
 const raiz = path.join(__dirname, '..');
 function ler(rel) { return fs.readFileSync(path.join(raiz, rel), 'utf8'); }
-// Arquivos vivos da interface (backups e preview nao sao telas do app).
 function vivos() {
   const js = fs.readdirSync(path.join(raiz, 'public', 'js')).filter((n) => n.endsWith('.js')).map((n) => 'public/js/' + n);
   return ['public/index.html', ...js];
@@ -23,10 +22,7 @@ test('interface nao usa alert, confirm ou prompt do navegador', () => {
   for (const rel of vivos()) {
     const texto = ler(rel);
     texto.split('\n').forEach((linha, i) => {
-      if (/\b(alert|confirm|prompt)\s*\(/.test(linha)) {
-        const pos = texto.split('\n').slice(0, i).join('\n').length;
-        achados.push(rel + ':' + (i + 1) + ' [' + funcaoAntes(texto, pos) + '] ' + linha.trim().slice(0, 160));
-      }
+      if (/\b(alert|confirm|prompt)\s*\(/.test(linha)) achados.push(rel + ':' + (i + 1) + ' ' + linha.trim().slice(0, 160));
     });
   }
   assert.equal(achados.length, 0, 'Use a caixinha padrao:\n' + achados.join('\n'));
@@ -34,6 +30,15 @@ test('interface nao usa alert, confirm ou prompt do navegador', () => {
 
 test('scripts inline do index tem sintaxe valida', () => {
   const html = ler('public/index.html');
+  const naoAsync = [];
+  html.split('\n').forEach((linha, i) => {
+    if (/await (confirmar|pedir)Caixinha\(/.test(linha)) {
+      const pos = html.split('\n').slice(0, i).join('\n').length;
+      const f = funcaoAntes(html, pos);
+      if (!f.startsWith('async ')) naoAsync.push((i + 1) + ' [' + f + '] ' + linha.trim().slice(0, 140));
+    }
+  });
+  assert.equal(naoAsync.length, 0, 'Funcoes com await da caixinha precisam ser async:\n' + naoAsync.join('\n'));
   const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
   let m, n = 0;
   while ((m = re.exec(html))) { if (m[1].trim()) { try { new vm.Script(m[1], { filename: 'index-inline-' + n + '.js' }); } catch (e) { assert.fail(String(e.stack || e).slice(0, 900)); } n++; } }
