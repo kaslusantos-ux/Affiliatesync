@@ -10275,7 +10275,7 @@ select option{background:#171233;color:#f8fafc}
             if (buscaLinks) {
                 buscaLinks.addEventListener(
                     "input",
-                    debounce((evento) => {
+                    debounce(async (evento) => {
                         filtrosLinks.busca =
                             evento.target.value;
                         atualizarResultadosLinks();
@@ -10971,7 +10971,7 @@ select option{background:#171233;color:#f8fafc}
                 new FileReader();
 
             leitor.onload =
-                (evento) => {
+                async (evento) => {
                     const texto =
                         String(
                             evento.target.result || ""
@@ -15201,7 +15201,7 @@ select option{background:#171233;color:#f8fafc}
             const leitor =
                 new FileReader();
             leitor.onload =
-                (evento) => {
+                async (evento) => {
                     let importado;
                     try {
                         importado =
@@ -17083,7 +17083,7 @@ select option{background:#171233;color:#f8fafc}
             if (busca) {
                 busca.addEventListener(
                     "input",
-                    debounce((evento) => {
+                    debounce(async (evento) => {
                         filtrosGarimpo.busca =
                             evento.target.value;
                         atualizarResultadosGarimpo();
@@ -20613,7 +20613,7 @@ function gerarConteudosLote(lote) {
 
             campo.addEventListener(
                 "input",
-                (evento) => {
+                async (evento) => {
                     buscaAtual =
                         evento.target.value;
 
@@ -21367,7 +21367,7 @@ async function gerarOferta() {
                 (modal) => {
                     modal.addEventListener(
                         "click",
-                        (evento) => {
+                        async (evento) => {
                             if (
                                 evento.target ===
                                 modal
@@ -21383,7 +21383,7 @@ async function gerarOferta() {
 
         document.addEventListener(
             "keydown",
-            (evento) => {
+            async (evento) => {
                 if (
                     evento.key ===
                     "Escape"
