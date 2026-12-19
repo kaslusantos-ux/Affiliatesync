@@ -33,7 +33,7 @@ test('scripts inline do index tem sintaxe valida', () => {
   const naoAsync = [];
   html.split('\n').forEach((linha, i) => {
     if (/await (confirmar|pedir)Caixinha\(/.test(linha)) {
-      const pos = html.split('\n').slice(0, i).join('\n').length;
+      const pos = html.split('\n').slice(0, i).join('\n').length + 1 + linha.indexOf('await');
       const f = funcaoAntes(html, pos);
       if (!f.startsWith('async ')) naoAsync.push((i + 1) + ' [' + f + '] ' + linha.trim().slice(0, 140));
     }
