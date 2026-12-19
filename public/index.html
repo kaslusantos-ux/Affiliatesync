@@ -18474,7 +18474,7 @@ select option{background:#171233;color:#f8fafc}
             if (arquivo.size > 1024*1024) { mostrarModal("Arquivo grande","<p>O arquivo deve ter no máximo 1 MB.</p>"); return; }
             if (!arquivo.name.toLowerCase().endsWith(".json") && arquivo.type !== "application/json") { mostrarModal("Formato inválido","<p>Selecione somente arquivos JSON.</p>"); return; }
             const leitor = new FileReader();
-            leitor.onload = () => {
+            leitor.onload = async () => {
                 let dados;
                 try { dados = JSON.parse(String(leitor.result)); }
                 catch (_) { mostrarModal("JSON inválido","<p>Não foi possível analisar o arquivo.</p>"); return; }
@@ -22140,7 +22140,7 @@ function abrirCadastroUsuario(modo){
   +'<button type="button" class="btn-sec" style="flex:1;min-height:52px" onclick="fecharCadastroUsuario()">Cancelar</button></div></div>';
  document.body.appendChild(div);
  var arq=document.getElementById('cadLogoArquivo');
- arq.addEventListener('change',function(){var f=arq.files&&arq.files[0];if(!f)return;var r=new FileReader();r.onload=function(){document.getElementById('cadLogo').value=String(r.result||'');};r.readAsDataURL(f);});
+ arq.addEventListener('change',function(){var f=arq.files&&arq.files[0];if(!f)return;var r=new FileReader();r.onload=async function(){document.getElementById('cadLogo').value=String(r.result||'');};r.readAsDataURL(f);});
 }
 function mostrarOnboardingSeguro(etapa){abrirCadastroUsuario(etapa===1?1:0);}
 function salvarCadastroUsuario(modo){
