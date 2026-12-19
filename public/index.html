@@ -7781,7 +7781,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         function abrirImportarMarcaWhiteLabel() { const input=$("brandJsonInput"); if(input) input.click(); }
-        function importarMarcaWhiteLabel(input) {
+        async function importarMarcaWhiteLabel(input) {
             const arquivo=input?.files?.[0]; if(!arquivo) return;
             if(arquivo.size>1024*1024){mostrarModal("Importação rejeitada","<p>O arquivo deve ter no máximo 1 MB.</p>");input.value="";return;}
             if(!arquivo.name.toLowerCase().endsWith(".json")){mostrarModal("Importação rejeitada","<p>Selecione somente JSON.</p>");input.value="";return;}
@@ -8329,7 +8329,7 @@ select option{background:#171233;color:#f8fafc}
         async function trocarSecaoConfiguracoes(secao) {
             if (
                 secao !== secaoConfiguracoes &&
-                !confirmarSaidaConfiguracoes()
+                !(await confirmarSaidaConfiguracoes())
             ) {
                 return;
             }
@@ -9191,7 +9191,7 @@ select option{background:#171233;color:#f8fafc}
             if (alvo) alvo.innerHTML = `<strong>${resultado.elegivel ? "Elegível" : "Não elegível"}</strong><ul>${resultado.motivos.map(motivo => `<li>${escaparHTML(motivo)}</li>`).join("")}</ul>`;
         }
 
-        function confirmarRestaurarContatos() {
+        async function confirmarRestaurarContatos() {
             if (!await confirmarCaixinha("Restaurar os dados demonstrativos dos contatos e consentimentos?")) return;
             contatos = gerarContatosDemonstrativos();
             historicoContatos = [];
@@ -9646,7 +9646,7 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function adicionarTagSelecionados() {
+        async function adicionarTagSelecionados() {
             if (!estadoContatos.selecionados.length) return;
             const tag = await pedirCaixinha("Informe a tag demonstrativa:");
             if (!tag) return;
@@ -9672,7 +9672,7 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function bloquearContato(id, emLote = false) {
+        async function bloquearContato(id, emLote = false) {
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const motivo = emLote ? "Bloqueio demonstrativo em lote" : await pedirCaixinha("Informe o motivo do bloqueio:");
@@ -9686,7 +9686,7 @@ select option{background:#171233;color:#f8fafc}
             if (!emLote) renderizarContatos();
         }
 
-        function desbloquearContato(id) {
+        async function desbloquearContato(id) {
             if (!await confirmarCaixinha("Desbloquear este contato? Os consentimentos não serão reativados automaticamente.")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
@@ -9700,7 +9700,7 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function descadastrarContato(id, emLote = false) {
+        async function descadastrarContato(id, emLote = false) {
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const motivo = emLote ? "Descadastro demonstrativo em lote" : await pedirCaixinha("Informe o motivo do descadastro:");
@@ -9719,7 +9719,7 @@ select option{background:#171233;color:#f8fafc}
             if (!emLote) renderizarContatos();
         }
 
-        function registrarConsentimentoContato(id) {
+        async function registrarConsentimentoContato(id) {
             const contato = contatos.find(item => item.id === id);
             if (!contato || contato.status === "blocked") return;
             if (contato.status === "unsubscribed" && !await confirmarCaixinha("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
@@ -9738,7 +9738,7 @@ select option{background:#171233;color:#f8fafc}
             abrirFormularioContato(id);
         }
 
-        function revogarConsentimentoContato(id) {
+        async function revogarConsentimentoContato(id) {
             if (!await confirmarCaixinha("Revogar todos os consentimentos ativos deste contato?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
@@ -9756,7 +9756,7 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function tornarDestinatarioTeste(id) {
+        async function tornarDestinatarioTeste(id) {
             if (!await confirmarCaixinha("Transformar este contato em destinatário de teste demonstrativo?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
@@ -10535,7 +10535,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function pausarLink(id) {
+        async function pausarLink(id) {
             const link =
                 linksAfiliados.find(
                     (item) =>
@@ -10602,7 +10602,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function excluirLink(id) {
+        async function excluirLink(id) {
             const link =
                 linksAfiliados.find(
                     (item) =>
@@ -10639,7 +10639,7 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function restaurarLinksDemonstrativos() {
+        async function restaurarLinksDemonstrativos() {
             if (
                 await confirmarCaixinha(
                     "Restaurar os 20 links demonstrativos? Os links atuais serão substituídos."
@@ -13874,7 +13874,7 @@ select option{background:#171233;color:#f8fafc}
             atualizarResultadosCupons();
         }
 
-        function excluirCupom(id) {
+        async function excluirCupom(id) {
             const cupom = cupons.find((item) => item.id === id);
             if (!cupom) {
                 mostrarModal("Cupom não encontrado", "<p>O cupom solicitado não está mais disponível.</p>");
@@ -14999,7 +14999,7 @@ select option{background:#171233;color:#f8fafc}
                 false;
         }
 
-        function descartarConfiguracoes() {
+        async function descartarConfiguracoes() {
             if (
                 alteracoesConfiguracoes &&
                 !await confirmarCaixinha(
@@ -15168,7 +15168,7 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function importarConfiguracoes(input) {
+        async function importarConfiguracoes(input) {
             const arquivo =
                 input.files?.[0];
             if (
@@ -15315,7 +15315,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function restaurarConfiguracoesPadrao() {
+        async function restaurarConfiguracoesPadrao() {
             if (
                 !await confirmarCaixinha(
                     "Restaurar somente a chave affiliatesync_settings? Produtos, cupons, links, estatísticas e dados demonstrativos não serão apagados."
@@ -15349,7 +15349,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function limparDadosLinks() {
+        async function limparDadosLinks() {
             if (
                 !await confirmarCaixinha(
                     "Apagar somente os dados demonstrativos de Links? Serão removidas affiliatesync_links_data e affiliatesync_links_state."
@@ -15373,7 +15373,7 @@ select option{background:#171233;color:#f8fafc}
             atualizarTamanhoStorage();
         }
 
-        function limparDadosCupons() {
+        async function limparDadosCupons() {
             if (
                 !await confirmarCaixinha(
                     "Apagar somente os dados demonstrativos de Cupons? Serão removidas affiliatesync_coupons_data e affiliatesync_coupons_state."
@@ -15404,7 +15404,7 @@ select option{background:#171233;color:#f8fafc}
             atualizarTamanhoStorage();
         }
 
-        function limparPreferenciasFiltros() {
+        async function limparPreferenciasFiltros() {
             if (
                 !await confirmarCaixinha(
                     "Limpar preferências e filtros locais? Dados de Links, Cupons, produtos e estatísticas não serão apagados."
@@ -17139,7 +17139,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function rejeitarResultadoGarimpo(id, motivoInformado = null) {
+        async function rejeitarResultadoGarimpo(id, motivoInformado = null) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado) {
@@ -17191,7 +17191,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function aprovarResultadosSelecionados() {
+        async function aprovarResultadosSelecionados() {
             const ids =
                 obterIdsSelecionadosVisiveisGarimpo();
             if (!ids.length) {
@@ -17220,7 +17220,7 @@ select option{background:#171233;color:#f8fafc}
             mostrarModal("Aprovações registradas", `<p>${ids.length} decisão(ões) manual(is) registrada(s).</p>`);
         }
 
-        function rejeitarResultadosSelecionados() {
+        async function rejeitarResultadosSelecionados() {
             const ids =
                 obterIdsSelecionadosVisiveisGarimpo();
             if (!ids.length) {
@@ -17281,7 +17281,7 @@ select option{background:#171233;color:#f8fafc}
             return "whatsapp";
         }
 
-        function adicionarNaFilaGarimpo(id, confirmar = false) {
+        async function adicionarNaFilaGarimpo(id, confirmar = false) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado) {
@@ -17321,7 +17321,7 @@ select option{background:#171233;color:#f8fafc}
             return salvarAlteracaoResultadoGarimpo(resultado);
         }
 
-        function removerDaFilaGarimpo(id) {
+        async function removerDaFilaGarimpo(id) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado || !resultadoEstaNaFila(resultado)) {
@@ -17410,7 +17410,7 @@ select option{background:#171233;color:#f8fafc}
             salvarDadosGarimpoComAviso();
         }
 
-        function selecionarLoteGarimpo(ids, confirmar = true) {
+        async function selecionarLoteGarimpo(ids, confirmar = true) {
             const selecionados =
                 ids.filter((id) =>
                     obterItensFilaGarimpo().some(
@@ -20576,7 +20576,7 @@ function gerarConteudosLote(lote) {
             if (
                 paginaAtual === "configuracoes" &&
                 pagina !== "configuracoes" &&
-                !confirmarSaidaConfiguracoes()
+                !(await confirmarSaidaConfiguracoes())
             ) {
                 return;
             }
@@ -21795,7 +21795,7 @@ function renderFilaAprovadas(confirmacao){
   }).join('')+(window.__paginaAtual==='lotes'?'<div id="whatsappAutoBox"></div>':'<div class="fila-auto" style="border:1px solid #e5e7eb;border-radius:14px;padding:14px;margin:14px 0"><strong>🤖 Envio automático em lote</strong><p>Ele fica em <strong>Lotes</strong>, junto da montagem do lote, para não repetir nas telas.</p><button type="button" class="btn-sec" style="min-height:48px" onclick="mudarAba(\'lotes\')">Ir para Lotes e enviar</button></div>');if(window.__paginaAtual==='lotes')setTimeout(whatsappAutoRender,0);
 }
 function filaAprovadasAlternar(i){var f=filaAprovadasLer();if(f[i])f[i].estado=f[i].estado==='enviada'?'pendente':'enviada';filaAprovadasSalvar(f);renderFilaAprovadas();}
-function filaAprovadasRemover(i){var f=filaAprovadasLer();f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}
+async function filaAprovadasRemover(i){var f=filaAprovadasLer();f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}
 async function filaAprovadasLimpar(){if(await confirmarCaixinha('Limpar toda a Fila de ofertas aprovadas deste aparelho?')){filaAprovadasSalvar([]);renderFilaAprovadas();}}
 async function garimpoRealCriarFila(){const sel=[...document.querySelectorAll('.garimpoRealSel:checked')].map(e=>(window.garimpoReal||[])[Number(e.value)]).filter(Boolean);document.querySelectorAll('.garimpoRealSelecionado:checked').forEach(e=>{const p=(window.garimpoRealProdutos||[])[Number(e.dataset.idx)];if(p&&!sel.some(x=>(x.productLink||x.offerLink)===(p.productLink||p.offerLink)))sel.push(p);});const st=document.getElementById('garimpoRealStatus');if(!sel.length){st.textContent='Selecione ao menos um produto para criar a fila de aprovados.';st.scrollIntoView({behavior:'smooth',block:'center'});return;}st.textContent='Gerando links curtos reais...';const novas=[];for(const p of sel){let link=p.offerLink||p.productLink;try{const r=await fetch('/api/shopee/encurtar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({originUrl:p.productLink})});const d=await r.json();if(d.shortLink)link=d.shortLink;}catch(e){}const orig=p.priceDiscountRate?(p.price/(1-p.priceDiscountRate/100)):0;const msg='🔥 '+p.productName+'\n'+(orig?'De R$ '+orig.toFixed(2).replace('.',',')+' por ':'Por ')+'R$ '+Number(p.price).toFixed(2).replace('.',',')+(p.priceDiscountRate?' ('+p.priceDiscountRate+'% OFF)':'')+'\n'+link;const cupSel=document.getElementById('garimpoCupom');const cupTxt=cupSel&&cupSel.value?'\n🎟️ Cupom: '+cupSel.value:'';novas.push({p:p,msg:limparMensagemOferta(msg)+cupTxt,estado:'pendente',criadaEm:new Date().toISOString()});}const fila=filaAprovadasLer().concat(novas);filaAprovadasSalvar(fila);st.textContent='Fila criada com '+novas.length+' ofertas.';renderFilaAprovadas('Fila criada com '+novas.length+' ofertas. Elas estao logo abaixo, na Fila de ofertas aprovadas — revise e envie uma por uma.');const box=document.getElementById('garimpoRealFila');if(box)box.scrollIntoView({behavior:'smooth',block:'start'});}
 function garimpoRealEnviar(i){enviarPreviewFila(i);}
