@@ -5219,7 +5219,7 @@ select option{background:#171233;color:#f8fafc}
 .stats-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0}.stat-card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:18px}.stat-label{opacity:.75}.stat-value{font-size:34px;font-weight:900;margin:6px 0}.dashboard-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.chart-container{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:18px}@media(max-width:1024px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.dashboard-grid{grid-template-columns:1fr!important}}</style>
 </head>
 
-<body><script>/* Caixinha padrao AffiliateSync: todas notificacoes, avisos, erros e confirmacoes. */ var caixinhaFila=[],caixinhaAberta=false; function caixinhaClara(m){m=String(m==null?'':m).trim();if(!m)return 'Algo não deu certo. Tente novamente em instantes.';m=m.replace(/^Error:\s*/i,'').replace(/snapshot/gi,'cópia guardada');if(/failed to fetch|networkerror|http\s?\d|status\s?\d|undefined|typeerror|syntaxerror|\{.*\}|<html/i.test(m))return 'Algo não deu certo. Tente novamente em instantes.';return m;} function caixinhaTitulo(m){return /erro|falh|não foi|nao foi|inválid/i.test(m)?'Ops!':(/sucesso|pronto|enviado|salvo|criado|importad/i.test(m)?'Pronto!':'Aviso');} function caixinhaMostrar(item){caixinhaAberta=true;var o=document.createElement('div');o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,6,23,.72)'; var c=document.createElement('div');c.style.cssText='width:100%;max-width:420px;background:linear-gradient(160deg,#1e1b4b,#111827 55%,#0c2a4d);border:1px solid rgba(167,139,250,.55);border-radius:20px;padding:22px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,.55)';var h=document.createElement('div');h.textContent=item.titulo;h.style.cssText='font-size:20px;font-weight:800;margin-bottom:10px';var p=document.createElement('div');p.textContent=item.msg;p.style.cssText='font-size:16px;line-height:1.5;white-space:pre-line;word-break:break-word';c.appendChild(h);c.appendChild(p); var inp=null;if(item.tipo==='pedir'){inp=document.createElement('input');inp.value=item.padrao||'';inp.style.cssText='width:100%;box-sizing:border-box;margin-top:14px;padding:14px;border-radius:12px;border:1px solid rgba(167,139,250,.6);background:#0f172a;color:#fff;font-size:16px';c.appendChild(inp);}var botoes=document.createElement('div');botoes.style.cssText='display:flex;gap:10px;margin-top:20px';var fechado=false; function fechar(v){if(fechado)return;fechado=true;document.removeEventListener('keydown',tecla);o.remove();caixinhaAberta=false;item.resolver(v);caixinhaProxima();}function botao(txt,principal,valor){var b=document.createElement('button');b.type='button';b.textContent=txt;b.style.cssText='flex:1;min-height:52px;padding:14px;border-radius:14px;font-size:16px;font-weight:700;cursor:pointer;'+(principal?'border:0;color:#fff;background:linear-gradient(90deg,#7c3aed,#2563eb)':'border:1px solid rgba(148,163,184,.6);color:#e2e8f0;background:transparent');b.onclick=function(){fechar(item.tipo==='pedir'&&principal?(inp?inp.value:''):valor);};return b;} if(item.tipo==='aviso'){botoes.appendChild(botao('Entendi',true,true));}else{botoes.appendChild(botao('Cancelar',false,item.tipo==='pedir'?null:false));botoes.appendChild(botao(item.tipo==='pedir'?'Confirmar':'Sim, continuar',true,true));}c.appendChild(botoes);o.appendChild(c);document.body.appendChild(o); function tecla(e){if(e.key==='Escape')fechar(item.tipo==='aviso'?true:(item.tipo==='pedir'?null:false));}document.addEventListener('keydown',tecla);o.addEventListener('click',function(e){if(e.target===o&&item.tipo==='aviso')fechar(true);});var alvo=inp||botoes.lastChild;setTimeout(function(){try{alvo.focus();if(inp)inp.select();}catch(e){}},30);}function caixinhaProxima(){if(caixinhaAberta||!caixinhaFila.length)return;caixinhaMostrar(caixinhaFila.shift());}function caixinhaEnfileirar(tipo,msg,padrao){return new Promise(function(resolver){var texto=caixinhaClara(msg);caixinhaFila.push({tipo:tipo,msg:texto,titulo:caixinhaTitulo(texto),padrao:padrao,resolver:resolver});caixinhaProxima();});}function avisoCaixinha(m){return caixinhaEnfileirar('aviso',m);}function confirmarCaixinha(m){return caixinhaEnfileirar('confirmar',m);}function pedirCaixinha(m,p){return caixinhaEnfileirar('pedir',m,p);}</script>
+<body><script>/* Caixinha padrao AffiliateSync: todas notificacoes, avisos, erros e confirmacoes. */ var caixinhaFila=[],caixinhaAberta=false; function caixinhaClara(m){m=String(m==null?'':m).trim();if(!m)return 'Algo não deu certo. Tente novamente em instantes.';m=m.replace(/^Error:\s*/i,'').replace(/snapshot/gi,'cópia guardada');if(/failed to fetch|networkerror|http\s?\d|status\s?\d|undefined|typeerror|syntaxerror|\{.*\}|<html/i.test(m))return 'Algo não deu certo. Tente novamente em instantes.';return m;} function caixinhaTitulo(m){return /erro|falh|não foi|nao foi|inválid/i.test(m)?'Ops!':(/sucesso|pronto|enviado|salvo|criado|importad/i.test(m)?'Pronto!':'Aviso');} function caixinhaMostrar(item){caixinhaAberta=true;var o=document.createElement('div');o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,6,23,.72)'; var c=document.createElement('div');c.style.cssText='width:100%;max-width:420px;background:linear-gradient(160deg,#1e1b4b,#111827 55%,#0c2a4d);border:1px solid rgba(167,139,250,.55);border-radius:20px;padding:22px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,.55)';var h=document.createElement('div');h.textContent=item.titulo;h.style.cssText='font-size:20px;font-weight:800;margin-bottom:10px';var p=document.createElement('div');p.textContent=item.msg;p.style.cssText='font-size:16px;line-height:1.5;white-space:pre-line;word-break:break-word';c.appendChild(h);c.appendChild(p); var inp=null;if(item.tipo==='pedir'){inp=document.createElement('input');inp.value=item.padrao||'';inp.style.cssText='width:100%;box-sizing:border-box;margin-top:14px;padding:14px;border-radius:12px;border:1px solid rgba(167,139,250,.6);background:#0f172a;color:#fff;font-size:16px';c.appendChild(inp);}var botoes=document.createElement('div');botoes.style.cssText='display:flex;gap:10px;margin-top:20px';var fechado=false; function fechar(v){if(fechado)return;fechado=true;document.removeEventListener('keydown',tecla);o.remove();caixinhaAberta=false;item.resolver(v);caixinhaProxima();}function botao(txt,principal,valor){var b=document.createElement('button');b.type='button';b.textContent=txt;b.style.cssText='flex:1;min-height:52px;padding:14px;border-radius:14px;font-size:16px;font-weight:700;cursor:pointer;'+(principal?'border:0;color:#fff;background:linear-gradient(90deg,#7c3aed,#2563eb)':'border:1px solid rgba(148,163,184,.6);color:#e2e8f0;background:transparent');b.onclick=function(){fechar(item.tipo==='pedir'&&principal?(inp?inp.value:''):valor);};return b;} if(item.tipo==='aviso'){botoes.appendChild(botao('Entendi',true,true));}else{botoes.appendChild(botao('Cancelar',false,item.tipo==='pedir'?null:false));botoes.appendChild(botao(item.tipo==='pedir'?'Confirmar':'Sim, continuar',true,true));}c.appendChild(botoes);o.appendChild(c);document.body.appendChild(o); function tecla(e){if(e.key==='Escape')fechar(item.tipo==='aviso'?true:(item.tipo==='pedir'?null:false));}document.addEventListener('keydown',tecla);o.addEventListener('click',function(e){if(e.target===o&&item.tipo==='aviso')fechar(true);});var alvo=inp||botoes.lastChild;setTimeout(function(){try{alvo.focus();if(inp)inp.select();}catch(e){}},30);}function caixinhaProxima(){if(caixinhaAberta||!caixinhaFila.length)return;caixinhaMostrar(caixinhaFila.shift());}function caixinhaEnfileirar(tipo,msg,padrao){return new Promise(function(resolver){var texto=caixinhaClara(msg);caixinhaFila.push({tipo:tipo,msg:texto,titulo:caixinhaTitulo(texto),padrao:padrao,resolver:resolver});caixinhaProxima();});}function avisoCaixinha(m){return caixinhaEnfileirar('aviso',m);}async function naoConfirmouCaixinha(mensagem){return !(await confirmarCaixinha(mensagem));}function confirmarCaixinha(m){return caixinhaEnfileirar('confirmar',m);}function pedirCaixinha(m,p){return caixinhaEnfileirar('pedir',m,p);}</script>
     <aside class="sidebar">
         <div>
             <div class="brand">
@@ -7179,7 +7179,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function confirmarEncerrarOutrasSessoes() {
             fecharMenuConta();
-            if (!await confirmarCaixinha("Encerrar todas as outras sessões ativas do perfil atual?")) return;
+            if (await naoConfirmouCaixinha("Encerrar todas as outras sessões ativas do perfil atual?")) return;
             const membro = obterMembroAtivo();
             let alteradas = 0;
             sessions.forEach(sessao => {
@@ -7203,7 +7203,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function confirmarSairDemonstracao() {
             fecharMenuConta();
-            if (!await confirmarCaixinha("Encerrar a demonstração? Esta ação não é um logout real.")) return;
+            if (await naoConfirmouCaixinha("Encerrar a demonstração? Esta ação não é um logout real.")) return;
             const membro = obterMembroAtivo();
             sessions.forEach(sessao => {
                 if (sessao.isCurrent &&
@@ -7249,7 +7249,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Membros já disponíveis", "<p>Os membros demonstrativos já existem nesta organização.</p>");
                 return;
             }
-            if (!await confirmarCaixinha("Adicionar Ana Demo e Operador Demo como membros demonstrativos ativos?")) return;
+            if (await naoConfirmouCaixinha("Adicionar Ana Demo e Operador Demo como membros demonstrativos ativos?")) return;
             const agora = new Date().toISOString();
             const novoIndice = members.length + 1;
             if (!existentes.some(membro => membro.name === "Ana Demo")) {
@@ -7365,7 +7365,7 @@ select option{background:#171233;color:#f8fafc}
         function validHex(cor) { return validarCorHex(cor); }
 
         async function restaurarMarcaPadrao() {
-            if (!await confirmarCaixinha("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
+            if (await naoConfirmouCaixinha("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
             const perfilAtual = tenantProfile || criarPerfilMarcaPadrao(true);
             const agora = new Date().toISOString();
             const padrao = clonarSeguro(IDENTIDADE_PADRAO_AFFILIATESYNC);
@@ -7791,7 +7791,7 @@ select option{background:#171233;color:#f8fafc}
                 if(!dados||dados.version!=="1.0"||!dados.brand||typeof dados.brand!=="object"){mostrarModal("Estrutura inválida","<p>A versão ou a estrutura da marca é inválida.</p>");return;}
                 const marca=dados.brand;
                 if(!marca.name||String(marca.name).length<2||String(marca.name).length>60||/[<>]/.test(JSON.stringify(marca))||!validarCorHex(marca.colors?.primary)||!validarCorHex(marca.colors?.secondary)||!validarCorHex(marca.colors?.accent)){mostrarModal("Importação rejeitada","<p>Os textos ou cores da marca são inválidos.</p>");return;}
-                if(!await confirmarCaixinha("Substituir a identidade da marca pelas configurações importadas? Plano, organização, equipe e dados operacionais serão preservados."))return;
+                if(await naoConfirmouCaixinha("Substituir a identidade da marca pelas configurações importadas? Plano, organização, equipe e dados operacionais serão preservados."))return;
                 tenantProfile.brand={name:String(marca.name).replace(/<[^>]*>/g,"").trim(),shortName:String(marca.shortName||marca.name).replace(/<[^>]*>/g,"").trim().slice(0,30),description:String(marca.description||"").replace(/<[^>]*>/g,"").slice(0,160),segment:segmentosMarca[marca.segment]?marca.segment:"outro",logo:marca.logo&&marca.logo.mimeType!=="image/svg+xml"?marca.logo:{type:"data_url",value:"",mimeType:"",updatedAt:null},colors:{primary:marca.colors.primary,secondary:marca.colors.secondary,accent:marca.colors.accent},signature:String(marca.signature||marca.name).replace(/<[^>]*>/g,"").slice(0,80)};
                 tenantProfile.preferences={showPoweredBy:dados.preferences?.showPoweredBy!==false,useBrandInMessages:dados.preferences?.useBrandInMessages!==false,useBrandInReports:dados.preferences?.useBrandInReports!==false};
                 tenantProfile.updatedAt=new Date().toISOString();
@@ -7885,7 +7885,7 @@ select option{background:#171233;color:#f8fafc}
             criarConviteDemonstrativo($("inviteName")?.value,$("inviteEmail")?.value,$("inviteRole")?.value,Number($("inviteDays")?.value||7));
         }
         async function limparEventosSeguranca() {
-            if(!await confirmarCaixinha("Limpar somente os eventos de segurança? Membros, sessões, convites, marca e dados operacionais serão preservados."))return;
+            if(await naoConfirmouCaixinha("Limpar somente os eventos de segurança? Membros, sessões, convites, marca e dados operacionais serão preservados."))return;
             securityEvents=[]; salvarChaveSegura(SECURITY_EVENTS_KEY,securityEvents); equipeSecao="security"; renderizarConfiguracoes();
         }
 
@@ -9192,7 +9192,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function confirmarRestaurarContatos() {
-            if (!await confirmarCaixinha("Restaurar os dados demonstrativos dos contatos e consentimentos?")) return;
+            if (await naoConfirmouCaixinha("Restaurar os dados demonstrativos dos contatos e consentimentos?")) return;
             contatos = gerarContatosDemonstrativos();
             historicoContatos = [];
             estadoContatos = { aba:"overview", busca:"", tipo:"todos", status:"todos", canal:"todos", consentimento:"todos", origem:"todos", expiracao:"todos", ordenacao:"recentes", selecionados:[] };
@@ -9687,7 +9687,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function desbloquearContato(id) {
-            if (!await confirmarCaixinha("Desbloquear este contato? Os consentimentos não serão reativados automaticamente.")) return;
+            if (await naoConfirmouCaixinha("Desbloquear este contato? Os consentimentos não serão reativados automaticamente.")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9722,7 +9722,7 @@ select option{background:#171233;color:#f8fafc}
         async function registrarConsentimentoContato(id) {
             const contato = contatos.find(item => item.id === id);
             if (!contato || contato.status === "blocked") return;
-            if (contato.status === "unsubscribed" && !await confirmarCaixinha("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
+            if (contato.status === "unsubscribed" && await naoConfirmouCaixinha("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
             abrirFormularioContato(id);
             setTimeout(() => {
                 if ($("contactHasConsent")) {
@@ -9739,7 +9739,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function revogarConsentimentoContato(id) {
-            if (!await confirmarCaixinha("Revogar todos os consentimentos ativos deste contato?")) return;
+            if (await naoConfirmouCaixinha("Revogar todos os consentimentos ativos deste contato?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9757,7 +9757,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function tornarDestinatarioTeste(id) {
-            if (!await confirmarCaixinha("Transformar este contato em destinatário de teste demonstrativo?")) return;
+            if (await naoConfirmouCaixinha("Transformar este contato em destinatário de teste demonstrativo?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9783,7 +9783,7 @@ select option{background:#171233;color:#f8fafc}
         async function excluirContato(id) {
             const contato = contatos.find(item => item.id === id);
             if (!contato || !["demo","test"].includes(contato.tipo)) return;
-            if (!await confirmarCaixinha("Excluir este contato demonstrativo? O histórico geral será mantido.")) return;
+            if (await naoConfirmouCaixinha("Excluir este contato demonstrativo? O histórico geral será mantido.")) return;
             const anterior = JSON.parse(JSON.stringify(contato));
             contatos = contatos.filter(item => item.id !== id);
             estadoContatos.selecionados = estadoContatos.selecionados.filter(item => item !== id);
@@ -13880,7 +13880,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Cupom não encontrado", "<p>O cupom solicitado não está mais disponível.</p>");
                 return;
             }
-            if (!await confirmarCaixinha(`Excluir o cupom ${cupom.code}?`)) {
+            if (await naoConfirmouCaixinha(`Excluir o cupom ${cupom.code}?`)) {
                 return;
             }
             const dadosAtualizados =
@@ -15002,7 +15002,7 @@ select option{background:#171233;color:#f8fafc}
         async function descartarConfiguracoes() {
             if (
                 alteracoesConfiguracoes &&
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     "Descartar todas as alterações não salvas desta tela?"
                 )
             ) {
@@ -15277,7 +15277,7 @@ select option{background:#171233;color:#f8fafc}
                     }
 
                     if (
-                        !await confirmarCaixinha(
+                        await naoConfirmouCaixinha(
                             "Substituir todas as configurações atuais pelas configurações importadas?"
                         )
                     ) {
@@ -15317,7 +15317,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function restaurarConfiguracoesPadrao() {
             if (
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     "Restaurar somente a chave affiliatesync_settings? Produtos, cupons, links, estatísticas e dados demonstrativos não serão apagados."
                 )
             ) {
@@ -15351,7 +15351,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function limparDadosLinks() {
             if (
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     "Apagar somente os dados demonstrativos de Links? Serão removidas affiliatesync_links_data e affiliatesync_links_state."
                 )
             ) {
@@ -15375,7 +15375,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function limparDadosCupons() {
             if (
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     "Apagar somente os dados demonstrativos de Cupons? Serão removidas affiliatesync_coupons_data e affiliatesync_coupons_state."
                 )
             ) {
@@ -15406,7 +15406,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function limparPreferenciasFiltros() {
             if (
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     "Limpar preferências e filtros locais? Dados de Links, Cupons, produtos e estatísticas não serão apagados."
                 )
             ) {
@@ -17147,7 +17147,7 @@ select option{background:#171233;color:#f8fafc}
             }
             if (
                 motivoInformado === null &&
-                !await confirmarCaixinha("Registrar uma rejeição manual? O resultado será mantido para auditoria.")
+                await naoConfirmouCaixinha("Registrar uma rejeição manual? O resultado será mantido para auditoria.")
             ) {
                 return false;
             }
@@ -17198,7 +17198,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Nenhum resultado selecionado", "<p>Selecione ao menos um resultado visível.</p>");
                 return;
             }
-            if (!await confirmarCaixinha(`Aprovar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
+            if (await naoConfirmouCaixinha(`Aprovar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
                 return;
             }
             const data = new Date().toISOString();
@@ -17227,7 +17227,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Nenhum resultado selecionado", "<p>Selecione ao menos um resultado visível.</p>");
                 return;
             }
-            if (!await confirmarCaixinha(`Rejeitar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
+            if (await naoConfirmouCaixinha(`Rejeitar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
                 return;
             }
             const motivo =
@@ -17301,7 +17301,7 @@ select option{background:#171233;color:#f8fafc}
             if (resultadoEstaNaFila(resultado)) {
                 return true;
             }
-            if (confirmar && !await confirmarCaixinha("Adicionar o resultado à fila de aprovados?")) {
+            if (confirmar && await naoConfirmouCaixinha("Adicionar o resultado à fila de aprovados?")) {
                 return false;
             }
             const produto =
@@ -17327,7 +17327,7 @@ select option{background:#171233;color:#f8fafc}
             if (!resultado || !resultadoEstaNaFila(resultado)) {
                 return;
             }
-            if (!await confirmarCaixinha("Remover este produto da fila de aprovados?")) {
+            if (await naoConfirmouCaixinha("Remover este produto da fila de aprovados?")) {
                 return;
             }
             filaGarimpo =
@@ -17362,7 +17362,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Nenhum aprovado disponível", "<p>Os resultados selecionados precisam estar aprovados e fora da fila.</p>");
                 return;
             }
-            if (!await confirmarCaixinha(`Adicionar ${elegiveis.length} produto(s) à fila de aprovados?`)) {
+            if (await naoConfirmouCaixinha(`Adicionar ${elegiveis.length} produto(s) à fila de aprovados?`)) {
                 return;
             }
             const data = new Date().toISOString();
@@ -17423,7 +17423,7 @@ select option{background:#171233;color:#f8fafc}
             }
             if (
                 confirmar &&
-                !await confirmarCaixinha(
+                await naoConfirmouCaixinha(
                     `Preparar lote demonstrativo com ${selecionados.length} produto(s)? Nenhuma mensagem será enviada.`
                 )
             ) {
@@ -17665,7 +17665,7 @@ select option{background:#171233;color:#f8fafc}
             if (!execucao || execucao.status === "running") {
                 return;
             }
-            if (!await confirmarCaixinha(`Reprocessar ${id} usando o snapshot original? A execução anterior será mantida.`)) {
+            if (await naoConfirmouCaixinha(`Reprocessar ${id} usando o snapshot original? A execução anterior será mantida.`)) {
                 return;
             }
             try {
@@ -17678,7 +17678,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function excluirExecucaoGarimpo(id) {
-            if (!await confirmarCaixinha(`Excluir somente o registro ${id} do histórico? Os resultados vinculados e a fila serão mantidos.`)) {
+            if (await naoConfirmouCaixinha(`Excluir somente o registro ${id} do histórico? Os resultados vinculados e a fila serão mantidos.`)) {
                 return;
             }
             execucoesGarimpo =
@@ -17700,7 +17700,7 @@ select option{background:#171233;color:#f8fafc}
                 );
                 return;
             }
-            if (!await confirmarCaixinha(
+            if (await naoConfirmouCaixinha(
                 "Apagar somente affiliatesync_mining_results, affiliatesync_mining_runs e affiliatesync_mining_queue? Produtos, cupons, links, estatísticas e configurações serão preservados."
             )) {
                 return;
@@ -18353,7 +18353,7 @@ select option{background:#171233;color:#f8fafc}
 
         async function arquivarTemplateWhatsApp(id) {
             const template = templatesWhatsApp.find((item)=>item.id===id);
-            if (!template || !await confirmarCaixinha(`Arquivar "${template.nomeExibicao}"?`)) return;
+            if (!template || await naoConfirmouCaixinha(`Arquivar "${template.nomeExibicao}"?`)) return;
             const anterior = template.status;
             template.status = "archived";
             template.ativo = false;
@@ -18409,7 +18409,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Template associado a lote","<p>Arquive o template. Ele não pode ser excluído porque está associado aos seguintes lotes:</p><ul>"+ativos.map((lote)=>`<li>${escaparHTML(lote.nome)}</li>`).join("")+"</ul>");
                 return;
             }
-            if (!await confirmarCaixinha(`Excluir "${template.nomeExibicao}" (versão ${template.versao})?\nOs snapshots dos lotes serão preservados.`)) return;
+            if (await naoConfirmouCaixinha(`Excluir "${template.nomeExibicao}" (versão ${template.versao})?\nOs snapshots dos lotes serão preservados.`)) return;
             templatesWhatsApp = templatesWhatsApp.filter((item)=>item.id!==id);
             historicoTemplatesWhatsApp.unshift({
                 id:`wa_template_event_deleted_${String(historicoTemplatesWhatsApp.length+1).padStart(4,"0")}`,
@@ -18531,7 +18531,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function restaurarTemplatesWhatsAppDemonstrativos() {
-            if (!await confirmarCaixinha("Restaurar os templates demonstrativos? Esta ação afetará somente as três chaves de Templates de WhatsApp.")) return;
+            if (await naoConfirmouCaixinha("Restaurar os templates demonstrativos? Esta ação afetará somente as três chaves de Templates de WhatsApp.")) return;
             templatesWhatsApp = criarTemplatesWhatsAppDemonstrativos();
             historicoTemplatesWhatsApp = [];
             estadoTemplatesWhatsApp = {aba:"overview",busca:"",categoria:"todos",status:"todos",idioma:"todos",ativo:"todos",cabecalho:"todos",usadoEmLote:"todos",erro:"todos",aviso:"todos",ordenacao:"recentes",selecionados:[],templateEmEdicao:null,produtoPrevia:null};
@@ -18762,7 +18762,7 @@ select option{background:#171233;color:#f8fafc}
             dados.atualizadoEm=agora;
             if (anterior) {
                 if (anterior.status==="approved_simulated") {
-                    if (!await confirmarCaixinha("O template aprovado está associado a uma versão estável. Deseja criar uma nova versão em rascunho?")) return;
+                    if (await naoConfirmouCaixinha("O template aprovado está associado a uma versão estável. Deseja criar uma nova versão em rascunho?")) return;
                     dados.versao=(anterior.versao||1)+1;
                     dados.status="draft";
                     historicoTemplatesWhatsApp.unshift({id:`wa_template_event_${Date.now()}`,templateId:dados.id,data:agora,operador:nomeOperadorLotes(),acao:"updated",statusAnterior:anterior.status,statusNovo:"draft",versao:anterior.versao,detalhes:"Versão anterior preservada no histórico."});
@@ -19146,7 +19146,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function limparDadosWebhook() {
-            if (!await confirmarCaixinha("Limpar somente os dados dos Webhooks? Lotes, conteúdos, contatos, estatísticas e demais módulos serão preservados.")) return;
+            if (await naoConfirmouCaixinha("Limpar somente os dados dos Webhooks? Lotes, conteúdos, contatos, estatísticas e demais módulos serão preservados.")) return;
             limparTimerWebhook();
             [WEBHOOK_EVENTS_KEY,WEBHOOK_DELIVERIES_KEY,WEBHOOK_STATE_KEY,WEBHOOK_HISTORY_KEY,WEBHOOK_DEAD_LETTER_KEY].forEach(chave => localStorage.removeItem(chave));
             eventosWebhook=[]; entregasWebhook=[]; historicoWebhook=[]; filaFalhasWebhook=[];
@@ -19388,7 +19388,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function descartarFalhaWebhook(id) {
-            if(!await confirmarCaixinha("Descartar este evento da fila de falhas?"))return;
+            if(await naoConfirmouCaixinha("Descartar este evento da fila de falhas?"))return;
             const falha=filaFalhasWebhook.find(item=>item.id===id);
             filaFalhasWebhook=filaFalhasWebhook.filter(item=>item.id!==id);
             registrarHistoricoWebhook("discarded","Evento descartado da fila de falhas.",falha?.eventoId||null);
@@ -19686,7 +19686,7 @@ select option{background:#171233;color:#f8fafc}
         async function cancelarLote(id) {
             const lote = lotes.find((item) => item.id === id);
             if (!lote || !podeTransicionarLote(lote.status, "cancelled")) return;
-            if (!await confirmarCaixinha(`Cancelar o lote "${lote.nome}"? Nenhuma publicação real será realizada.`)) return;
+            if (await naoConfirmouCaixinha(`Cancelar o lote "${lote.nome}"? Nenhuma publicação real será realizada.`)) return;
             limparTimeoutProcessamento();
             const anterior = lote.status;
             lote.status = "cancelled";
@@ -20014,7 +20014,7 @@ select option{background:#171233;color:#f8fafc}
         async function excluirLote(id) {
             const lote = lotes.find((item)=>item.id===id);
             if (!lote || !["draft","cancelled"].includes(lote.status)) return;
-            if (!await confirmarCaixinha(`Excluir o lote "${lote.nome}" com ${lote.produtoIds.length} produto(s)?`)) return;
+            if (await naoConfirmouCaixinha(`Excluir o lote "${lote.nome}" com ${lote.produtoIds.length} produto(s)?`)) return;
             lotes = lotes.filter((item)=>item.id!==id);
             itensConteudo = itensConteudo.filter((item)=>item.batchId!==id);
             registrarHistoricoLote(id, "deleted", lote.status, "cancelled", "Lote e conteúdos relacionados excluídos.");
@@ -20023,7 +20023,7 @@ select option{background:#171233;color:#f8fafc}
         }
 
         async function limparDadosDemonstrativosLotes() {
-            if (!await confirmarCaixinha("Limpar somente os dados da Central de Lotes? Produtos, cupons, links, estatísticas, configurações e Garimpo serão preservados.")) return;
+            if (await naoConfirmouCaixinha("Limpar somente os dados da Central de Lotes? Produtos, cupons, links, estatísticas, configurações e Garimpo serão preservados.")) return;
             limparTimeoutProcessamento();
             [BATCHES_DATA_KEY,BATCHES_HISTORY_KEY,CONTENT_ITEMS_KEY,BATCH_TEMPLATES_KEY,BATCH_STATE_KEY].forEach((chave)=>localStorage.removeItem(chave));
             lotes=[]; historicoLotes=[]; itensConteudo=[]; loteEmEdicao=null;
@@ -21572,7 +21572,7 @@ async function loteIniciarEnvio(){
  if(!indices.length){avisoCaixinha('Nenhuma oferta pendente selecionada para o lote. Marque pelo menos uma oferta da lista.');return;}
  var ag=loteAgendamentoLer();
  if(ag.horario&&new Date(ag.horario).getTime()>Date.now()){
-  if(!await confirmarCaixinha('Este lote está agendado para '+new Date(ag.horario).toLocaleString('pt-BR')+'. Enviar agora mesmo assim?'))return;
+  if(await naoConfirmouCaixinha('Este lote está agendado para '+new Date(ag.horario).toLocaleString('pt-BR')+'. Enviar agora mesmo assim?'))return;
  }
  window.loteEnvio={indices:indices,pos:0,enviadas:0,puladas:0,tentou:false,timer:null};
  loteRenderAtual(0);
@@ -21702,7 +21702,7 @@ async function whatsappAutoSalvarSemRender(){
  await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});
 }
 async function whatsappAutoDesconectar(apagar){
- if(apagar&&!await confirmarCaixinha('Desconectar e apagar a sessão guardada no servidor? Para usar de novo, será preciso ler o QR outra vez.'))return;
+ if(apagar&&await naoConfirmouCaixinha('Desconectar e apagar a sessão guardada no servidor? Para usar de novo, será preciso ler o QR outra vez.'))return;
  try{await whatsappAutoChamar('/api/whatsapp-auto/desconectar',{method:'POST',body:JSON.stringify({apagarSessao:!!apagar})});}catch(e){if(!silencioso)avisoCaixinha(e.message);}
  whatsappAutoRender();
 }
@@ -21744,7 +21744,7 @@ async function whatsappAutoEnviar(simulacao){
  if(!ofertas.length){avisoCaixinha('Nenhuma oferta pendente selecionada no lote acima.');return;}
  var box=document.getElementById('waAutoResultado');if(box)box.innerHTML='<p>'+(simulacao?'Simulando a fila localmente, sem conectar número nenhum...':'Enviando lote...')+'</p>';
  try{
-  await whatsappAutoSalvarSemRender(); if(!simulacao){var stLimite=await whatsappAutoChamar('/api/whatsapp-auto/status');var restantesLimite=(stLimite.restantesHoje==null?Math.max(0,stLimite.limiteDiario-(stLimite.contadorDiario||stLimite.enviadosHoje||0)):stLimite.restantesHoje);if(restantesLimite<=0){var msgLimite='Nada foi enviado: limite diário atingido. '+ofertas.length+' selecionada(s), limite de '+stLimite.limiteDiario+' por dia, contador diário do servidor em '+(stLimite.contadorDiario==null?stLimite.enviadosHoje:stLimite.contadorDiario)+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.';window.__waAutoFeedbackHtml='<p role="alert"><strong>'+escaparLote(msgLimite)+'</strong></p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;avisoCaixinha(msgLimite);return;}if(ofertas.length>restantesLimite&&!await confirmarCaixinha('Você selecionou '+ofertas.length+' oferta(s), mas restam '+restantesLimite+' hoje (limite diário: '+stLimite.limiteDiario+'). Só '+restantesLimite+' serão tentadas agora; as demais ficam na fila. Continuar?')){window.__waAutoFeedbackHtml='<p role="alert"><strong>Nada foi enviado.</strong> Você cancelou antes do disparo: '+ofertas.length+' selecionada(s), limite diário '+stLimite.limiteDiario+', restantes hoje '+restantesLimite+'.</p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;return;}} var dados=await whatsappAutoChamar('/api/whatsapp-auto/enviar-lote',{method:'POST',body:JSON.stringify({ofertas:ofertas,simulacao:!!simulacao})});
+  await whatsappAutoSalvarSemRender(); if(!simulacao){var stLimite=await whatsappAutoChamar('/api/whatsapp-auto/status');var restantesLimite=(stLimite.restantesHoje==null?Math.max(0,stLimite.limiteDiario-(stLimite.contadorDiario||stLimite.enviadosHoje||0)):stLimite.restantesHoje);if(restantesLimite<=0){var msgLimite='Nada foi enviado: limite diário atingido. '+ofertas.length+' selecionada(s), limite de '+stLimite.limiteDiario+' por dia, contador diário do servidor em '+(stLimite.contadorDiario==null?stLimite.enviadosHoje:stLimite.contadorDiario)+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.';window.__waAutoFeedbackHtml='<p role="alert"><strong>'+escaparLote(msgLimite)+'</strong></p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;avisoCaixinha(msgLimite);return;}if(ofertas.length>restantesLimite&&await naoConfirmouCaixinha('Você selecionou '+ofertas.length+' oferta(s), mas restam '+restantesLimite+' hoje (limite diário: '+stLimite.limiteDiario+'). Só '+restantesLimite+' serão tentadas agora; as demais ficam na fila. Continuar?')){window.__waAutoFeedbackHtml='<p role="alert"><strong>Nada foi enviado.</strong> Você cancelou antes do disparo: '+ofertas.length+' selecionada(s), limite diário '+stLimite.limiteDiario+', restantes hoje '+restantesLimite+'.</p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;return;}} var dados=await whatsappAutoChamar('/api/whatsapp-auto/enviar-lote',{method:'POST',body:JSON.stringify({ofertas:ofertas,simulacao:!!simulacao})});
  var bloqueado=dados&&(dados.bloqueado||/bloqueado/i.test(String(dados.erro||dados.motivo||"")));
  if(!dados||!Array.isArray(dados.resultados)){if(box)box.innerHTML="<p>"+(bloqueado?"O envio automático ainda está bloqueado por segurança, então nada foi enviado. As ofertas continuam na fila.":"Não consegui confirmar o envio agora, então nada foi marcado como enviado. Confira a fila e tente de novo em instantes.")+"</p>";return;}
   if(!simulacao){
@@ -21867,7 +21867,7 @@ function linksReaisTodos(){var fila=(typeof filaAprovadasLer==='function')?filaA
 async function montarLoteLinksSalvos(){
   const lista=(typeof linksReaisTodos==="function"?linksReaisTodos():[]).filter(function(l){return l&&l.url;});
   if(!lista.length){avisoCaixinha("Nenhum link salvo para montar o lote.");return;}
-  if(!await confirmarCaixinha("Montar um novo lote com "+lista.length+" link(s) salvo(s)? A fila atual será substituída. Nada será enviado agora."))return;
+  if(await naoConfirmouCaixinha("Montar um novo lote com "+lista.length+" link(s) salvo(s)? A fila atual será substituída. Nada será enviado agora."))return;
   const fila=lista.map(function(l){return {p:{productName:l.titulo||"Oferta",offerLink:l.url,productLink:l.url,imageUrl:l.foto||"",priceMin:l.preco||null,price:l.preco||null,itemId:l.itemId||null,shopId:l.shopId||null},msg:(l.titulo||"Oferta")+"\n"+l.url};});
   try{localStorage.setItem("affiliatesyncFilaAprovadasV1",JSON.stringify(fila));}catch(e){}
   if(typeof renderFilaAprovadas==="function")renderFilaAprovadas();
