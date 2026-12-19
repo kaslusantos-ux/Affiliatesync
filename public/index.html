@@ -7177,7 +7177,7 @@ select option{background:#171233;color:#f8fafc}
             renderizar();
         }
 
-        function confirmarEncerrarOutrasSessoes() {
+        async function confirmarEncerrarOutrasSessoes() {
             fecharMenuConta();
             if (!await confirmarCaixinha("Encerrar todas as outras sessões ativas do perfil atual?")) return;
             const membro = obterMembroAtivo();
@@ -7201,7 +7201,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function confirmarSairDemonstracao() {
+        async function confirmarSairDemonstracao() {
             fecharMenuConta();
             if (!await confirmarCaixinha("Encerrar a demonstração? Esta ação não é um logout real.")) return;
             const membro = obterMembroAtivo();
@@ -7240,7 +7240,7 @@ select option{background:#171233;color:#f8fafc}
             });
         }
 
-        function adicionarMembrosDemonstrativos() {
+        async function adicionarMembrosDemonstrativos() {
             const existentes = members.filter(membro =>
                 membro.organizationId === obterOrganizacaoAtivaId()
             );
@@ -7364,7 +7364,7 @@ select option{background:#171233;color:#f8fafc}
 
         function validHex(cor) { return validarCorHex(cor); }
 
-        function restaurarMarcaPadrao() {
+        async function restaurarMarcaPadrao() {
             if (!await confirmarCaixinha("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
             const perfilAtual = tenantProfile || criarPerfilMarcaPadrao(true);
             const agora = new Date().toISOString();
@@ -7603,7 +7603,7 @@ select option{background:#171233;color:#f8fafc}
             if (arquivo.size>2*1024*1024) { if(feedback) feedback.textContent="O logotipo deve ter no máximo 2 MB."; input.value=""; return; }
             if (!["image/png","image/jpeg","image/webp"].includes(arquivo.type)) { if(feedback) feedback.textContent="Formato não permitido. Use PNG, JPG, JPEG ou WebP."; input.value=""; return; }
             const leitor=new FileReader();
-            leitor.onload=evento=>{
+            leitor.onload=async evento=>{
                 const imagem=new Image();
                 imagem.onload=()=>{
                     const escala=Math.min(1,512/Math.max(imagem.naturalWidth,imagem.naturalHeight));
@@ -7786,7 +7786,7 @@ select option{background:#171233;color:#f8fafc}
             if(arquivo.size>1024*1024){mostrarModal("Importação rejeitada","<p>O arquivo deve ter no máximo 1 MB.</p>");input.value="";return;}
             if(!arquivo.name.toLowerCase().endsWith(".json")){mostrarModal("Importação rejeitada","<p>Selecione somente JSON.</p>");input.value="";return;}
             const leitor=new FileReader();
-            leitor.onload=evento=>{
+            leitor.onload=async evento=>{
                 let dados; try{dados=JSON.parse(String(evento.target.result||""));}catch(_){mostrarModal("Importação rejeitada","<p>O conteúdo não é JSON válido.</p>");return;}
                 if(!dados||dados.version!=="1.0"||!dados.brand||typeof dados.brand!=="object"){mostrarModal("Estrutura inválida","<p>A versão ou a estrutura da marca é inválida.</p>");return;}
                 const marca=dados.brand;
@@ -7884,7 +7884,7 @@ select option{background:#171233;color:#f8fafc}
         function criarConviteDoFormulario() {
             criarConviteDemonstrativo($("inviteName")?.value,$("inviteEmail")?.value,$("inviteRole")?.value,Number($("inviteDays")?.value||7));
         }
-        function limparEventosSeguranca() {
+        async function limparEventosSeguranca() {
             if(!await confirmarCaixinha("Limpar somente os eventos de segurança? Membros, sessões, convites, marca e dados operacionais serão preservados."))return;
             securityEvents=[]; salvarChaveSegura(SECURITY_EVENTS_KEY,securityEvents); equipeSecao="security"; renderizarConfiguracoes();
         }
@@ -8314,7 +8314,7 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function confirmarSaidaConfiguracoes() {
+        async function confirmarSaidaConfiguracoes() {
             if (
                 !alteracoesConfiguracoes
             ) {
@@ -8326,7 +8326,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function trocarSecaoConfiguracoes(secao) {
+        async function trocarSecaoConfiguracoes(secao) {
             if (
                 secao !== secaoConfiguracoes &&
                 !confirmarSaidaConfiguracoes()
