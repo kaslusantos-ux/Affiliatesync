@@ -31,7 +31,7 @@
     
     
     atualizar();
-    setInterval(atualizar, 15000);
+    window.loteAtualAtualizar = atualizar; setInterval(atualizar, 5000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligar); else ligar();
 })();
