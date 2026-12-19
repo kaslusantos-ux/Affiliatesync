@@ -6,4 +6,4 @@ assert.strictEqual(c.status(patricia).amazonTag,false);assert.ok(c.linkAmazon(ba
 let lista=l.adicionar(barbara,{id:'a',titulo:'A',url:'https://x',preco:'10'});lista=l.adicionar(barbara,{id:'b',titulo:'B',url:'https://y'});assert.strictEqual(l.listar(patricia).length,0);
 lista=l.reordenar(barbara,['b','a']);assert.deepStrictEqual(lista.map(x=>x.id),['b','a']);lista=l.excluir(barbara,['b']);assert.deepStrictEqual(lista.map(x=>x.id),['a']);
 const ui=fs.readFileSync('public/js/credenciais-links.js','utf8');assert.ok(ui.includes('Selecionar visiveis'));assert.ok(ui.includes('Revalidar preco'));assert.ok(ui.includes('Excluir selecionados'));
-assert.ok(ui.includes('menu-credenciais-links'));assert.ok(ui.includes('Credenciais e Meus Links'));assert.ok(ui.includes('tituloLinks'));console.log('OK credenciais links');
+assert.ok(ui.includes('menu-credenciais-links'));assert.ok(ui.includes('Credenciais e Meus Links'));assert.ok(ui.includes('tituloConfig'));console.log('OK credenciais links');
