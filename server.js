@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
 const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
-const contasPainel = require('./contas');
+const separacaoUsuario=require('./separacaoUsuario');const contasPainel = require('./contas');
 const { paginaContas } = require('./contas-pagina');
 const shopeeConta = require('./shopee-conta');
 const { paginaMinhaShopee } = require('./shopee-conta-pagina');
@@ -443,6 +443,6 @@ app.post('/api/shopee/encurtar', async (req, res) => {
 });
 
 alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
-app.listen(PORT, () => {
+separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });

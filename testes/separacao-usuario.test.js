@@ -1,0 +1,12 @@
+const assert=require('assert');
+process.env.AMBIENTES_DIR=require('fs').mkdtempSync(require('path').join(require('os').tmpdir(),'amb-'));
+const s=require('../separacaoUsuario');
+const lucas={id:'lucas-barbara',papel:'admin'};
+const patricia={id:'patricia',papel:'operadora'};
+assert.strictEqual(s.ehOficial(lucas),true);
+assert.strictEqual(s.podeEnviarOficial(patricia),false);
+let amb=s.salvarAmbiente(patricia,{grupos:[{id:'g1',usuarioId:'patricia'},{id:'g2',usuarioId:'lucas-barbara'}],destinos:[{id:'d1',nome:'Meu',usuarioId:'patricia'},{id:'d2',nome:'Alheio',usuarioId:'outro'}]});
+assert.deepStrictEqual(amb.grupos.map(x=>x.id),['g1']);
+assert.deepStrictEqual(amb.destinos.map(x=>x.id),['d1']);
+assert.strictEqual(s.lerAmbiente(lucas).destinos.length,0);
+console.log('OK separacao');
