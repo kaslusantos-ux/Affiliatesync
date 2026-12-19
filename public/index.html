@@ -5219,7 +5219,7 @@ select option{background:#171233;color:#f8fafc}
 .stats-grid{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0}.stat-card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:18px;padding:18px}.stat-label{opacity:.75}.stat-value{font-size:34px;font-weight:900;margin:6px 0}.dashboard-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.chart-container{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:18px}@media(max-width:1024px){.stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))!important}.dashboard-grid{grid-template-columns:1fr!important}}</style>
 </head>
 
-<body>
+<body><script>/* Caixinha padrao AffiliateSync: todas notificacoes, avisos, erros e confirmacoes. */ var caixinhaFila=[],caixinhaAberta=false; function caixinhaClara(m){m=String(m==null?'':m).trim();if(!m)return 'Algo não deu certo. Tente novamente em instantes.';m=m.replace(/^Error:\s*/i,'').replace(/snapshot/gi,'cópia guardada');if(/failed to fetch|networkerror|http\s?\d|status\s?\d|undefined|typeerror|syntaxerror|\{.*\}|<html/i.test(m))return 'Algo não deu certo. Tente novamente em instantes.';return m;} function caixinhaTitulo(m){return /erro|falh|não foi|nao foi|inválid/i.test(m)?'Ops!':(/sucesso|pronto|enviado|salvo|criado|importad/i.test(m)?'Pronto!':'Aviso');} function caixinhaMostrar(item){caixinhaAberta=true;var o=document.createElement('div');o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.style.cssText='position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,6,23,.72)'; var c=document.createElement('div');c.style.cssText='width:100%;max-width:420px;background:linear-gradient(160deg,#1e1b4b,#111827 55%,#0c2a4d);border:1px solid rgba(167,139,250,.55);border-radius:20px;padding:22px;color:#f8fafc;box-shadow:0 24px 60px rgba(0,0,0,.55)';var h=document.createElement('div');h.textContent=item.titulo;h.style.cssText='font-size:20px;font-weight:800;margin-bottom:10px';var p=document.createElement('div');p.textContent=item.msg;p.style.cssText='font-size:16px;line-height:1.5;white-space:pre-line;word-break:break-word';c.appendChild(h);c.appendChild(p); var inp=null;if(item.tipo==='pedir'){inp=document.createElement('input');inp.value=item.padrao||'';inp.style.cssText='width:100%;box-sizing:border-box;margin-top:14px;padding:14px;border-radius:12px;border:1px solid rgba(167,139,250,.6);background:#0f172a;color:#fff;font-size:16px';c.appendChild(inp);}var botoes=document.createElement('div');botoes.style.cssText='display:flex;gap:10px;margin-top:20px';var fechado=false; function fechar(v){if(fechado)return;fechado=true;document.removeEventListener('keydown',tecla);o.remove();caixinhaAberta=false;item.resolver(v);caixinhaProxima();}function botao(txt,principal,valor){var b=document.createElement('button');b.type='button';b.textContent=txt;b.style.cssText='flex:1;min-height:52px;padding:14px;border-radius:14px;font-size:16px;font-weight:700;cursor:pointer;'+(principal?'border:0;color:#fff;background:linear-gradient(90deg,#7c3aed,#2563eb)':'border:1px solid rgba(148,163,184,.6);color:#e2e8f0;background:transparent');b.onclick=function(){fechar(item.tipo==='pedir'&&principal?(inp?inp.value:''):valor);};return b;} if(item.tipo==='aviso'){botoes.appendChild(botao('Entendi',true,true));}else{botoes.appendChild(botao('Cancelar',false,item.tipo==='pedir'?null:false));botoes.appendChild(botao(item.tipo==='pedir'?'Confirmar':'Sim, continuar',true,true));}c.appendChild(botoes);o.appendChild(c);document.body.appendChild(o); function tecla(e){if(e.key==='Escape')fechar(item.tipo==='aviso'?true:(item.tipo==='pedir'?null:false));}document.addEventListener('keydown',tecla);o.addEventListener('click',function(e){if(e.target===o&&item.tipo==='aviso')fechar(true);});var alvo=inp||botoes.lastChild;setTimeout(function(){try{alvo.focus();if(inp)inp.select();}catch(e){}},30);}function caixinhaProxima(){if(caixinhaAberta||!caixinhaFila.length)return;caixinhaMostrar(caixinhaFila.shift());}function caixinhaEnfileirar(tipo,msg,padrao){return new Promise(function(resolver){var texto=caixinhaClara(msg);caixinhaFila.push({tipo:tipo,msg:texto,titulo:caixinhaTitulo(texto),padrao:padrao,resolver:resolver});caixinhaProxima();});}function avisoCaixinha(m){return caixinhaEnfileirar('aviso',m);}async function naoConfirmouCaixinha(mensagem){return !(await confirmarCaixinha(mensagem));}function confirmarCaixinha(m){return caixinhaEnfileirar('confirmar',m);}function pedirCaixinha(m,p){return caixinhaEnfileirar('pedir',m,p);}</script>
     <aside class="sidebar">
         <div>
             <div class="brand">
@@ -7177,9 +7177,9 @@ select option{background:#171233;color:#f8fafc}
             renderizar();
         }
 
-        function confirmarEncerrarOutrasSessoes() {
+        async function confirmarEncerrarOutrasSessoes() {
             fecharMenuConta();
-            if (!window.confirm("Encerrar todas as outras sessões ativas do perfil atual?")) return;
+            if (await naoConfirmouCaixinha("Encerrar todas as outras sessões ativas do perfil atual?")) return;
             const membro = obterMembroAtivo();
             let alteradas = 0;
             sessions.forEach(sessao => {
@@ -7201,9 +7201,9 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function confirmarSairDemonstracao() {
+        async function confirmarSairDemonstracao() {
             fecharMenuConta();
-            if (!window.confirm("Encerrar a demonstração? Esta ação não é um logout real.")) return;
+            if (await naoConfirmouCaixinha("Encerrar a demonstração? Esta ação não é um logout real.")) return;
             const membro = obterMembroAtivo();
             sessions.forEach(sessao => {
                 if (sessao.isCurrent &&
@@ -7240,7 +7240,7 @@ select option{background:#171233;color:#f8fafc}
             });
         }
 
-        function adicionarMembrosDemonstrativos() {
+        async function adicionarMembrosDemonstrativos() {
             const existentes = members.filter(membro =>
                 membro.organizationId === obterOrganizacaoAtivaId()
             );
@@ -7249,7 +7249,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Membros já disponíveis", "<p>Os membros demonstrativos já existem nesta organização.</p>");
                 return;
             }
-            if (!window.confirm("Adicionar Ana Demo e Operador Demo como membros demonstrativos ativos?")) return;
+            if (await naoConfirmouCaixinha("Adicionar Ana Demo e Operador Demo como membros demonstrativos ativos?")) return;
             const agora = new Date().toISOString();
             const novoIndice = members.length + 1;
             if (!existentes.some(membro => membro.name === "Ana Demo")) {
@@ -7364,8 +7364,8 @@ select option{background:#171233;color:#f8fafc}
 
         function validHex(cor) { return validarCorHex(cor); }
 
-        function restaurarMarcaPadrao() {
-            if (!window.confirm("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
+        async function restaurarMarcaPadrao() {
+            if (await naoConfirmouCaixinha("Restaurar nome, logotipo, cores, operador e assinatura para Descontinhos da Babi? Os dados dos outros módulos serão preservados.")) return;
             const perfilAtual = tenantProfile || criarPerfilMarcaPadrao(true);
             const agora = new Date().toISOString();
             const padrao = clonarSeguro(IDENTIDADE_PADRAO_AFFILIATESYNC);
@@ -7603,7 +7603,7 @@ select option{background:#171233;color:#f8fafc}
             if (arquivo.size>2*1024*1024) { if(feedback) feedback.textContent="O logotipo deve ter no máximo 2 MB."; input.value=""; return; }
             if (!["image/png","image/jpeg","image/webp"].includes(arquivo.type)) { if(feedback) feedback.textContent="Formato não permitido. Use PNG, JPG, JPEG ou WebP."; input.value=""; return; }
             const leitor=new FileReader();
-            leitor.onload=evento=>{
+            leitor.onload=async evento=>{
                 const imagem=new Image();
                 imagem.onload=()=>{
                     const escala=Math.min(1,512/Math.max(imagem.naturalWidth,imagem.naturalHeight));
@@ -7781,17 +7781,17 @@ select option{background:#171233;color:#f8fafc}
         }
 
         function abrirImportarMarcaWhiteLabel() { const input=$("brandJsonInput"); if(input) input.click(); }
-        function importarMarcaWhiteLabel(input) {
+        async function importarMarcaWhiteLabel(input) {
             const arquivo=input?.files?.[0]; if(!arquivo) return;
             if(arquivo.size>1024*1024){mostrarModal("Importação rejeitada","<p>O arquivo deve ter no máximo 1 MB.</p>");input.value="";return;}
             if(!arquivo.name.toLowerCase().endsWith(".json")){mostrarModal("Importação rejeitada","<p>Selecione somente JSON.</p>");input.value="";return;}
             const leitor=new FileReader();
-            leitor.onload=evento=>{
+            leitor.onload=async evento=>{
                 let dados; try{dados=JSON.parse(String(evento.target.result||""));}catch(_){mostrarModal("Importação rejeitada","<p>O conteúdo não é JSON válido.</p>");return;}
                 if(!dados||dados.version!=="1.0"||!dados.brand||typeof dados.brand!=="object"){mostrarModal("Estrutura inválida","<p>A versão ou a estrutura da marca é inválida.</p>");return;}
                 const marca=dados.brand;
                 if(!marca.name||String(marca.name).length<2||String(marca.name).length>60||/[<>]/.test(JSON.stringify(marca))||!validarCorHex(marca.colors?.primary)||!validarCorHex(marca.colors?.secondary)||!validarCorHex(marca.colors?.accent)){mostrarModal("Importação rejeitada","<p>Os textos ou cores da marca são inválidos.</p>");return;}
-                if(!window.confirm("Substituir a identidade da marca pelas configurações importadas? Plano, organização, equipe e dados operacionais serão preservados."))return;
+                if(await naoConfirmouCaixinha("Substituir a identidade da marca pelas configurações importadas? Plano, organização, equipe e dados operacionais serão preservados."))return;
                 tenantProfile.brand={name:String(marca.name).replace(/<[^>]*>/g,"").trim(),shortName:String(marca.shortName||marca.name).replace(/<[^>]*>/g,"").trim().slice(0,30),description:String(marca.description||"").replace(/<[^>]*>/g,"").slice(0,160),segment:segmentosMarca[marca.segment]?marca.segment:"outro",logo:marca.logo&&marca.logo.mimeType!=="image/svg+xml"?marca.logo:{type:"data_url",value:"",mimeType:"",updatedAt:null},colors:{primary:marca.colors.primary,secondary:marca.colors.secondary,accent:marca.colors.accent},signature:String(marca.signature||marca.name).replace(/<[^>]*>/g,"").slice(0,80)};
                 tenantProfile.preferences={showPoweredBy:dados.preferences?.showPoweredBy!==false,useBrandInMessages:dados.preferences?.useBrandInMessages!==false,useBrandInReports:dados.preferences?.useBrandInReports!==false};
                 tenantProfile.updatedAt=new Date().toISOString();
@@ -7884,8 +7884,8 @@ select option{background:#171233;color:#f8fafc}
         function criarConviteDoFormulario() {
             criarConviteDemonstrativo($("inviteName")?.value,$("inviteEmail")?.value,$("inviteRole")?.value,Number($("inviteDays")?.value||7));
         }
-        function limparEventosSeguranca() {
-            if(!window.confirm("Limpar somente os eventos de segurança? Membros, sessões, convites, marca e dados operacionais serão preservados."))return;
+        async function limparEventosSeguranca() {
+            if(await naoConfirmouCaixinha("Limpar somente os eventos de segurança? Membros, sessões, convites, marca e dados operacionais serão preservados."))return;
             securityEvents=[]; salvarChaveSegura(SECURITY_EVENTS_KEY,securityEvents); equipeSecao="security"; renderizarConfiguracoes();
         }
 
@@ -8314,22 +8314,22 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function confirmarSaidaConfiguracoes() {
+        async function confirmarSaidaConfiguracoes() {
             if (
                 !alteracoesConfiguracoes
             ) {
                 return true;
             }
 
-            return window.confirm(
+            return await confirmarCaixinha(
                 "Existem alterações não salvas nas Configurações. Deseja descartá-las e sair?"
             );
         }
 
-        function trocarSecaoConfiguracoes(secao) {
+        async function trocarSecaoConfiguracoes(secao) {
             if (
                 secao !== secaoConfiguracoes &&
-                !confirmarSaidaConfiguracoes()
+                !(await confirmarSaidaConfiguracoes())
             ) {
                 return;
             }
@@ -9103,7 +9103,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarContatos(valor) {
             estadoContatos.busca = valor;
             clearTimeout(buscaContatosTimer);
-            buscaContatosTimer = setTimeout(() => {
+            buscaContatosTimer = setTimeout(async () => {
                 salvarContatosStorage();
                 renderizarContatos();
                 const campo = $("contactsSearch");
@@ -9191,8 +9191,8 @@ select option{background:#171233;color:#f8fafc}
             if (alvo) alvo.innerHTML = `<strong>${resultado.elegivel ? "Elegível" : "Não elegível"}</strong><ul>${resultado.motivos.map(motivo => `<li>${escaparHTML(motivo)}</li>`).join("")}</ul>`;
         }
 
-        function confirmarRestaurarContatos() {
-            if (!window.confirm("Restaurar os dados demonstrativos dos contatos e consentimentos?")) return;
+        async function confirmarRestaurarContatos() {
+            if (await naoConfirmouCaixinha("Restaurar os dados demonstrativos dos contatos e consentimentos?")) return;
             contatos = gerarContatosDemonstrativos();
             historicoContatos = [];
             estadoContatos = { aba:"overview", busca:"", tipo:"todos", status:"todos", canal:"todos", consentimento:"todos", origem:"todos", expiracao:"todos", ordenacao:"recentes", selecionados:[] };
@@ -9646,9 +9646,9 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function adicionarTagSelecionados() {
+        async function adicionarTagSelecionados() {
             if (!estadoContatos.selecionados.length) return;
-            const tag = window.prompt("Informe a tag demonstrativa:");
+            const tag = await pedirCaixinha("Informe a tag demonstrativa:");
             if (!tag) return;
             const limpa = tag.trim().replace(/\s+/g," ").slice(0,30);
             contatos = contatos.map(contato => {
@@ -9672,10 +9672,10 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function bloquearContato(id, emLote = false) {
+        async function bloquearContato(id, emLote = false) {
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
-            const motivo = emLote ? "Bloqueio demonstrativo em lote" : window.prompt("Informe o motivo do bloqueio:");
+            const motivo = emLote ? "Bloqueio demonstrativo em lote" : await pedirCaixinha("Informe o motivo do bloqueio:");
             if (!motivo) return;
             const anterior = JSON.parse(JSON.stringify(contato));
             contato.status = "blocked";
@@ -9686,8 +9686,8 @@ select option{background:#171233;color:#f8fafc}
             if (!emLote) renderizarContatos();
         }
 
-        function desbloquearContato(id) {
-            if (!window.confirm("Desbloquear este contato? Os consentimentos não serão reativados automaticamente.")) return;
+        async function desbloquearContato(id) {
+            if (await naoConfirmouCaixinha("Desbloquear este contato? Os consentimentos não serão reativados automaticamente.")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9700,10 +9700,10 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function descadastrarContato(id, emLote = false) {
+        async function descadastrarContato(id, emLote = false) {
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
-            const motivo = emLote ? "Descadastro demonstrativo em lote" : window.prompt("Informe o motivo do descadastro:");
+            const motivo = emLote ? "Descadastro demonstrativo em lote" : await pedirCaixinha("Informe o motivo do descadastro:");
             if (!motivo) return;
             const anterior = JSON.parse(JSON.stringify(contato));
             contato.status = "unsubscribed";
@@ -9719,12 +9719,12 @@ select option{background:#171233;color:#f8fafc}
             if (!emLote) renderizarContatos();
         }
 
-        function registrarConsentimentoContato(id) {
+        async function registrarConsentimentoContato(id) {
             const contato = contatos.find(item => item.id === id);
             if (!contato || contato.status === "blocked") return;
-            if (contato.status === "unsubscribed" && !window.confirm("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
+            if (contato.status === "unsubscribed" && await naoConfirmouCaixinha("Este contato estava descadastrado. Confirmar nova autorização explícita?")) return;
             abrirFormularioContato(id);
-            setTimeout(() => {
+            setTimeout(async () => {
                 if ($("contactHasConsent")) {
                     $("contactHasConsent").checked = true;
                     alternarCamposConsentimento(true);
@@ -9738,8 +9738,8 @@ select option{background:#171233;color:#f8fafc}
             abrirFormularioContato(id);
         }
 
-        function revogarConsentimentoContato(id) {
-            if (!window.confirm("Revogar todos os consentimentos ativos deste contato?")) return;
+        async function revogarConsentimentoContato(id) {
+            if (await naoConfirmouCaixinha("Revogar todos os consentimentos ativos deste contato?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9756,8 +9756,8 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function tornarDestinatarioTeste(id) {
-            if (!window.confirm("Transformar este contato em destinatário de teste demonstrativo?")) return;
+        async function tornarDestinatarioTeste(id) {
+            if (await naoConfirmouCaixinha("Transformar este contato em destinatário de teste demonstrativo?")) return;
             const contato = contatos.find(item => item.id === id);
             if (!contato) return;
             const anterior = JSON.parse(JSON.stringify(contato));
@@ -9780,10 +9780,10 @@ select option{background:#171233;color:#f8fafc}
             renderizarContatos();
         }
 
-        function excluirContato(id) {
+        async function excluirContato(id) {
             const contato = contatos.find(item => item.id === id);
             if (!contato || !["demo","test"].includes(contato.tipo)) return;
-            if (!window.confirm("Excluir este contato demonstrativo? O histórico geral será mantido.")) return;
+            if (await naoConfirmouCaixinha("Excluir este contato demonstrativo? O histórico geral será mantido.")) return;
             const anterior = JSON.parse(JSON.stringify(contato));
             contatos = contatos.filter(item => item.id !== id);
             estadoContatos.selecionados = estadoContatos.selecionados.filter(item => item !== id);
@@ -10275,7 +10275,7 @@ select option{background:#171233;color:#f8fafc}
             if (buscaLinks) {
                 buscaLinks.addEventListener(
                     "input",
-                    debounce((evento) => {
+                    debounce(async (evento) => {
                         filtrosLinks.busca =
                             evento.target.value;
                         atualizarResultadosLinks();
@@ -10535,7 +10535,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function pausarLink(id) {
+        async function pausarLink(id) {
             const link =
                 linksAfiliados.find(
                     (item) =>
@@ -10557,7 +10557,7 @@ select option{background:#171233;color:#f8fafc}
                 );
 
             if (
-                window.confirm(
+                await confirmarCaixinha(
                     `Pausar o link de "${produto?.titulo || "produto"}"?`
                 )
             ) {
@@ -10602,7 +10602,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function excluirLink(id) {
+        async function excluirLink(id) {
             const link =
                 linksAfiliados.find(
                     (item) =>
@@ -10621,7 +10621,7 @@ select option{background:#171233;color:#f8fafc}
                 );
 
             if (
-                window.confirm(
+                await confirmarCaixinha(
                     `Excluir o link do produto "${produto?.titulo || "produto"}" (${link.urlCurta})?`
                 )
             ) {
@@ -10639,9 +10639,9 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function restaurarLinksDemonstrativos() {
+        async function restaurarLinksDemonstrativos() {
             if (
-                window.confirm(
+                await confirmarCaixinha(
                     "Restaurar os 20 links demonstrativos? Os links atuais serão substituídos."
                 )
             ) {
@@ -10971,7 +10971,7 @@ select option{background:#171233;color:#f8fafc}
                 new FileReader();
 
             leitor.onload =
-                (evento) => {
+                async (evento) => {
                     const texto =
                         String(
                             evento.target.result || ""
@@ -13874,13 +13874,13 @@ select option{background:#171233;color:#f8fafc}
             atualizarResultadosCupons();
         }
 
-        function excluirCupom(id) {
+        async function excluirCupom(id) {
             const cupom = cupons.find((item) => item.id === id);
             if (!cupom) {
                 mostrarModal("Cupom não encontrado", "<p>O cupom solicitado não está mais disponível.</p>");
                 return;
             }
-            if (!window.confirm(`Excluir o cupom ${cupom.code}?`)) {
+            if (await naoConfirmouCaixinha(`Excluir o cupom ${cupom.code}?`)) {
                 return;
             }
             const dadosAtualizados =
@@ -13956,7 +13956,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Nenhuma oferta disponível", "<p>Não há produtos demonstrativos para preencher o gerador.</p>");
                 return;
             }
-            if(String(produto.link||String()).includes(String.fromCharCode(100,101,109,111))){alert(String.fromCharCode(80,114,111,100,117,116,111,32,100,101,109,111,110,115,116,114,97,116,105,118,111,58,32,98,117,115,113,117,101,32,110,97,32,83,104,111,112,101,101,32,112,97,114,97,32,103,101,114,97,114,32,111,102,101,114,116,97,32,114,101,97,108,46));abrirBuscaShopee();return;}$("titulo").value = produto.titulo;
+            if(String(produto.link||String()).includes(String.fromCharCode(100,101,109,111))){avisoCaixinha(String.fromCharCode(80,114,111,100,117,116,111,32,100,101,109,111,110,115,116,114,97,116,105,118,111,58,32,98,117,115,113,117,101,32,110,97,32,83,104,111,112,101,101,32,112,97,114,97,32,103,101,114,97,114,32,111,102,101,114,116,97,32,114,101,97,108,46));abrirBuscaShopee();return;}$("titulo").value = produto.titulo;
             $("precoOriginal").value = produto.precoOriginal;
             $("precoPor").value = produto.precoAtual;
             $("cupom").value = cupom.code;
@@ -14999,10 +14999,10 @@ select option{background:#171233;color:#f8fafc}
                 false;
         }
 
-        function descartarConfiguracoes() {
+        async function descartarConfiguracoes() {
             if (
                 alteracoesConfiguracoes &&
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     "Descartar todas as alterações não salvas desta tela?"
                 )
             ) {
@@ -15168,7 +15168,7 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function importarConfiguracoes(input) {
+        async function importarConfiguracoes(input) {
             const arquivo =
                 input.files?.[0];
             if (
@@ -15201,7 +15201,7 @@ select option{background:#171233;color:#f8fafc}
             const leitor =
                 new FileReader();
             leitor.onload =
-                (evento) => {
+                async (evento) => {
                     let importado;
                     try {
                         importado =
@@ -15277,7 +15277,7 @@ select option{background:#171233;color:#f8fafc}
                     }
 
                     if (
-                        !window.confirm(
+                        await naoConfirmouCaixinha(
                             "Substituir todas as configurações atuais pelas configurações importadas?"
                         )
                     ) {
@@ -15315,9 +15315,9 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function restaurarConfiguracoesPadrao() {
+        async function restaurarConfiguracoesPadrao() {
             if (
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     "Restaurar somente a chave affiliatesync_settings? Produtos, cupons, links, estatísticas e dados demonstrativos não serão apagados."
                 )
             ) {
@@ -15349,9 +15349,9 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function limparDadosLinks() {
+        async function limparDadosLinks() {
             if (
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     "Apagar somente os dados demonstrativos de Links? Serão removidas affiliatesync_links_data e affiliatesync_links_state."
                 )
             ) {
@@ -15373,9 +15373,9 @@ select option{background:#171233;color:#f8fafc}
             atualizarTamanhoStorage();
         }
 
-        function limparDadosCupons() {
+        async function limparDadosCupons() {
             if (
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     "Apagar somente os dados demonstrativos de Cupons? Serão removidas affiliatesync_coupons_data e affiliatesync_coupons_state."
                 )
             ) {
@@ -15404,9 +15404,9 @@ select option{background:#171233;color:#f8fafc}
             atualizarTamanhoStorage();
         }
 
-        function limparPreferenciasFiltros() {
+        async function limparPreferenciasFiltros() {
             if (
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     "Limpar preferências e filtros locais? Dados de Links, Cupons, produtos e estatísticas não serão apagados."
                 )
             ) {
@@ -17083,7 +17083,7 @@ select option{background:#171233;color:#f8fafc}
             if (busca) {
                 busca.addEventListener(
                     "input",
-                    debounce((evento) => {
+                    debounce(async (evento) => {
                         filtrosGarimpo.busca =
                             evento.target.value;
                         atualizarResultadosGarimpo();
@@ -17139,7 +17139,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function rejeitarResultadoGarimpo(id, motivoInformado = null) {
+        async function rejeitarResultadoGarimpo(id, motivoInformado = null) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado) {
@@ -17147,13 +17147,13 @@ select option{background:#171233;color:#f8fafc}
             }
             if (
                 motivoInformado === null &&
-                !window.confirm("Registrar uma rejeição manual? O resultado será mantido para auditoria.")
+                await naoConfirmouCaixinha("Registrar uma rejeição manual? O resultado será mantido para auditoria.")
             ) {
                 return false;
             }
             const motivo =
                 motivoInformado === null
-                    ? window.prompt("Informe o motivo da rejeição manual:")
+                    ? await pedirCaixinha("Informe o motivo da rejeição manual:")
                     : motivoInformado;
             if (!motivo || !motivo.trim()) {
                 return false;
@@ -17191,14 +17191,14 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function aprovarResultadosSelecionados() {
+        async function aprovarResultadosSelecionados() {
             const ids =
                 obterIdsSelecionadosVisiveisGarimpo();
             if (!ids.length) {
                 mostrarModal("Nenhum resultado selecionado", "<p>Selecione ao menos um resultado visível.</p>");
                 return;
             }
-            if (!window.confirm(`Aprovar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
+            if (await naoConfirmouCaixinha(`Aprovar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
                 return;
             }
             const data = new Date().toISOString();
@@ -17220,18 +17220,18 @@ select option{background:#171233;color:#f8fafc}
             mostrarModal("Aprovações registradas", `<p>${ids.length} decisão(ões) manual(is) registrada(s).</p>`);
         }
 
-        function rejeitarResultadosSelecionados() {
+        async function rejeitarResultadosSelecionados() {
             const ids =
                 obterIdsSelecionadosVisiveisGarimpo();
             if (!ids.length) {
                 mostrarModal("Nenhum resultado selecionado", "<p>Selecione ao menos um resultado visível.</p>");
                 return;
             }
-            if (!window.confirm(`Rejeitar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
+            if (await naoConfirmouCaixinha(`Rejeitar manualmente ${ids.length} resultado(s) selecionado(s)?`)) {
                 return;
             }
             const motivo =
-                window.prompt("Informe o motivo comum para a rejeição:");
+                await pedirCaixinha("Informe o motivo comum para a rejeição:");
             if (!motivo || !motivo.trim()) {
                 return;
             }
@@ -17281,7 +17281,7 @@ select option{background:#171233;color:#f8fafc}
             return "whatsapp";
         }
 
-        function adicionarNaFilaGarimpo(id, confirmar = false) {
+        async function adicionarNaFilaGarimpo(id, confirmar = false) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado) {
@@ -17301,7 +17301,7 @@ select option{background:#171233;color:#f8fafc}
             if (resultadoEstaNaFila(resultado)) {
                 return true;
             }
-            if (confirmar && !window.confirm("Adicionar o resultado à fila de aprovados?")) {
+            if (confirmar && await naoConfirmouCaixinha("Adicionar o resultado à fila de aprovados?")) {
                 return false;
             }
             const produto =
@@ -17321,13 +17321,13 @@ select option{background:#171233;color:#f8fafc}
             return salvarAlteracaoResultadoGarimpo(resultado);
         }
 
-        function removerDaFilaGarimpo(id) {
+        async function removerDaFilaGarimpo(id) {
             const resultado =
                 obterResultadoGarimpo(id);
             if (!resultado || !resultadoEstaNaFila(resultado)) {
                 return;
             }
-            if (!window.confirm("Remover este produto da fila de aprovados?")) {
+            if (await naoConfirmouCaixinha("Remover este produto da fila de aprovados?")) {
                 return;
             }
             filaGarimpo =
@@ -17341,7 +17341,7 @@ select option{background:#171233;color:#f8fafc}
             mostrarModal("Produto removido", "<p>O resultado foi preservado e removido somente da fila.</p>");
         }
 
-        function adicionarSelecionadosNaFila() {
+        async function adicionarSelecionadosNaFila() {
             const ids =
                 obterIdsSelecionadosVisiveisGarimpo();
             if (!ids.length) {
@@ -17362,7 +17362,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Nenhum aprovado disponível", "<p>Os resultados selecionados precisam estar aprovados e fora da fila.</p>");
                 return;
             }
-            if (!window.confirm(`Adicionar ${elegiveis.length} produto(s) à fila de aprovados?`)) {
+            if (await naoConfirmouCaixinha(`Adicionar ${elegiveis.length} produto(s) à fila de aprovados?`)) {
                 return;
             }
             const data = new Date().toISOString();
@@ -17410,7 +17410,7 @@ select option{background:#171233;color:#f8fafc}
             salvarDadosGarimpoComAviso();
         }
 
-        function selecionarLoteGarimpo(ids, confirmar = true) {
+        async function selecionarLoteGarimpo(ids, confirmar = true) {
             const selecionados =
                 ids.filter((id) =>
                     obterItensFilaGarimpo().some(
@@ -17423,7 +17423,7 @@ select option{background:#171233;color:#f8fafc}
             }
             if (
                 confirmar &&
-                !window.confirm(
+                await naoConfirmouCaixinha(
                     `Preparar lote demonstrativo com ${selecionados.length} produto(s)? Nenhuma mensagem será enviada.`
                 )
             ) {
@@ -17657,7 +17657,7 @@ select option{background:#171233;color:#f8fafc}
             );
         }
 
-        function reprocessarExecucaoGarimpo(id) {
+        async function reprocessarExecucaoGarimpo(id) {
             const execucao =
                 execucoesGarimpo.find(
                     (item) => item.id === id
@@ -17665,7 +17665,7 @@ select option{background:#171233;color:#f8fafc}
             if (!execucao || execucao.status === "running") {
                 return;
             }
-            if (!window.confirm(`Reprocessar ${id} usando o snapshot original? A execução anterior será mantida.`)) {
+            if (await naoConfirmouCaixinha(`Reprocessar ${id} usando o snapshot original? A execução anterior será mantida.`)) {
                 return;
             }
             try {
@@ -17677,8 +17677,8 @@ select option{background:#171233;color:#f8fafc}
             }
         }
 
-        function excluirExecucaoGarimpo(id) {
-            if (!window.confirm(`Excluir somente o registro ${id} do histórico? Os resultados vinculados e a fila serão mantidos.`)) {
+        async function excluirExecucaoGarimpo(id) {
+            if (await naoConfirmouCaixinha(`Excluir somente o registro ${id} do histórico? Os resultados vinculados e a fila serão mantidos.`)) {
                 return;
             }
             execucoesGarimpo =
@@ -17692,7 +17692,7 @@ select option{background:#171233;color:#f8fafc}
             mostrarModal("Registro excluído", "<p>Somente o registro do histórico foi excluído. Os resultados vinculados foram preservados.</p>");
         }
 
-        function limparDadosGarimpo() {
+        async function limparDadosGarimpo() {
             if (garimpoEmExecucao) {
                 mostrarModal(
                     "Execução em andamento",
@@ -17700,7 +17700,7 @@ select option{background:#171233;color:#f8fafc}
                 );
                 return;
             }
-            if (!window.confirm(
+            if (await naoConfirmouCaixinha(
                 "Apagar somente affiliatesync_mining_results, affiliatesync_mining_runs e affiliatesync_mining_queue? Produtos, cupons, links, estatísticas e configurações serão preservados."
             )) {
                 return;
@@ -18194,7 +18194,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarTemplatesWhatsApp(valor) {
             estadoTemplatesWhatsApp.busca = valor;
             clearTimeout(templateBuscaTimer);
-            templateBuscaTimer = setTimeout(() => {
+            templateBuscaTimer = setTimeout(async () => {
                 salvarTemplatesWhatsApp();
                 renderizarTemplatesWhatsApp();
                 const campo = $("waTemplateSearch");
@@ -18285,7 +18285,7 @@ select option{background:#171233;color:#f8fafc}
             mudarAba("lotes");
             loteEmEdicao=null;
             estadoLotes.aba="create";
-            setTimeout(()=>{renderizarCentralLotes();const formTemplate=document.querySelector('#batchesCreateForm select[name="template"], [name="template"]');if(formTemplate)formTemplate.value=id;},0);
+            setTimeout(async()=>{renderizarCentralLotes();const formTemplate=document.querySelector('#batchesCreateForm select[name="template"], [name="template"]');if(formTemplate)formTemplate.value=id;},0);
         }
 
         function duplicarTemplateWhatsApp(id) {
@@ -18317,7 +18317,7 @@ select option{background:#171233;color:#f8fafc}
             renderizarTemplatesWhatsApp();
         }
 
-        function mudarEstadoTemplateWhatsApp(id, novoStatus, motivo = null) {
+        async function mudarEstadoTemplateWhatsApp(id, novoStatus, motivo = null) {
             const template = templatesWhatsApp.find((item)=>item.id===id);
             if (!template) return;
             if (novoStatus === "review") {
@@ -18331,7 +18331,7 @@ select option{background:#171233;color:#f8fafc}
             if (novoStatus === "approved_simulated" && template.status !== "review") return;
             if (novoStatus === "rejected_simulated") {
                 if (template.status !== "review") return;
-                motivo = motivo || window.prompt("Motivo da rejeição simulada:");
+                motivo = motivo || await pedirCaixinha("Motivo da rejeição simulada:");
                 if (!motivo) return;
             }
             if (novoStatus === "draft" && !["rejected_simulated","archived"].includes(template.status) && template.status !== "approved_simulated") return;
@@ -18345,15 +18345,15 @@ select option{background:#171233;color:#f8fafc}
             renderizarTemplatesWhatsApp();
         }
 
-        function rejeitarTemplateWhatsApp(id) {
+        async function rejeitarTemplateWhatsApp(id) {
             const motivos = ["placeholder inválido","texto incompleto","mídia ausente","botão inválido","categoria inadequada","outro"];
-            const motivo = window.prompt(`Informe o motivo demonstrativo:\n${motivos.join(", ")}`);
+            const motivo = await pedirCaixinha(`Informe o motivo demonstrativo:\n${motivos.join(", ")}`);
             if (motivo) mudarEstadoTemplateWhatsApp(id,"rejected_simulated",motivo);
         }
 
-        function arquivarTemplateWhatsApp(id) {
+        async function arquivarTemplateWhatsApp(id) {
             const template = templatesWhatsApp.find((item)=>item.id===id);
-            if (!template || !window.confirm(`Arquivar "${template.nomeExibicao}"?`)) return;
+            if (!template || await naoConfirmouCaixinha(`Arquivar "${template.nomeExibicao}"?`)) return;
             const anterior = template.status;
             template.status = "archived";
             template.ativo = false;
@@ -18396,7 +18396,7 @@ select option{background:#171233;color:#f8fafc}
             return lotes.filter((lote)=>lote.templateId===id || lote.template===id);
         }
 
-        function excluirTemplateWhatsApp(id) {
+        async function excluirTemplateWhatsApp(id) {
             const template = templatesWhatsApp.find((item)=>item.id===id);
             if (!template) return;
             if (!["draft","rejected_simulated","archived"].includes(template.status)) {
@@ -18409,7 +18409,7 @@ select option{background:#171233;color:#f8fafc}
                 mostrarModal("Template associado a lote","<p>Arquive o template. Ele não pode ser excluído porque está associado aos seguintes lotes:</p><ul>"+ativos.map((lote)=>`<li>${escaparHTML(lote.nome)}</li>`).join("")+"</ul>");
                 return;
             }
-            if (!window.confirm(`Excluir "${template.nomeExibicao}" (versão ${template.versao})?\nOs snapshots dos lotes serão preservados.`)) return;
+            if (await naoConfirmouCaixinha(`Excluir "${template.nomeExibicao}" (versão ${template.versao})?\nOs snapshots dos lotes serão preservados.`)) return;
             templatesWhatsApp = templatesWhatsApp.filter((item)=>item.id!==id);
             historicoTemplatesWhatsApp.unshift({
                 id:`wa_template_event_deleted_${String(historicoTemplatesWhatsApp.length+1).padStart(4,"0")}`,
@@ -18467,19 +18467,19 @@ select option{background:#171233;color:#f8fafc}
             input?.click();
         }
 
-        function importarTemplatesWhatsApp(evento) {
+        async function importarTemplatesWhatsApp(evento) {
             const arquivo = evento.target.files?.[0];
             if (!arquivo) return;
             evento.target.value="";
             if (arquivo.size > 1024*1024) { mostrarModal("Arquivo grande","<p>O arquivo deve ter no máximo 1 MB.</p>"); return; }
             if (!arquivo.name.toLowerCase().endsWith(".json") && arquivo.type !== "application/json") { mostrarModal("Formato inválido","<p>Selecione somente arquivos JSON.</p>"); return; }
             const leitor = new FileReader();
-            leitor.onload = () => {
+            leitor.onload = async () => {
                 let dados;
                 try { dados = JSON.parse(String(leitor.result)); }
                 catch (_) { mostrarModal("JSON inválido","<p>Não foi possível analisar o arquivo.</p>"); return; }
                 if (dados?.version !== "1.0" || !Array.isArray(dados.templates)) { mostrarModal("Estrutura inválida","<p>Use { version: \"1.0\", templates: [] }.</p>"); return; }
-                let conflito = window.prompt("Conflito por nome técnico: atualizar, ignorar ou criar cópia?", "atualizar");
+                let conflito = await pedirCaixinha("Conflito por nome técnico: atualizar, ignorar ou criar cópia?", "atualizar");
                 conflito = normalizarTextoTemplate(conflito);
                 if (!["atualizar","ignorar","copiar","criar copia","copia"].includes(conflito)) conflito = "atualizar";
                 const estrategia = conflito === "criar copia" || conflito === "copia" ? "copiar" : conflito;
@@ -18530,8 +18530,8 @@ select option{background:#171233;color:#f8fafc}
             leitor.readAsText(arquivo,"UTF-8");
         }
 
-        function restaurarTemplatesWhatsAppDemonstrativos() {
-            if (!window.confirm("Restaurar os templates demonstrativos? Esta ação afetará somente as três chaves de Templates de WhatsApp.")) return;
+        async function restaurarTemplatesWhatsAppDemonstrativos() {
+            if (await naoConfirmouCaixinha("Restaurar os templates demonstrativos? Esta ação afetará somente as três chaves de Templates de WhatsApp.")) return;
             templatesWhatsApp = criarTemplatesWhatsAppDemonstrativos();
             historicoTemplatesWhatsApp = [];
             estadoTemplatesWhatsApp = {aba:"overview",busca:"",categoria:"todos",status:"todos",idioma:"todos",ativo:"todos",cabecalho:"todos",usadoEmLote:"todos",erro:"todos",aviso:"todos",ordenacao:"recentes",selecionados:[],templateEmEdicao:null,produtoPrevia:null};
@@ -18576,7 +18576,7 @@ select option{background:#171233;color:#f8fafc}
 
         function atualizarPreviaTemplateWhatsApp() {
             clearTimeout(templatePreviewTimer);
-            templatePreviewTimer = setTimeout(()=>{
+            templatePreviewTimer = setTimeout(async()=>{
                 const template = templatesWhatsApp.find((item)=>item.id===estadoTemplatesWhatsApp.templateEmEdicao);
                 if (!template) return;
                 const container = $("waPreviewContainer");
@@ -18742,7 +18742,7 @@ select option{background:#171233;color:#f8fafc}
             };
         }
 
-        function salvarTemplateWhatsApp(evento) {
+        async function salvarTemplateWhatsApp(evento) {
             evento.preventDefault();
             const botao = $("waTemplateSaveButton");
             const dados = coletarTemplateFormularioWhatsApp();
@@ -18762,7 +18762,7 @@ select option{background:#171233;color:#f8fafc}
             dados.atualizadoEm=agora;
             if (anterior) {
                 if (anterior.status==="approved_simulated") {
-                    if (!window.confirm("O template aprovado está associado a uma versão estável. Deseja criar uma nova versão em rascunho?")) return;
+                    if (await naoConfirmouCaixinha("O template aprovado está associado a uma versão estável. Deseja criar uma nova versão em rascunho?")) return;
                     dados.versao=(anterior.versao||1)+1;
                     dados.status="draft";
                     historicoTemplatesWhatsApp.unshift({id:`wa_template_event_${Date.now()}`,templateId:dados.id,data:agora,operador:nomeOperadorLotes(),acao:"updated",statusAnterior:anterior.status,statusNovo:"draft",versao:anterior.versao,detalhes:"Versão anterior preservada no histórico."});
@@ -19145,8 +19145,8 @@ select option{background:#171233;color:#f8fafc}
             salvarWebhooks();
         }
 
-        function limparDadosWebhook() {
-            if (!window.confirm("Limpar somente os dados dos Webhooks? Lotes, conteúdos, contatos, estatísticas e demais módulos serão preservados.")) return;
+        async function limparDadosWebhook() {
+            if (await naoConfirmouCaixinha("Limpar somente os dados dos Webhooks? Lotes, conteúdos, contatos, estatísticas e demais módulos serão preservados.")) return;
             limparTimerWebhook();
             [WEBHOOK_EVENTS_KEY,WEBHOOK_DELIVERIES_KEY,WEBHOOK_STATE_KEY,WEBHOOK_HISTORY_KEY,WEBHOOK_DEAD_LETTER_KEY].forEach(chave => localStorage.removeItem(chave));
             eventosWebhook=[]; entregasWebhook=[]; historicoWebhook=[]; filaFalhasWebhook=[];
@@ -19293,7 +19293,7 @@ select option{background:#171233;color:#f8fafc}
                     renderizarWebhooks();
                     atualizarProgressoWebhook(100, "Duplicado identificado.");
                     mostrarFeedbackSimuladorWebhook("Evento duplicado identificado e ignorado.");
-                    setTimeout(() => {
+                    setTimeout(async () => {
                         atualizarProgressoWebhook(0, "");
                     }, 700);
                     return;
@@ -19328,7 +19328,7 @@ select option{background:#171233;color:#f8fafc}
                 console.error("Erro técnico na geração de evento webhook:", erro?.name || "Error");
             }
 
-            setTimeout(() => {
+            setTimeout(async () => {
                 const progresso = document.getElementById("webhookSimulationProgress");
                 const barra = document.getElementById("webhookSimulationProgressBar");
                 const rotulo = document.getElementById("webhookSimulationProgressText");
@@ -19387,8 +19387,8 @@ select option{background:#171233;color:#f8fafc}
             salvarWebhooks();renderizarWebhooks();
         }
 
-        function descartarFalhaWebhook(id) {
-            if(!window.confirm("Descartar este evento da fila de falhas?"))return;
+        async function descartarFalhaWebhook(id) {
+            if(await naoConfirmouCaixinha("Descartar este evento da fila de falhas?"))return;
             const falha=filaFalhasWebhook.find(item=>item.id===id);
             filaFalhasWebhook=filaFalhasWebhook.filter(item=>item.id!==id);
             registrarHistoricoWebhook("discarded","Evento descartado da fila de falhas.",falha?.eventoId||null);
@@ -19683,10 +19683,10 @@ select option{background:#171233;color:#f8fafc}
             renderizarCentralLotes();
         }
 
-        function cancelarLote(id) {
+        async function cancelarLote(id) {
             const lote = lotes.find((item) => item.id === id);
             if (!lote || !podeTransicionarLote(lote.status, "cancelled")) return;
-            if (!window.confirm(`Cancelar o lote "${lote.nome}"? Nenhuma publicação real será realizada.`)) return;
+            if (await naoConfirmouCaixinha(`Cancelar o lote "${lote.nome}"? Nenhuma publicação real será realizada.`)) return;
             limparTimeoutProcessamento();
             const anterior = lote.status;
             lote.status = "cancelled";
@@ -19786,7 +19786,7 @@ select option{background:#171233;color:#f8fafc}
             const visual = Math.min(900, Math.max(250, 250 + Number(lote.intervaloSegundos || 20) * 20));
             lote.progresso.processando = 1;
             lote.atualizadoEm = new Date().toISOString();
-            timeoutProcessamento = setTimeout(() => {
+            timeoutProcessamento = setTimeout(async () => {
                 timeoutProcessamento = null;
                 if (!lote || lote.status !== "processing") return;
                 let erro = null;
@@ -19831,7 +19831,7 @@ select option{background:#171233;color:#f8fafc}
         function buscarProdutosLotes(valor) {
             estadoLotes.produtoBusca = valor;
             clearTimeout(buscaProdutosLotesTimer);
-            buscaProdutosLotesTimer = setTimeout(() => {
+            buscaProdutosLotesTimer = setTimeout(async () => {
                 salvarDadosLotes();
                 renderizarCentralLotes();
                 const campo = $("batchProductSearch");
@@ -20011,10 +20011,10 @@ select option{background:#171233;color:#f8fafc}
             renderizarCentralLotes();
         }
 
-        function excluirLote(id) {
+        async function excluirLote(id) {
             const lote = lotes.find((item)=>item.id===id);
             if (!lote || !["draft","cancelled"].includes(lote.status)) return;
-            if (!window.confirm(`Excluir o lote "${lote.nome}" com ${lote.produtoIds.length} produto(s)?`)) return;
+            if (await naoConfirmouCaixinha(`Excluir o lote "${lote.nome}" com ${lote.produtoIds.length} produto(s)?`)) return;
             lotes = lotes.filter((item)=>item.id!==id);
             itensConteudo = itensConteudo.filter((item)=>item.batchId!==id);
             registrarHistoricoLote(id, "deleted", lote.status, "cancelled", "Lote e conteúdos relacionados excluídos.");
@@ -20022,8 +20022,8 @@ select option{background:#171233;color:#f8fafc}
             renderizarCentralLotes();
         }
 
-        function limparDadosDemonstrativosLotes() {
-            if (!window.confirm("Limpar somente os dados da Central de Lotes? Produtos, cupons, links, estatísticas, configurações e Garimpo serão preservados.")) return;
+        async function limparDadosDemonstrativosLotes() {
+            if (await naoConfirmouCaixinha("Limpar somente os dados da Central de Lotes? Produtos, cupons, links, estatísticas, configurações e Garimpo serão preservados.")) return;
             limparTimeoutProcessamento();
             [BATCHES_DATA_KEY,BATCHES_HISTORY_KEY,CONTENT_ITEMS_KEY,BATCH_TEMPLATES_KEY,BATCH_STATE_KEY].forEach((chave)=>localStorage.removeItem(chave));
             lotes=[]; historicoLotes=[]; itensConteudo=[]; loteEmEdicao=null;
@@ -20570,13 +20570,13 @@ function gerarConteudosLote(lote) {
             );
         }
 
-        function mudarAba(pagina) {
+        async function mudarAba(pagina) {
             if (pagina !== "webhooks") limparTimerWebhook();
             fecharMenuConta();
             if (
                 paginaAtual === "configuracoes" &&
                 pagina !== "configuracoes" &&
-                !confirmarSaidaConfiguracoes()
+                !(await confirmarSaidaConfiguracoes())
             ) {
                 return;
             }
@@ -20613,7 +20613,7 @@ function gerarConteudosLote(lote) {
 
             campo.addEventListener(
                 "input",
-                (evento) => {
+                async (evento) => {
                     buscaAtual =
                         evento.target.value;
 
@@ -21367,7 +21367,7 @@ async function gerarOferta() {
                 (modal) => {
                     modal.addEventListener(
                         "click",
-                        (evento) => {
+                        async (evento) => {
                             if (
                                 evento.target ===
                                 modal
@@ -21383,7 +21383,7 @@ async function gerarOferta() {
 
         document.addEventListener(
             "keydown",
-            (evento) => {
+            async (evento) => {
                 if (
                     evento.key ===
                     "Escape"
@@ -21449,7 +21449,7 @@ async function gerarOferta() {
     </script>
 <script>async function buscarShopeeComRetry(termo,status){let r;for(let i=0;i<5;i++){r=await fetch("/api/shopee/buscar?q="+encodeURIComponent(termo)+"&limit=20");if(r.ok)return r;const c=await r.clone().text();if(i<4&&(c.includes("10000")||r.status>=500)){var msg="A Shopee está instável agora. Tentando de novo ("+(i+2)+" de 5)...";if(status){if(typeof status==="function")status(msg);else status.textContent=msg};await new Promise(x=>setTimeout(x,[1500,3000,5000,8000][i]));continue}return r}return r}
 function marcarCamposOnboarding(erros){document.querySelectorAll(".onboarding-field-error").forEach(e=>{e.classList.remove("onboarding-field-error");e.removeAttribute("aria-invalid")});const mapa={"Nome da página":"onbName","Nome curto":"onbShortName","Descrição":"onbDescription","operador":"onbOperator","Assinatura":"onbSignature","cor principal":"onbPrimaryColor","cor secundária":"onbSecondaryColor","cor de destaque":"onbAccentColor"};let primeiro=null;(erros||[]).forEach(msg=>{for(const k in mapa){if(msg.toLowerCase().includes(k.toLowerCase())){const el=document.getElementById(mapa[k]);if(el){el.classList.add("onboarding-field-error");el.setAttribute("aria-invalid","true");if(!primeiro)primeiro=el}}}});if(primeiro){primeiro.scrollIntoView({behavior:"smooth",block:"center"});primeiro.focus()}}
-async function destinoManualPreview(){const sel=document.getElementById('loteGrupoDestino');if(sel&&sel.value)return{grupoJid:sel.value,grupoNome:(sel.options[sel.selectedIndex]||{}).textContent||''};const r=await fetch('/api/whatsapp-auto/status');const st=await r.json().catch(()=>({}));if(!r.ok||!st.grupoJid)throw new Error(st.erro||'Destino do WhatsApp nao configurado em Lotes.');return{grupoJid:st.grupoJid,grupoNome:st.grupoNome||''};}function avisoEnvioPreview(titulo,mensagem){return new Promise(function(resolve){const overlay=document.createElement('div');overlay.className='modal-overlay active';overlay.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72);';overlay.id='modalEnvioPreview';overlay.innerHTML='<div class="modal-card" role="dialog" aria-modal="true" style="max-width:min(92vw,430px);background:linear-gradient(160deg,#141033,#0b1e3a);border:1px solid rgba(56,189,248,.65);box-shadow:0 0 28px rgba(124,58,237,.45),0 0 18px rgba(56,189,248,.35);"><div class="modal-header"><h3></h3><button class="modal-close" type="button" aria-label="Fechar">×</button></div><p class="modal-envio-texto" style="color:#cbd5e1;line-height:1.55;margin:14px 0 20px;"></p><button class="btn-oficial-grande modal-envio-ok" type="button" style="width:100%;">Entendi</button></div>';overlay.querySelector('h3').textContent=titulo;overlay.querySelector('.modal-envio-texto').textContent=mensagem;function fechar(){overlay.remove();resolve();}overlay.querySelector('.modal-close').onclick=fechar;overlay.querySelector('.modal-envio-ok').onclick=fechar;overlay.addEventListener('click',function(e){if(e.target===overlay)fechar();});document.body.appendChild(overlay);overlay.querySelector('.modal-envio-ok').focus();});}function confirmarEnvioPreview(destino,oferta){return new Promise(function(resolve){const overlay=document.createElement('div');overlay.className='modal-overlay active';overlay.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72);';overlay.id='modalConfirmarEnvioPreview';overlay.innerHTML='<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalEnvioTitulo" style="max-width:min(92vw,430px);background:linear-gradient(160deg,#141033,#0b1e3a);border:1px solid rgba(56,189,248,.65);box-shadow:0 0 28px rgba(124,58,237,.45),0 0 18px rgba(56,189,248,.35);"><div class="modal-header"><h3 id="modalEnvioTitulo">Enviar com preview?</h3><button class="modal-close" type="button" aria-label="Fechar">×</button></div><p style="color:#cbd5e1;line-height:1.55;margin:14px 0 8px;">Esta oferta será enviada com <strong style="color:#7dd3fc;">preview clicável</strong> para:</p><p class="modal-envio-destino" style="color:#fff;font-weight:700;line-height:1.45;margin:0 0 8px;overflow-wrap:anywhere;"></p><p class="modal-envio-oferta" style="color:#94a3b8;line-height:1.45;margin:0 0 20px;overflow-wrap:anywhere;"></p><div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="btn-oficial-sec modal-envio-cancelar" type="button" style="flex:1;min-width:130px;">Cancelar</button><button class="btn-oficial-grande modal-envio-confirmar" type="button" style="flex:1;min-width:130px;">Enviar</button></div></div>';overlay.querySelector('.modal-envio-destino').textContent=destino.grupoNome;overlay.querySelector('.modal-envio-oferta').textContent=(oferta&&oferta.titulo)||'';function fechar(valor){overlay.remove();resolve(valor);}overlay.querySelector('.modal-close').onclick=function(){fechar(false);};overlay.querySelector('.modal-envio-cancelar').onclick=function(){fechar(false);};overlay.querySelector('.modal-envio-confirmar').onclick=function(){fechar(true);};overlay.addEventListener('click',function(e){if(e.target===overlay)fechar(false);});document.body.appendChild(overlay);overlay.querySelector('.modal-envio-confirmar').focus();});}async function enviarPreviewManual(oferta,rota){const destino=await destinoManualPreview();if(!(await confirmarEnvioPreview(destino,oferta)))return null;const r=await fetch('/api/whatsapp-auto/enviar-manual-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oferta:oferta,grupoJid:destino.grupoJid,grupoNome:destino.grupoNome,rota:rota||'manual-preview'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.erro||'Nao foi possivel enviar com preview.');await avisoEnvioPreview('Oferta enviada','Oferta enviada com preview clicável para '+d.grupoNome+'.');return d;}function ofertaDaFilaParaPreview(it){const p=it.p||{};return{id:it.id,titulo:p.productName||it.titulo||'',mensagem:it.msg||'',link:p.offerLink||p.productLink||'',linkAfiliado:p.offerLink||'',imagem:p.imageUrl||'',preco:p.priceMin||p.price||null,precoOriginal:p.priceMax||null,desconto:p.priceDiscountRate||null};}function mensagemErroAmigavel(e){const msg=String(e&&e.message||'');if(/desconectado/i.test(msg))return 'O WhatsApp está desconectado. Reconecte e tente novamente.';if(/destino|grupo/i.test(msg))return 'Confira o grupo de destino em Lotes e tente novamente.';if(/preview/i.test(msg))return 'Não foi possível gerar o preview clicável agora. Tente novamente em instantes.';if(/oferta|mensagem/i.test(msg)&&!/is not defined|ReferenceError|TypeError|undefined|null/i.test(msg))return msg;return 'Não foi possível concluir agora. Tente novamente em instantes.';}async function enviarPreviewFila(i){const fila=filaAprovadasLer();const it=fila[i];if(!it)return;try{const d=await enviarPreviewManual(ofertaDaFilaParaPreview(it),'garimpo-fila');if(d){const f=filaAprovadasLer();if(f[i]){f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}}}catch(e){avisoEnvioPreview('Não foi possível enviar',mensagemErroAmigavel(e));}}async function enviarPreviewGerador(){const el=document.getElementById('mensagemFinal');const msg=el?(el.textContent||'').trim():'';if(!msg||msg.startsWith('Preencha')){alert('Gere uma mensagem antes de enviar.');return;}const link=(msg.match(/https?:\/\/\S+/)||[])[0]||'';try{await enviarPreviewManual({titulo:'',mensagem:msg,link:link,linkAfiliado:link,imagem:''},'gerador-manual');}catch(e){avisoEnvioPreview('Não foi possível enviar',mensagemErroAmigavel(e));}}async function enviarOfertaComFotoWhatsApp(texto,imagem){texto=texto||(document.getElementById("mensagemFinal")||{}).value||"";imagem=imagem||(document.getElementById("imagemProduto")||{}).value||"";if(!texto){alert("Gere a mensagem da oferta primeiro.");return}if(texto.includes("demo")){alert("Produto demonstrativo: busque na Shopee para gerar uma oferta real.");return}try{if(!imagem)throw new Error("sem imagem");const r=await fetch("/api/imagem?url="+encodeURIComponent(imagem));if(!r.ok)throw new Error("imagem");const b=await r.blob();const f=new File([b],"oferta.jpg",{type:b.type||"image/jpeg"});if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){try{await navigator.clipboard.writeText(texto);}catch(e){}await navigator.share({files:[f],text:texto,title:'Oferta Descontinhos da Babi'});alert('Foto compartilhada e mensagem copiada. Se o WhatsApp mostrar só a foto, cole a mensagem junto da foto antes de enviar — o link está na mensagem copiada.');return}throw new Error("share")}catch(e){if(e&&e.name==="AbortError")return;alert("Este aparelho/navegador não suporta enviar com foto aqui. Vou abrir o WhatsApp só com texto, SEM foto. Você também pode copiar a mensagem.");window.open("https://wa.me/?text="+encodeURIComponent(texto),"_blank")}}
+async function destinoManualPreview(){const sel=document.getElementById('loteGrupoDestino');if(sel&&sel.value)return{grupoJid:sel.value,grupoNome:(sel.options[sel.selectedIndex]||{}).textContent||''};const r=await fetch('/api/whatsapp-auto/status');const st=await r.json().catch(()=>({}));if(!r.ok||!st.grupoJid)throw new Error(st.erro||'Destino do WhatsApp nao configurado em Lotes.');return{grupoJid:st.grupoJid,grupoNome:st.grupoNome||''};}function avisoEnvioPreview(titulo,mensagem){return new Promise(function(resolve){const overlay=document.createElement('div');overlay.className='modal-overlay active';overlay.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72);';overlay.id='modalEnvioPreview';overlay.innerHTML='<div class="modal-card" role="dialog" aria-modal="true" style="max-width:min(92vw,430px);background:linear-gradient(160deg,#141033,#0b1e3a);border:1px solid rgba(56,189,248,.65);box-shadow:0 0 28px rgba(124,58,237,.45),0 0 18px rgba(56,189,248,.35);"><div class="modal-header"><h3></h3><button class="modal-close" type="button" aria-label="Fechar">×</button></div><p class="modal-envio-texto" style="color:#cbd5e1;line-height:1.55;margin:14px 0 20px;"></p><button class="btn-oficial-grande modal-envio-ok" type="button" style="width:100%;">Entendi</button></div>';overlay.querySelector('h3').textContent=titulo;overlay.querySelector('.modal-envio-texto').textContent=mensagem;function fechar(){overlay.remove();resolve();}overlay.querySelector('.modal-close').onclick=fechar;overlay.querySelector('.modal-envio-ok').onclick=fechar;overlay.addEventListener('click',function(e){if(e.target===overlay)fechar();});document.body.appendChild(overlay);overlay.querySelector('.modal-envio-ok').focus();});}function confirmarEnvioPreview(destino,oferta){return new Promise(function(resolve){const overlay=document.createElement('div');overlay.className='modal-overlay active';overlay.style.cssText='display:flex;position:fixed;inset:0;z-index:9999;align-items:center;justify-content:center;padding:16px;background:rgba(2,6,23,.72);';overlay.id='modalConfirmarEnvioPreview';overlay.innerHTML='<div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalEnvioTitulo" style="max-width:min(92vw,430px);background:linear-gradient(160deg,#141033,#0b1e3a);border:1px solid rgba(56,189,248,.65);box-shadow:0 0 28px rgba(124,58,237,.45),0 0 18px rgba(56,189,248,.35);"><div class="modal-header"><h3 id="modalEnvioTitulo">Enviar com preview?</h3><button class="modal-close" type="button" aria-label="Fechar">×</button></div><p style="color:#cbd5e1;line-height:1.55;margin:14px 0 8px;">Esta oferta será enviada com <strong style="color:#7dd3fc;">preview clicável</strong> para:</p><p class="modal-envio-destino" style="color:#fff;font-weight:700;line-height:1.45;margin:0 0 8px;overflow-wrap:anywhere;"></p><p class="modal-envio-oferta" style="color:#94a3b8;line-height:1.45;margin:0 0 20px;overflow-wrap:anywhere;"></p><div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="btn-oficial-sec modal-envio-cancelar" type="button" style="flex:1;min-width:130px;">Cancelar</button><button class="btn-oficial-grande modal-envio-confirmar" type="button" style="flex:1;min-width:130px;">Enviar</button></div></div>';overlay.querySelector('.modal-envio-destino').textContent=destino.grupoNome;overlay.querySelector('.modal-envio-oferta').textContent=(oferta&&oferta.titulo)||'';function fechar(valor){overlay.remove();resolve(valor);}overlay.querySelector('.modal-close').onclick=function(){fechar(false);};overlay.querySelector('.modal-envio-cancelar').onclick=function(){fechar(false);};overlay.querySelector('.modal-envio-confirmar').onclick=function(){fechar(true);};overlay.addEventListener('click',function(e){if(e.target===overlay)fechar(false);});document.body.appendChild(overlay);overlay.querySelector('.modal-envio-confirmar').focus();});}async function enviarPreviewManual(oferta,rota){const destino=await destinoManualPreview();if(!(await confirmarEnvioPreview(destino,oferta)))return null;const r=await fetch('/api/whatsapp-auto/enviar-manual-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oferta:oferta,grupoJid:destino.grupoJid,grupoNome:destino.grupoNome,rota:rota||'manual-preview'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.erro||'Nao foi possivel enviar com preview.');await avisoEnvioPreview('Oferta enviada','Oferta enviada com preview clicável para '+d.grupoNome+'.');return d;}function ofertaDaFilaParaPreview(it){const p=it.p||{};return{id:it.id,titulo:p.productName||it.titulo||'',mensagem:it.msg||'',link:p.offerLink||p.productLink||'',linkAfiliado:p.offerLink||'',imagem:p.imageUrl||'',preco:p.priceMin||p.price||null,precoOriginal:p.priceMax||null,desconto:p.priceDiscountRate||null};}function mensagemErroAmigavel(e){const msg=String(e&&e.message||'');if(/desconectado/i.test(msg))return 'O WhatsApp está desconectado. Reconecte e tente novamente.';if(/destino|grupo/i.test(msg))return 'Confira o grupo de destino em Lotes e tente novamente.';if(/preview/i.test(msg))return 'Não foi possível gerar o preview clicável agora. Tente novamente em instantes.';if(/oferta|mensagem/i.test(msg)&&!/is not defined|ReferenceError|TypeError|undefined|null/i.test(msg))return msg;return 'Não foi possível concluir agora. Tente novamente em instantes.';}async function enviarPreviewFila(i){const fila=filaAprovadasLer();const it=fila[i];if(!it)return;try{const d=await enviarPreviewManual(ofertaDaFilaParaPreview(it),'garimpo-fila');if(d){const f=filaAprovadasLer();if(f[i]){f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}}}catch(e){avisoEnvioPreview('Não foi possível enviar',mensagemErroAmigavel(e));}}async function enviarPreviewGerador(){const el=document.getElementById('mensagemFinal');const msg=el?(el.textContent||'').trim():'';if(!msg||msg.startsWith('Preencha')){avisoCaixinha('Gere uma mensagem antes de enviar.');return;}const link=(msg.match(/https?:\/\/\S+/)||[])[0]||'';try{await enviarPreviewManual({titulo:'',mensagem:msg,link:link,linkAfiliado:link,imagem:''},'gerador-manual');}catch(e){avisoEnvioPreview('Não foi possível enviar',mensagemErroAmigavel(e));}}async function enviarOfertaComFotoWhatsApp(texto,imagem){texto=texto||(document.getElementById("mensagemFinal")||{}).value||"";imagem=imagem||(document.getElementById("imagemProduto")||{}).value||"";if(!texto){avisoCaixinha("Gere a mensagem da oferta primeiro.");return}if(texto.includes("demo")){avisoCaixinha("Produto demonstrativo: busque na Shopee para gerar uma oferta real.");return}try{if(!imagem)throw new Error("sem imagem");const r=await fetch("/api/imagem?url="+encodeURIComponent(imagem));if(!r.ok)throw new Error("imagem");const b=await r.blob();const f=new File([b],"oferta.jpg",{type:b.type||"image/jpeg"});if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){try{await navigator.clipboard.writeText(texto);}catch(e){}await navigator.share({files:[f],text:texto,title:'Oferta Descontinhos da Babi'});avisoCaixinha('Foto compartilhada e mensagem copiada. Se o WhatsApp mostrar só a foto, cole a mensagem junto da foto antes de enviar — o link está na mensagem copiada.');return}throw new Error("share")}catch(e){if(e&&e.name==="AbortError")return;avisoCaixinha("Este aparelho/navegador não suporta enviar com foto aqui. Vou abrir o WhatsApp só com texto, SEM foto. Você também pode copiar a mensagem.");window.open("https://wa.me/?text="+encodeURIComponent(texto),"_blank")}}
 window.garimpoReal=[];window.garimpoFila=[];
 function scoreGarimpoReal(p){const c=Number(p.commissionRate||0)*100;const a=Number(p.ratingStar||0);const v=Math.min(Number(p.sales||0),10000)/10000*20;const d=Number(p.priceDiscountRate||0)*0.3;return Math.round(Math.min(100,c*2+a*8+v+d))}
 function escaparLojaGarimpo(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');}
@@ -21467,11 +21467,11 @@ function loteIntervaloSegundos(){var v=parseInt(localStorage.getItem('affiliates
 function loteSelecionar(i,marcado){var fila=filaAprovadasLer();if(fila[i]){fila[i].selecionada=!!marcado;filaAprovadasSalvar(fila);renderFilaAprovadas();}}
 function loteMover(i,delta){var fila=filaAprovadasLer();var j=i+delta;if(j<0||j>=fila.length)return;var tmp=fila[i];fila[i]=fila[j];fila[j]=tmp;filaAprovadasSalvar(fila);renderFilaAprovadas();}
 function loteAgendar(){
- var inp=document.getElementById('loteHorario');if(!inp||!inp.value){alert('Escolha a data e o horário do lote primeiro.');return;}
+ var inp=document.getElementById('loteHorario');if(!inp||!inp.value){avisoCaixinha('Escolha a data e o horário do lote primeiro.');return;}
  loteAgendamentoSalvar({horario:new Date(inp.value).toISOString(),alertado:false});
  try{if(window.Notification&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
  renderFilaAprovadas();
- alert('Lote agendado para '+new Date(inp.value).toLocaleString('pt-BR')+'. Com o painel aberto, ele alerta no horário. Nada é enviado automaticamente: a Bárbara toca em Enviar lote e envia cada oferta.');
+ avisoCaixinha('Lote agendado para '+new Date(inp.value).toLocaleString('pt-BR')+'. Com o painel aberto, ele alerta no horário. Nada é enviado automaticamente: a Bárbara toca em Enviar lote e envia cada oferta.');
 }
 function loteCancelarAgendamento(){loteAgendamentoSalvar({});renderFilaAprovadas();}
 function loteSalvarIntervalo(){var inp=document.getElementById('loteIntervalo');if(!inp)return;var v=Math.min(300,Math.max(0,parseInt(inp.value||'45',10)||0));try{localStorage.setItem('affiliatesyncLoteIntervaloV1',String(v));}catch(e){}}
@@ -21551,7 +21551,7 @@ function baixarBackupFilaAparelho(){
     link.remove();
     setTimeout(function(){URL.revokeObjectURL(url);},1000);
   }catch(e){
-    alert('Não foi possível baixar o backup neste aparelho. Confira se o navegador permite downloads e tente novamente. Nada foi enviado e sua fila não foi alterada.');
+    avisoCaixinha('Não foi possível baixar o backup neste aparelho. Confira se o navegador permite downloads e tente novamente. Nada foi enviado e sua fila não foi alterada.');
   }
 }
 /* BACKUP_FILA_FIM */
@@ -21560,19 +21560,19 @@ function loteVerificarAgendamento(){
  if(ag.horario&&!ag.alertado&&Date.now()>=new Date(ag.horario).getTime()){
   ag.alertado=true;loteAgendamentoSalvar(ag);
   try{if(window.Notification&&Notification.permission==='granted')new Notification('Hora do lote de ofertas',{body:'Abra Lotes e toque em Enviar lote. Nada foi enviado automaticamente.'});}catch(e){}
-  alert('⏰ Hora do lote de ofertas! Abra Lotes e toque em Enviar lote. Nada foi enviado automaticamente — cada oferta sai só com o toque da Bárbara.');
+  avisoCaixinha('⏰ Hora do lote de ofertas! Abra Lotes e toque em Enviar lote. Nada foi enviado automaticamente — cada oferta sai só com o toque da Bárbara.');
   renderFilaAprovadas();
  }
 }
 setInterval(loteVerificarAgendamento,20000);setTimeout(loteVerificarAgendamento,4000);
-function loteIniciarEnvio(){
+async function loteIniciarEnvio(){
  loteSalvarIntervalo();
  var fila=filaAprovadasLer();
  var indices=[];fila.forEach(function(it,i){if(it.selecionada!==false&&it.estado!=='enviada')indices.push(i);});
- if(!indices.length){alert('Nenhuma oferta pendente selecionada para o lote. Marque pelo menos uma oferta da lista.');return;}
+ if(!indices.length){avisoCaixinha('Nenhuma oferta pendente selecionada para o lote. Marque pelo menos uma oferta da lista.');return;}
  var ag=loteAgendamentoLer();
  if(ag.horario&&new Date(ag.horario).getTime()>Date.now()){
-  if(!confirm('Este lote está agendado para '+new Date(ag.horario).toLocaleString('pt-BR')+'. Enviar agora mesmo assim?'))return;
+  if(await naoConfirmouCaixinha('Este lote está agendado para '+new Date(ag.horario).toLocaleString('pt-BR')+'. Enviar agora mesmo assim?'))return;
  }
  window.loteEnvio={indices:indices,pos:0,enviadas:0,puladas:0,tentou:false,timer:null};
  loteRenderAtual(0);
@@ -21687,12 +21687,12 @@ async function whatsappAutoSalvar(){
  var sel=document.getElementById('waAutoGrupo');
  var corpo={enabled:document.getElementById('waAutoEnabled').checked,intervaloSegundos:document.getElementById('waAutoIntervalo').value,limiteDiario:document.getElementById('waAutoLimite').value};
  if(sel){corpo.grupoJid=sel.value;corpo.grupoNome=sel.value?sel.options[sel.selectedIndex].textContent:'';}
- try{await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});}catch(e){if(!silencioso)alert(e.message);}
+ try{await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});}catch(e){if(!silencioso)avisoCaixinha(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoConectar(){
  try{await whatsappAutoSalvarSemRender();await whatsappAutoChamar('/api/whatsapp-auto/conectar',{method:'POST',body:'{}'});}
- catch(e){alert(e.message);}
+ catch(e){avisoCaixinha(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoSalvarSemRender(){
@@ -21702,15 +21702,15 @@ async function whatsappAutoSalvarSemRender(){
  await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify(corpo)});
 }
 async function whatsappAutoDesconectar(apagar){
- if(apagar&&!confirm('Desconectar e apagar a sessão guardada no servidor? Para usar de novo, será preciso ler o QR outra vez.'))return;
- try{await whatsappAutoChamar('/api/whatsapp-auto/desconectar',{method:'POST',body:JSON.stringify({apagarSessao:!!apagar})});}catch(e){if(!silencioso)alert(e.message);}
+ if(apagar&&await naoConfirmouCaixinha('Desconectar e apagar a sessão guardada no servidor? Para usar de novo, será preciso ler o QR outra vez.'))return;
+ try{await whatsappAutoChamar('/api/whatsapp-auto/desconectar',{method:'POST',body:JSON.stringify({apagarSessao:!!apagar})});}catch(e){if(!silencioso)avisoCaixinha(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoPausar(){
  try{
   var st=await whatsappAutoChamar('/api/whatsapp-auto/status');
   await whatsappAutoChamar('/api/whatsapp-auto/config',{method:'POST',body:JSON.stringify({pausado:!st.pausado})});
- }catch(e){alert(e.message);}
+ }catch(e){avisoCaixinha(e.message);}
  whatsappAutoRender();
 }
 async function whatsappAutoGrupos(silencioso){
@@ -21720,8 +21720,8 @@ async function whatsappAutoGrupos(silencioso){
   var atual=sel.value;
   try{localStorage.setItem("affiliatesyncWaGruposV1",JSON.stringify(dados.grupos||[]));}catch(e){}sel.innerHTML='<option value="">— escolha o grupo de destino —</option>'+dados.grupos.map(function(g){return '<option value="'+escaparLote(g.jid)+'">'+escaparLote(g.nome)+' ('+g.participantes+' participantes)</option>';}).join('');
   if(atual)sel.value=atual;
-  if(!silencioso)alert(dados.grupos.length+' grupo(s) encontrado(s). Escolha o grupo de destino na lista.');
- }catch(e){alert(e.message);}
+  if(!silencioso)avisoCaixinha(dados.grupos.length+' grupo(s) encontrado(s). Escolha o grupo de destino na lista.');
+ }catch(e){avisoCaixinha(e.message);}
 }
 async function whatsappAutoTestePreview(simulacao){
 var ofertas=whatsappAutoOfertasSelecionadas().filter(function(o){return /shopee/i.test(String(o.loja||o.mercado||o.link||''));});
@@ -21741,10 +21741,10 @@ await whatsappAutoRender();box=document.getElementById('waAutoResultado');if(box
 }
 async function whatsappAutoEnviar(simulacao){
  var ofertas=whatsappAutoOfertasSelecionadas();
- if(!ofertas.length){alert('Nenhuma oferta pendente selecionada no lote acima.');return;}
+ if(!ofertas.length){avisoCaixinha('Nenhuma oferta pendente selecionada no lote acima.');return;}
  var box=document.getElementById('waAutoResultado');if(box)box.innerHTML='<p>'+(simulacao?'Simulando a fila localmente, sem conectar número nenhum...':'Enviando lote...')+'</p>';
  try{
-  await whatsappAutoSalvarSemRender(); if(!simulacao){var stLimite=await whatsappAutoChamar('/api/whatsapp-auto/status');var restantesLimite=(stLimite.restantesHoje==null?Math.max(0,stLimite.limiteDiario-(stLimite.contadorDiario||stLimite.enviadosHoje||0)):stLimite.restantesHoje);if(restantesLimite<=0){var msgLimite='Nada foi enviado: limite diário atingido. '+ofertas.length+' selecionada(s), limite de '+stLimite.limiteDiario+' por dia, contador diário do servidor em '+(stLimite.contadorDiario==null?stLimite.enviadosHoje:stLimite.contadorDiario)+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.';window.__waAutoFeedbackHtml='<p role="alert"><strong>'+escaparLote(msgLimite)+'</strong></p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;alert(msgLimite);return;}if(ofertas.length>restantesLimite&&!confirm('Você selecionou '+ofertas.length+' oferta(s), mas restam '+restantesLimite+' hoje (limite diário: '+stLimite.limiteDiario+'). Só '+restantesLimite+' serão tentadas agora; as demais ficam na fila. Continuar?')){window.__waAutoFeedbackHtml='<p role="alert"><strong>Nada foi enviado.</strong> Você cancelou antes do disparo: '+ofertas.length+' selecionada(s), limite diário '+stLimite.limiteDiario+', restantes hoje '+restantesLimite+'.</p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;return;}} var dados=await whatsappAutoChamar('/api/whatsapp-auto/enviar-lote',{method:'POST',body:JSON.stringify({ofertas:ofertas,simulacao:!!simulacao})});
+  await whatsappAutoSalvarSemRender(); if(!simulacao){var stLimite=await whatsappAutoChamar('/api/whatsapp-auto/status');var restantesLimite=(stLimite.restantesHoje==null?Math.max(0,stLimite.limiteDiario-(stLimite.contadorDiario||stLimite.enviadosHoje||0)):stLimite.restantesHoje);if(restantesLimite<=0){var msgLimite='Nada foi enviado: limite diário atingido. '+ofertas.length+' selecionada(s), limite de '+stLimite.limiteDiario+' por dia, contador diário do servidor em '+(stLimite.contadorDiario==null?stLimite.enviadosHoje:stLimite.contadorDiario)+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.';window.__waAutoFeedbackHtml='<p role="alert"><strong>'+escaparLote(msgLimite)+'</strong></p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;avisoCaixinha(msgLimite);return;}if(ofertas.length>restantesLimite&&await naoConfirmouCaixinha('Você selecionou '+ofertas.length+' oferta(s), mas restam '+restantesLimite+' hoje (limite diário: '+stLimite.limiteDiario+'). Só '+restantesLimite+' serão tentadas agora; as demais ficam na fila. Continuar?')){window.__waAutoFeedbackHtml='<p role="alert"><strong>Nada foi enviado.</strong> Você cancelou antes do disparo: '+ofertas.length+' selecionada(s), limite diário '+stLimite.limiteDiario+', restantes hoje '+restantesLimite+'.</p>';if(box)box.innerHTML=window.__waAutoFeedbackHtml;return;}} var dados=await whatsappAutoChamar('/api/whatsapp-auto/enviar-lote',{method:'POST',body:JSON.stringify({ofertas:ofertas,simulacao:!!simulacao})});
  var bloqueado=dados&&(dados.bloqueado||/bloqueado/i.test(String(dados.erro||dados.motivo||"")));
  if(!dados||!Array.isArray(dados.resultados)){if(box)box.innerHTML="<p>"+(bloqueado?"O envio automático ainda está bloqueado por segurança, então nada foi enviado. As ofertas continuam na fila.":"Não consegui confirmar o envio agora, então nada foi marcado como enviado. Confira a fila e tente de novo em instantes.")+"</p>";return;}
   if(!simulacao){
@@ -21795,8 +21795,8 @@ function renderFilaAprovadas(confirmacao){
   }).join('')+(window.__paginaAtual==='lotes'?'<div id="whatsappAutoBox"></div>':'<div class="fila-auto" style="border:1px solid #e5e7eb;border-radius:14px;padding:14px;margin:14px 0"><strong>🤖 Envio automático em lote</strong><p>Ele fica em <strong>Lotes</strong>, junto da montagem do lote, para não repetir nas telas.</p><button type="button" class="btn-sec" style="min-height:48px" onclick="mudarAba(\'lotes\')">Ir para Lotes e enviar</button></div>');if(window.__paginaAtual==='lotes')setTimeout(whatsappAutoRender,0);
 }
 function filaAprovadasAlternar(i){var f=filaAprovadasLer();if(f[i])f[i].estado=f[i].estado==='enviada'?'pendente':'enviada';filaAprovadasSalvar(f);renderFilaAprovadas();}
-function filaAprovadasRemover(i){var f=filaAprovadasLer();f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}
-function filaAprovadasLimpar(){if(confirm('Limpar toda a Fila de ofertas aprovadas deste aparelho?')){filaAprovadasSalvar([]);renderFilaAprovadas();}}
+async function filaAprovadasRemover(i){var f=filaAprovadasLer();f.splice(i,1);filaAprovadasSalvar(f);renderFilaAprovadas();}
+async function filaAprovadasLimpar(){if(await confirmarCaixinha('Limpar toda a Fila de ofertas aprovadas deste aparelho?')){filaAprovadasSalvar([]);renderFilaAprovadas();}}
 async function garimpoRealCriarFila(){const sel=[...document.querySelectorAll('.garimpoRealSel:checked')].map(e=>(window.garimpoReal||[])[Number(e.value)]).filter(Boolean);document.querySelectorAll('.garimpoRealSelecionado:checked').forEach(e=>{const p=(window.garimpoRealProdutos||[])[Number(e.dataset.idx)];if(p&&!sel.some(x=>(x.productLink||x.offerLink)===(p.productLink||p.offerLink)))sel.push(p);});const st=document.getElementById('garimpoRealStatus');if(!sel.length){st.textContent='Selecione ao menos um produto para criar a fila de aprovados.';st.scrollIntoView({behavior:'smooth',block:'center'});return;}st.textContent='Gerando links curtos reais...';const novas=[];for(const p of sel){let link=p.offerLink||p.productLink;try{const r=await fetch('/api/shopee/encurtar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({originUrl:p.productLink})});const d=await r.json();if(d.shortLink)link=d.shortLink;}catch(e){}const orig=p.priceDiscountRate?(p.price/(1-p.priceDiscountRate/100)):0;const msg='🔥 '+p.productName+'\n'+(orig?'De R$ '+orig.toFixed(2).replace('.',',')+' por ':'Por ')+'R$ '+Number(p.price).toFixed(2).replace('.',',')+(p.priceDiscountRate?' ('+p.priceDiscountRate+'% OFF)':'')+'\n'+link;const cupSel=document.getElementById('garimpoCupom');const cupTxt=cupSel&&cupSel.value?'\n🎟️ Cupom: '+cupSel.value:'';novas.push({p:p,msg:limparMensagemOferta(msg)+cupTxt,estado:'pendente',criadaEm:new Date().toISOString()});}const fila=filaAprovadasLer().concat(novas);filaAprovadasSalvar(fila);st.textContent='Fila criada com '+novas.length+' ofertas.';renderFilaAprovadas('Fila criada com '+novas.length+' ofertas. Elas estao logo abaixo, na Fila de ofertas aprovadas — revise e envie uma por uma.');const box=document.getElementById('garimpoRealFila');if(box)box.scrollIntoView({behavior:'smooth',block:'start'});}
 function garimpoRealEnviar(i){enviarPreviewFila(i);}
 function injetarGarimpoReal(){
@@ -21807,12 +21807,12 @@ var sec=document.getElementById('garimpoRealTopo');
 if(!ehGarimpo){if(sec)sec.remove();if(main.textContent.includes('Fila agendada')){if(!document.getElementById('notaFilaAprovadas')){var nota=document.createElement('div');nota.id='notaFilaAprovadas';nota.style.cssText='margin:0 16px 12px;padding:12px;border:1px solid #7C3AED;border-radius:12px;background:rgba(124,58,237,.12)';nota.innerHTML='<strong>Fila de ofertas aprovadas:</strong> as ofertas reais criadas no Garimpo ficam salvas na tela do Garimpo, neste aparelho. <button type="button" class="btn btn-primary">Ver Fila de ofertas aprovadas</button>';nota.querySelector('button').onclick=function(){mudarAba('garimpo');};var topoL=[...main.children].find(function(el){return el.querySelector?el.querySelector('.search-bar'):null;});if(topoL)topoL.after(nota);else main.prepend(nota);}}
  if(main.textContent.includes('Ofertas em Destaque')&&!document.getElementById('atalhoGarimpoReal')){var sb=main.querySelector('.search-bar');var topo=sb;while(topo&&topo.parentNode!==main)topo=topo.parentNode;var btn=document.createElement('button');btn.id='atalhoGarimpoReal';btn.type='button';btn.textContent='Garimpar na Shopee';btn.style.cssText='margin:0 16px 12px;border:0;border-radius:10px;padding:10px 18px;background:linear-gradient(90deg,#7C3AED,#0EA5E9);color:#fff;font-weight:700;cursor:pointer';btn.onclick=function(){mudarAba('garimpo');};if(topo)topo.after(btn);else main.prepend(btn);}
  return;}
-var criadaAgora=false;if(!sec){criadaAgora=true;sec=document.createElement('section');sec.id='garimpoRealTopo';sec.style.cssText='padding:16px;border:2px solid #7C3AED;border-radius:16px;margin:16px;background:rgba(124,58,237,.12)';sec.innerHTML='<h2>Garimpo real na Shopee</h2><p>Busque por nome ou link da Shopee.</p><input id="garimpoRealTermo" placeholder="Palavra-chave ou categoria, ex.: fone bluetooth" style="width:100%;padding:12px;border-radius:10px;margin:8px 0" onkeydown="if(event.keyCode===13){event.preventDefault();garimpoRealBuscar();}"><div style="margin-top:10px"><input id="garimpoLojaNome" placeholder="Nome da loja na Shopee" style="min-width:220px;padding:8px;border-radius:8px;border:1px solid #ccc"> <button type="button" class="btn-oficial-grande" style="margin:0" onclick="buscarLojaGarimpo()">Buscar pela loja</button><div id="garimpoLojaResultados" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"></div></div><div style="margin:8px 0"><strong>Ou pesquise por nicho:</strong><div id="garimpoNichos"></div></div><button class="btn-oficial-grande" onclick="garimpoRealBuscar()">Garimpar na Shopee</button> <button class="btn-oficial-sec" onclick="garimpoRealCriarFila()">Criar fila dos selecionados</button><div id="garimpoRealStatus" style="margin:10px 0"></div><div id="garimpoRealResultados"></div><div style="margin:12px 0"><label><strong>Cupom para a mensagem (opcional):</strong><select id="garimpoCupom" style="width:100%;padding:13px;border-radius:10px;font-size:16px;margin-top:4px"><option value="">Sem cupom</option></select></label></div><div id="garimpoBarraAcao" style="display:none;position:sticky;bottom:12px;z-index:40;margin:12px 0;padding:14px;border:2px solid #22c55e;border-radius:16px;background:rgba(10,15,35,.97);box-shadow:0 8px 30px rgba(0,0,0,.55)"><strong id="garimpoSelecionadosTxt" style="font-size:18px">0 selecionados</strong><button type="button" onclick="garimpoRealCriarFila()" style="display:block;width:100%;margin-top:10px;border:0;border-radius:14px;padding:17px;font-size:18px;font-weight:800;background:linear-gradient(90deg,#22c55e,#0EA5E9);color:#fff;cursor:pointer">Criar fila de aprovados</button></div><div id="garimpoRealFila" style="margin-top:16px"></div>';}
+var criadaAgora=false;if(!sec){criadaAgora=true;sec=document.createElement('section');sec.id='garimpoRealTopo';sec.style.cssText='padding:16px;border:2px solid #7C3AED;border-radius:16px;margin:16px;background:rgba(124,58,237,.12)';sec.innerHTML='<h2>Garimpo real na Shopee</h2><p>Busque por nome ou link da Shopee.</p><input id="garimpoRealTermo" placeholder="Palavra-chave ou categoria, ex.: fone bluetooth" style="width:100%;padding:12px;border-radius:10px;margin:8px 0" onkeydown="if(event.keyCode===13){event.preventDefault();garimpoRealBuscar();}"><div style="margin-top:10px;display:flex;flex-direction:column;gap:10px"><button type="button" class="btn-oficial-grande" style="margin:0;width:100%;box-sizing:border-box;min-height:56px;padding:15px;font-size:16px;border-radius:18px" onclick="buscarLojaGarimpo()">Buscar pela loja</button><input id="garimpoLojaNome" placeholder="Nome da loja na Shopee" style="width:100%;box-sizing:border-box;min-width:0;margin:0;padding:14px;border-radius:10px;border:1px solid #ddd;background:#1e293b;color:#fff;font-size:16px">  <div id="garimpoLojaResultados" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"></div></div><div style="margin:8px 0"><strong>Ou pesquise por nicho:</strong><div id="garimpoNichos"></div></div><button class="btn-oficial-grande" onclick="garimpoRealBuscar()">Garimpar na Shopee</button> <button class="btn-oficial-sec" onclick="garimpoRealCriarFila()">Criar fila dos selecionados</button><div id="garimpoRealStatus" style="margin:10px 0"></div><div id="garimpoRealResultados"></div><div style="margin:12px 0"><label><strong>Cupom para a mensagem (opcional):</strong><select id="garimpoCupom" style="width:100%;padding:13px;border-radius:10px;font-size:16px;margin-top:4px"><option value="">Sem cupom</option></select></label></div><div id="garimpoBarraAcao" style="display:none;position:sticky;bottom:12px;z-index:40;margin:12px 0;padding:14px;border:2px solid #22c55e;border-radius:16px;background:rgba(10,15,35,.97);box-shadow:0 8px 30px rgba(0,0,0,.55)"><strong id="garimpoSelecionadosTxt" style="font-size:18px">0 selecionados</strong><button type="button" onclick="garimpoRealCriarFila()" style="display:block;width:100%;margin-top:10px;border:0;border-radius:14px;padding:17px;font-size:18px;font-weight:800;background:linear-gradient(90deg,#22c55e,#0EA5E9);color:#fff;cursor:pointer">Criar fila de aprovados</button></div><div id="garimpoRealFila" style="margin-top:16px"></div>';}
 [...main.children].forEach(function(el){if(el===sec)return;if(el.id==='topoDireita'){el.style.display='flex';return;}if(el.querySelector&&el.querySelector('.search-bar')){el.style.display='';return;}el.style.display='none';});
 if(sec.parentNode!==main)main.appendChild(sec);
 sec.style.display='';if(criadaAgora){if(typeof renderFilaAprovadas==='function')renderFilaAprovadas();if(typeof renderNichos==='function')renderNichos('garimpoNichos','garimpo');}
 }new MutationObserver(injetarGarimpoReal).observe(document.body,{childList:true,subtree:true});injetarGarimpoReal();
-</script><script>function abrirBuscaShopee(){if(typeof abrirGerador===String.fromCharCode(102,117,110,99,116,105,111,110))abrirGerador();setTimeout(()=>{const el=document.getElementById(String.fromCharCode(98,117,115,99,97,83,104,111,112,101,101));if(el){el.scrollIntoView({behavior:String.fromCharCode(115,109,111,111,116,104),block:String.fromCharCode(99,101,110,116,101,114)});el.focus()}},150)}</script><script>
+</script><script>function abrirBuscaShopee(){if(typeof abrirGerador===String.fromCharCode(102,117,110,99,116,105,111,110))abrirGerador();setTimeout(async()=>{const el=document.getElementById(String.fromCharCode(98,117,115,99,97,83,104,111,112,101,101));if(el){el.scrollIntoView({behavior:String.fromCharCode(115,109,111,111,116,104),block:String.fromCharCode(99,101,110,116,101,114)});el.focus()}},150)}</script><script>
 function buscarTopoShopee(){var inp=document.getElementById('buscaTopo');var termo=inp?inp.value.trim():'';if(!termo){if(inp){inp.focus();inp.placeholder='Digite um produto para buscar na Shopee...';}return;}if(typeof mudarAba==='function')mudarAba('garimpo');setTimeout(function(){var t=document.getElementById('garimpoRealTermo');if(t)t.value=termo;if(typeof garimpoRealBuscar==='function')garimpoRealBuscar();var sec=document.getElementById('garimpoRealTopo');if(sec)sec.scrollIntoView({behavior:'smooth',block:'start'});},80);}
 function limparBuscaTopo(){var r=document.getElementById('garimpoRealResultados');if(r)r.innerHTML='';var st=document.getElementById('garimpoRealStatus');if(st)st.textContent='';var t=document.getElementById('garimpoRealTermo');if(t)t.value='';}
 (function(){if(typeof marcarCamposOnboarding==='function'){var orig=marcarCamposOnboarding;marcarCamposOnboarding=function(erros){orig(erros);if(erros&&erros.some(function(e){return /canal/i.test(e);})){var boxes=document.querySelectorAll('input[name="onbChannel"]');boxes.forEach(function(c){var l=c.closest('label');if(l)l.classList.add('onboarding-field-error');});if(boxes.length){boxes[0].scrollIntoView({behavior:'smooth',block:'center'});boxes[0].focus({preventScroll:true});}}};}})();
@@ -21837,54 +21837,54 @@ var NICHOS_SHOPEE=[['Casa e Cozinha','organizador cozinha casa'],['Automóveis',
 function renderNichos(id,destino){var box=document.getElementById(id);if(!box||box.dataset.pronto)return;box.dataset.pronto='1';box.innerHTML='<button type="button" class="nicho-chip" data-nicho="livre">Busca livre</button>'+NICHOS_SHOPEE.map(function(n){return '<button type="button" class="nicho-chip" data-nicho="'+n[0]+'" data-termo="'+n[1]+'">'+n[0]+'</button>';}).join('');box.querySelectorAll('.nicho-chip').forEach(function(btn){btn.onclick=function(){box.querySelectorAll('.nicho-chip').forEach(function(b){b.classList.remove('ativo');});btn.classList.add('ativo');var termo=btn.dataset.termo||'';if(destino==='garimpo'){var inp=document.getElementById('garimpoRealTermo');if(inp){inp.value=termo;if(termo)garimpoRealBuscar();else inp.focus();}}else{var inp2=document.getElementById('buscaShopee');if(inp2){inp2.value=termo;if(termo&&typeof buscarOfertasShopee==='function')buscarOfertasShopee();else inp2.focus();}}};});}
 renderNichos('geradorNichos','gerador');
 </script><script>
-async function copiarMensagemOferta(texto){try{await navigator.clipboard.writeText(texto);alert('Mensagem copiada. Cole no WhatsApp junto da foto.');}catch(e){var ta=document.createElement('textarea');ta.value=texto;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');alert('Mensagem copiada. Cole no WhatsApp junto da foto.');}catch(e2){alert('Não consegui copiar automaticamente. Selecione a mensagem na tela e copie manualmente.');}ta.remove();}}
+async function copiarMensagemOferta(texto){try{await navigator.clipboard.writeText(texto);avisoCaixinha('Mensagem copiada. Cole no WhatsApp junto da foto.');}catch(e){var ta=document.createElement('textarea');ta.value=texto;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');avisoCaixinha('Mensagem copiada. Cole no WhatsApp junto da foto.');}catch(e2){avisoCaixinha('Não consegui copiar automaticamente. Selecione a mensagem na tela e copie manualmente.');}ta.remove();}}
 function filaCopiar(i){var f=filaAprovadasLer();if(f[i])copiarMensagemOferta(f[i].msg);}
 function filaSoTexto(i){var f=filaAprovadasLer();if(f[i])window.open('https://wa.me/?text='+encodeURIComponent(f[i].msg),'_blank');}
 </script><script>
 function fecharOpcoesEnvio(){var o=document.getElementById('opcoesEnvioWhatsApp');if(o)o.remove();}
-async function compartilharFotoMensagem(texto,imagem){try{var r=await fetch('/api/imagem?url='+encodeURIComponent(imagem));if(!r.ok)throw new Error('imagem');var b=await r.blob();var f=new File([b],'oferta.jpg',{type:b.type||'image/jpeg'});try{await navigator.clipboard.writeText(texto);}catch(e){}if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){await navigator.share({files:[f],text:texto,title:'Oferta Descontinhos da Babi'});alert('Foto compartilhada e mensagem copiada. Se o WhatsApp mostrar só a foto, cole a mensagem junto da foto antes de enviar.');}else{alert('Este aparelho/navegador não compartilha foto aqui. Use Baixar foto + WhatsApp Web, ou Copiar mensagem.');}}catch(e){if(e&&e.name==='AbortError')return;alert('Não consegui compartilhar a foto agora. Use Baixar foto + WhatsApp Web, ou Copiar mensagem + Enviar só texto. A mensagem não se perdeu.');}}
-async function baixarFotoEAbrirWhatsAppWeb(texto,imagem){try{await navigator.clipboard.writeText(texto);}catch(e){}try{var r=await fetch('/api/imagem?url='+encodeURIComponent(imagem));if(!r.ok)throw new Error('imagem');var b=await r.blob();var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='oferta-descontinhos-da-babi.jpg';document.body.appendChild(a);a.click();a.remove();}catch(e){window.open(imagem,'_blank');}alert('Mensagem copiada e foto baixada. Vou abrir o WhatsApp Web: escolha o grupo, anexe a foto baixada e cole a mensagem. Depois volte e marque como enviada.');window.open('https://web.whatsapp.com/','_blank');}
+async function compartilharFotoMensagem(texto,imagem){try{var r=await fetch('/api/imagem?url='+encodeURIComponent(imagem));if(!r.ok)throw new Error('imagem');var b=await r.blob();var f=new File([b],'oferta.jpg',{type:b.type||'image/jpeg'});try{await navigator.clipboard.writeText(texto);}catch(e){}if(navigator.canShare&&navigator.canShare({files:[f]})&&navigator.share){await navigator.share({files:[f],text:texto,title:'Oferta Descontinhos da Babi'});avisoCaixinha('Foto compartilhada e mensagem copiada. Se o WhatsApp mostrar só a foto, cole a mensagem junto da foto antes de enviar.');}else{avisoCaixinha('Este aparelho/navegador não compartilha foto aqui. Use Baixar foto + WhatsApp Web, ou Copiar mensagem.');}}catch(e){if(e&&e.name==='AbortError')return;avisoCaixinha('Não consegui compartilhar a foto agora. Use Baixar foto + WhatsApp Web, ou Copiar mensagem + Enviar só texto. A mensagem não se perdeu.');}}
+async function baixarFotoEAbrirWhatsAppWeb(texto,imagem){try{await navigator.clipboard.writeText(texto);}catch(e){}try{var r=await fetch('/api/imagem?url='+encodeURIComponent(imagem));if(!r.ok)throw new Error('imagem');var b=await r.blob();var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='oferta-descontinhos-da-babi.jpg';document.body.appendChild(a);a.click();a.remove();}catch(e){window.open(imagem,'_blank');}avisoCaixinha('Mensagem copiada e foto baixada. Vou abrir o WhatsApp Web: escolha o grupo, anexe a foto baixada e cole a mensagem. Depois volte e marque como enviada.');window.open('https://web.whatsapp.com/','_blank');}
 function mostrarOpcoesEnvioWhatsApp(texto,imagem){fecharOpcoesEnvio();var o=document.createElement('div');o.id='opcoesEnvioWhatsApp';o.style.cssText='position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;padding:16px';o.innerHTML='<div style="max-width:560px;width:100%;max-height:92dvh;overflow:auto;background:#12122b;color:#fff;border:2px solid #7C3AED;border-radius:18px;padding:20px"><h2 style="margin-top:0">Enviar oferta no WhatsApp</h2><p>Escolha o caminho. A mensagem com o link nunca se perde: ela é copiada automaticamente.</p><p style="background:rgba(14,165,233,.15);padding:12px;border-radius:12px">Se o WhatsApp não aparecer na folha de compartilhamento, toque em <strong>Mais</strong>. Se ainda não aparecer, o aplicativo WhatsApp precisa estar instalado e logado no tablet — ou use <strong>Baixar foto + WhatsApp Web</strong> abaixo.</p><button id="envioCompartilhar" class="btn-oficial-grande" style="display:block;width:100%;background:linear-gradient(90deg,#22c55e,#128C7E)">Compartilhar foto + mensagem</button><button id="envioBaixarWeb" class="btn-oficial-grande" style="display:block;width:100%">Baixar foto + abrir WhatsApp Web</button><button id="envioCopiar" class="btn-oficial-grande" style="display:block;width:100%">Copiar mensagem</button><button id="envioSoTexto" class="btn-oficial-sec" style="display:block;width:100%">Enviar só texto no WhatsApp</button><button id="envioFechar" class="btn-oficial-sec" style="display:block;width:100%">Voltar</button><p>Depois de enviar de verdade, volte e toque em <strong>Marcar como enviada</strong>.</p></div>';document.body.appendChild(o);o.querySelector('#envioCompartilhar').onclick=function(){compartilharFotoMensagem(texto,imagem);};o.querySelector('#envioBaixarWeb').onclick=function(){baixarFotoEAbrirWhatsAppWeb(texto,imagem);};o.querySelector('#envioCopiar').onclick=function(){copiarMensagemOferta(texto);};o.querySelector('#envioSoTexto').onclick=function(){window.open('https://wa.me/?text='+encodeURIComponent(texto),'_blank');};o.querySelector('#envioFechar').onclick=fecharOpcoesEnvio;}
-window.enviarOfertaComFotoWhatsApp=function(texto,imagem){texto=texto||(document.getElementById('mensagemFinal')||{}).value||'';imagem=imagem||(document.getElementById('imagemProduto')||{}).value||'';if(!texto){alert('Gere a mensagem da oferta primeiro.');return;}if(texto.includes('demo')){alert('Produto demonstrativo: busque na Shopee para gerar uma oferta real.');return;}mostrarOpcoesEnvioWhatsApp(texto,imagem);};
+window.enviarOfertaComFotoWhatsApp=function(texto,imagem){texto=texto||(document.getElementById('mensagemFinal')||{}).value||'';imagem=imagem||(document.getElementById('imagemProduto')||{}).value||'';if(!texto){avisoCaixinha('Gere a mensagem da oferta primeiro.');return;}if(texto.includes('demo')){avisoCaixinha('Produto demonstrativo: busque na Shopee para gerar uma oferta real.');return;}mostrarOpcoesEnvioWhatsApp(texto,imagem);};
 </script><script>
 function cuponsReaisLer(){try{return JSON.parse(localStorage.getItem('affiliatesyncCuponsReaisV1')||'[]');}catch(e){return[];}}
 function cuponsReaisSalvar(c){try{localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(c));}catch(e){}}
 function renderCuponsReais(){atualizarListasCupom();var box=document.getElementById('cuponsReaisLista');if(!box)return;var lista=cuponsReaisLer();if(!lista.length){box.innerHTML='<p>Nenhum cupom cadastrado ainda. Cadastre um cupom real da Shopee ou do Mercado Livre acima.</p>';return;}var hoje=new Date().toISOString().slice(0,10);box.innerHTML=['Shopee','Mercado Livre'].map(function(mkt){var itens=lista.map(function(c,i){return {c:c,i:i};}).filter(function(x){return (x.c.loja||'Shopee')===mkt;});if(!itens.length)return '';return '<h2>Cupons '+mkt+'</h2>'+itens.map(function(x){var c=x.c;var expirado=c.validade&&c.validade<hoje;return '<div style="padding:14px;border:1px solid '+(expirado?'#ef4444':'#38bdf8')+';border-radius:12px;margin:8px 0;opacity:'+(expirado?'.65':'1')+'"><strong style="font-size:18px">'+c.codigo+'</strong>'+(c.descricao?' — '+c.descricao:'')+(expirado?' <strong style="color:#f87171">EXPIRADO</strong>':'')+'<div>'+mkt+(c.categoria?' · '+c.categoria:'')+(c.validade?' · válido até '+c.validade.split('-').reverse().join('/'):'')+'</div><button class="btn-oficial-sec" onclick="cupomRealExcluir('+x.i+')">Excluir</button></div>';}).join('');}).join('');}
-function cupomRealAdicionar(){var cod=document.getElementById('cupomCodigo').value.trim().toUpperCase();if(!cod){alert('Digite o código do cupom real.');return;}var lista=cuponsReaisLer();lista.push({codigo:cod,descricao:document.getElementById('cupomDescricao').value.trim(),validade:document.getElementById('cupomValidade').value,loja:document.getElementById('cupomLoja').value,categoria:(document.getElementById('cupomCategoria')||{}).value?document.getElementById('cupomCategoria').value.trim():''});cuponsReaisSalvar(lista);renderCuponsReais();alert('Cupom '+cod+' salvo neste aparelho. Ele aparece para escolher no Garimpo e no Gerador.');}
+function cupomRealAdicionar(){var cod=document.getElementById('cupomCodigo').value.trim().toUpperCase();if(!cod){avisoCaixinha('Digite o código do cupom real.');return;}var lista=cuponsReaisLer();lista.push({codigo:cod,descricao:document.getElementById('cupomDescricao').value.trim(),validade:document.getElementById('cupomValidade').value,loja:document.getElementById('cupomLoja').value,categoria:(document.getElementById('cupomCategoria')||{}).value?document.getElementById('cupomCategoria').value.trim():''});cuponsReaisSalvar(lista);renderCuponsReais();avisoCaixinha('Cupom '+cod+' salvo neste aparelho. Ele aparece para escolher no Garimpo e no Gerador.');}
 function cupomRealExcluir(i){var lista=cuponsReaisLer();lista.splice(i,1);cuponsReaisSalvar(lista);renderCuponsReais();}
 function atualizarListasCupom(){try{renderSelectCupomGarimpo()}catch(e){}var dl=document.getElementById("cuponsReaisListaGerador");if(dl){var hoje=new Date().toISOString().slice(0,10);dl.innerHTML=cuponsReaisLer().filter(function(c){return !c.validade||c.validade>=hoje}).map(function(c){return "<option value=\""+c.codigo+"\">"+(c.descricao||"")+"</option>"}).join("")}}function renderSelectCupomGarimpo(){var sel=document.getElementById('garimpoCupom');if(!sel)return;var hoje=new Date().toISOString().slice(0,10);sel.innerHTML='<option value="">Sem cupom</option>'+cuponsReaisLer().filter(function(c){return !c.validade||c.validade>=hoje;}).map(function(c){var txt=c.codigo+(c.descricao?' ('+c.descricao+')':'');return '<option value="'+txt+'">'+(c.loja||'Shopee')+': '+txt+'</option>';}).join('');}
 (function(){var inp=document.getElementById('cupom');if(inp&&!document.getElementById('cuponsReaisListaGerador')){var dl=document.createElement('datalist');dl.id='cuponsReaisListaGerador';dl.innerHTML=cuponsReaisLer().map(function(c){return '<option value="'+c.codigo+'">'+(c.descricao||'')+'</option>';}).join('');document.body.appendChild(dl);inp.setAttribute('list','cuponsReaisListaGerador');}})();
 </script><script>
 function montarListaCuponsTexto(){var hoje=new Date().toISOString().slice(0,10);var lista=cuponsReaisLer().filter(function(c){return !c.validade||c.validade>=hoje;});if(!lista.length)return '';var linhas=['*Cupons do dia — Descontinhos da Babi*',''];['Shopee','Mercado Livre'].forEach(function(mkt){var itens=lista.filter(function(c){return (c.loja||'Shopee')===mkt;});if(!itens.length)return;linhas.push((mkt==='Shopee'?'🛍️ Shopee':'🛒 Mercado Livre'));itens.forEach(function(c){linhas.push('• '+c.codigo.replace(/\s+/g,'')+(c.descricao?' — '+c.descricao:'')+(c.validade?' (válido até '+c.validade.split('-').slice(1).reverse().join('/')+')':''));});linhas.push('');});linhas.push('Aproveita antes que acabe! 💜');linhas.push('— Descontinhos da Babi');return linhas.join('\n');}
 function atualizarPreviaCupons(){var pre=document.getElementById('cuponsPrevia');if(pre)pre.textContent=montarListaCuponsTexto()||'Nenhum cupom válido cadastrado ainda. Cadastre um cupom real acima para montar a lista.';}
-function copiarListaCupons(){var txt=montarListaCuponsTexto();if(!txt){alert('Nenhum cupom válido cadastrado. Cadastre um cupom real da Shopee ou do Mercado Livre primeiro.');return;}copiarMensagemOferta(txt);}
-function enviarListaCuponsWhatsApp(){var txt=montarListaCuponsTexto();if(!txt){alert('Nenhum cupom válido cadastrado. Cadastre um cupom real da Shopee ou do Mercado Livre primeiro.');return;}window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');}
+function copiarListaCupons(){var txt=montarListaCuponsTexto();if(!txt){avisoCaixinha('Nenhum cupom válido cadastrado. Cadastre um cupom real da Shopee ou do Mercado Livre primeiro.');return;}copiarMensagemOferta(txt);}
+function enviarListaCuponsWhatsApp(){var txt=montarListaCuponsTexto();if(!txt){avisoCaixinha('Nenhum cupom válido cadastrado. Cadastre um cupom real da Shopee ou do Mercado Livre primeiro.');return;}window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');}
 (function(){var orig=renderCuponsReais;renderCuponsReais=function(){orig();atualizarPreviaCupons();};})();
 </script><style>.onboarding-overlay{z-index:10050!important}.onboarding-card{opacity:1!important;visibility:visible!important;transform:none!important;color:#fff!important;background:#11172b!important}</style><script>
-function mostrarOnboardingSeguro(etapa){try{mostrarOnboarding(etapa);var card=document.querySelector('.onboarding-card');if(!card||card.textContent.trim().length<20)throw new Error('card vazio');}catch(e){var o=document.getElementById('whiteLabelOnboarding');if(o)o.remove();document.body.style.overflow='';alert('Não consegui abrir o onboarding agora ('+(e&&e.message?e.message:e)+'). A tela de Configurações continua liberada; tente recarregar a página.');}}
+function mostrarOnboardingSeguro(etapa){try{mostrarOnboarding(etapa);var card=document.querySelector('.onboarding-card');if(!card||card.textContent.trim().length<20)throw new Error('card vazio');}catch(e){var o=document.getElementById('whiteLabelOnboarding');if(o)o.remove();document.body.style.overflow='';avisoCaixinha('Não consegui abrir o onboarding agora ('+(e&&e.message?e.message:e)+'). A tela de Configurações continua liberada; tente recarregar a página.');}}
 </script><script>
 function linksReaisTodos(){var fila=(typeof filaAprovadasLer==='function')?filaAprovadasLer():[];var daFila=fila.map(function(it){var m=(it.msg||'').match(/https:\/\/[^\s]+/);return {titulo:(it.p&&it.p.productName)||(it.msg||'').split('\n')[0].replace('🔥 ',''),url:m?m[0]:'',foto:it.p?it.p.imageUrl:'',marketplace:'Shopee',canal:'WhatsApp',status:it.estado||'pendente',criadaEm:it.criadaEm||''};}).filter(function(l){return l.url;});var imp=[];try{imp=JSON.parse(localStorage.getItem('affiliatesyncLinksImportadosV1')||'[]');}catch(e){}var enviados=window.GarimpoEnviados?GarimpoEnviados.ler():[];var vistos={};return daFila.concat(imp,enviados).filter(function(l){var u=String(l.url||"").split("?")[0].toLowerCase();if(!u||vistos[u])return false;vistos[u]=true;return true;});}
-function montarLoteLinksSalvos(){
+async function montarLoteLinksSalvos(){
   const lista=(typeof linksReaisTodos==="function"?linksReaisTodos():[]).filter(function(l){return l&&l.url;});
-  if(!lista.length){alert("Nenhum link salvo para montar o lote.");return;}
-  if(!confirm("Montar um novo lote com "+lista.length+" link(s) salvo(s)? A fila atual será substituída. Nada será enviado agora."))return;
+  if(!lista.length){avisoCaixinha("Nenhum link salvo para montar o lote.");return;}
+  if(await naoConfirmouCaixinha("Montar um novo lote com "+lista.length+" link(s) salvo(s)? A fila atual será substituída. Nada será enviado agora."))return;
   const fila=lista.map(function(l){return {p:{productName:l.titulo||"Oferta",offerLink:l.url,productLink:l.url,imageUrl:l.foto||"",priceMin:l.preco||null,price:l.preco||null,itemId:l.itemId||null,shopId:l.shopId||null},msg:(l.titulo||"Oferta")+"\n"+l.url};});
   try{localStorage.setItem("affiliatesyncFilaAprovadasV1",JSON.stringify(fila));}catch(e){}
   if(typeof renderFilaAprovadas==="function")renderFilaAprovadas();
   const botao=document.querySelector('[data-view="lotes"]')||Array.from(document.querySelectorAll("button")).find(function(b){return (b.textContent||"").trim()==="Lotes";});
   if(botao)botao.click();
-  alert("Lote montado com "+fila.length+" link(s) salvo(s). Confira em Lotes e use Simular antes de enviar.");
+  avisoCaixinha("Lote montado com "+fila.length+" link(s) salvo(s). Confira em Lotes e use Simular antes de enviar.");
 }
 function renderLinksReais(){var box=document.getElementById('linksReaisLista');if(!box)return;var todos=linksReaisTodos();var busca=(document.getElementById('linkFiltroBusca')||{}).value||'';var mkt=(document.getElementById('linkFiltroMarketplace')||{}).value||'';var canal=(document.getElementById('linkFiltroCanal')||{}).value||'';var status=(document.getElementById('linkFiltroStatus')||{}).value||'';var ord=(document.getElementById('linkOrdenacao')||{}).value||'recentes';var lista=todos.filter(function(l){return (!busca||(l.titulo+' '+l.marketplace+' '+l.url).toLowerCase().includes(busca.toLowerCase()))&&(!mkt||l.marketplace===mkt)&&(!canal||l.canal===canal)&&(!status||l.status===status);});if(ord==='titulo')lista.sort(function(a,b){return a.titulo.localeCompare(b.titulo);});else if(ord==='antigos')lista.sort(function(a,b){return String(a.criadaEm).localeCompare(String(b.criadaEm));});else lista.sort(function(a,b){return String(b.criadaEm).localeCompare(String(a.criadaEm));});var cont=document.getElementById('linksContagem');if(cont)cont.textContent=lista.length+' link(s) real(is) gerado(s) no painel. Cliques, vendas e comissão aparecem quando houver fonte real — até lá, zero honesto.';var res=document.getElementById('linksResumo');if(res){var card=function(t,v,sub){return '<div style="flex:1;min-width:160px;padding:16px;border:1px solid #7C3AED;border-radius:14px;background:rgba(124,58,237,.12)"><div style="opacity:.85">'+t+'</div><div style="font-size:28px;font-weight:800">'+v+'</div><div style="opacity:.75;font-size:13px">'+sub+'</div></div>';};res.innerHTML=card('Links ativos',String(todos.length),'links reais gerados')+card('Total de cliques','0','sem fonte real ainda')+card('Taxa média de conversão','—','sem dados ainda')+card('Comissão estimada','R$ 0,00','sem fonte real ainda');}if(!lista.length){box.innerHTML='<p>Nenhum link real encontrado. Gere uma oferta no Garimpo para criar o primeiro link.</p><button class="btn-oficial-grande" onclick="mudarAba(\'garimpo\')">Garimpar na Shopee</button>';return;}box.innerHTML=lista.map(function(l){return '<div style="display:flex;gap:14px;padding:14px;border:1px solid #38bdf8;border-radius:14px;margin:10px 0;background:rgba(14,165,233,.07)">'+(l.foto?'<img src="'+l.foto+'" style="width:84px;height:84px;object-fit:cover;border-radius:10px">':'')+'<div><strong>'+l.titulo+'</strong><div>'+l.marketplace+' · '+l.canal+' · '+(l.status==='enviada'?'Enviada':(l.status==='ativo'?'Ativo':'Pendente'))+'</div><div>Criação: '+(l.criadaEm?new Date(l.criadaEm).toLocaleDateString('pt-BR'):'—')+'</div><div><a href="'+l.url+'" target="_blank" rel="noopener">'+l.url+'</a></div><div style="opacity:.8">Cliques/vendas/conversão/comissão: sem dados ainda</div></div></div>';}).join('');}
 function limparFiltrosLinks(){['linkFiltroBusca','linkFiltroMarketplace','linkFiltroCanal','linkFiltroStatus'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});renderLinksReais();}
-function exportarLinksCSV(){var lista=linksReaisTodos();if(!lista.length){alert('Nenhum link real para exportar ainda. Gere uma oferta no Garimpo primeiro.');return;}var csv='titulo;marketplace;canal;status;criacao;url\n'+lista.map(function(l){return [l.titulo,l.marketplace,l.canal,l.status,l.criadaEm,l.url].map(function(v){return '"'+String(v||'').replace(/"/g,'""')+'"';}).join(';');}).join('\n');var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='links-reais-descontinhos-da-babi.csv';document.body.appendChild(a);a.click();a.remove();}
-function importarLinksCSV(input){var file=input.files&&input.files[0];if(!file)return;file.text().then(function(txt){var imp=[];try{imp=JSON.parse(localStorage.getItem('affiliatesyncLinksImportadosV1')||'[]');}catch(e){}var novos=0;txt.split(/\r?\n/).forEach(function(linha){var m=linha.match(/https:\/\/[^\s";]+/);if(!m)return;var url=m[0];if(url.includes('s.affiliatesync.app')||url.includes('product-demo'))return;if(imp.some(function(l){return l.url===url;}))return;imp.push({titulo:linha.split(';')[0].replace(/"/g,'').trim()||url,url:url,foto:'',marketplace:url.includes('meli')?'Mercado Livre':'Shopee',canal:'WhatsApp',status:'ativo',criadaEm:new Date().toISOString()});novos++;});localStorage.setItem('affiliatesyncLinksImportadosV1',JSON.stringify(imp));renderLinksReais();alert(novos+' link(s) real(is) importado(s). Links fictícios/demonstrativos foram ignorados.');});input.value='';}
+function exportarLinksCSV(){var lista=linksReaisTodos();if(!lista.length){avisoCaixinha('Nenhum link real para exportar ainda. Gere uma oferta no Garimpo primeiro.');return;}var csv='titulo;marketplace;canal;status;criacao;url\n'+lista.map(function(l){return [l.titulo,l.marketplace,l.canal,l.status,l.criadaEm,l.url].map(function(v){return '"'+String(v||'').replace(/"/g,'""')+'"';}).join(';');}).join('\n');var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='links-reais-descontinhos-da-babi.csv';document.body.appendChild(a);a.click();a.remove();}
+function importarLinksCSV(input){var file=input.files&&input.files[0];if(!file)return;file.text().then(function(txt){var imp=[];try{imp=JSON.parse(localStorage.getItem('affiliatesyncLinksImportadosV1')||'[]');}catch(e){}var novos=0;txt.split(/\r?\n/).forEach(function(linha){var m=linha.match(/https:\/\/[^\s";]+/);if(!m)return;var url=m[0];if(url.includes('s.affiliatesync.app')||url.includes('product-demo'))return;if(imp.some(function(l){return l.url===url;}))return;imp.push({titulo:linha.split(';')[0].replace(/"/g,'').trim()||url,url:url,foto:'',marketplace:url.includes('meli')?'Mercado Livre':'Shopee',canal:'WhatsApp',status:'ativo',criadaEm:new Date().toISOString()});novos++;});localStorage.setItem('affiliatesyncLinksImportadosV1',JSON.stringify(imp));renderLinksReais();avisoCaixinha(novos+' link(s) real(is) importado(s). Links fictícios/demonstrativos foram ignorados.');});input.value='';}
 </script><script>
 function cuponsStatus(c){if(typeof cupomExpirado==='function'&&cupomExpirado(c))return 'Expirado';if(c.pausado)return 'Pausado';return 'Ativo';}
-function salvarCupomReal(){var codigo=(document.getElementById('cupomCodigo').value||'').replace(/\s+/g,'').toUpperCase();var descricao=(document.getElementById('cupomDescricao').value||'').trim();if(!codigo||!descricao){alert('Preencha o código e o desconto/descrição do cupom real.');return;}var lista=cuponsReaisLer();var editId=(document.getElementById('cupomEditId')||{}).value||'';var dados={codigo:codigo,descricao:descricao,validade:document.getElementById('cupomValidade').value||'',marketplace:document.getElementById('cupomLoja').value,loja:((document.getElementById('cupomCategoria')||{}).value||'').trim(),categoria:((document.getElementById('cupomCategoria')||{}).value||'').trim(),economia:((document.getElementById('cupomEconomia')||{}).value||'').trim()};if(editId){lista=lista.map(function(c){return c.id===editId?Object.assign({},c,dados):c;});}else{lista.push(Object.assign({id:'c'+Date.now(),favorito:false,pausado:false},dados));}localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));['cupomCodigo','cupomDescricao','cupomValidade','cupomLoja','cupomCategoria','cupomEconomia','cupomEditId'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});renderCuponsReais();alert('Cupom real salvo.');}
-function cupomAcao(id,acao){var lista=cuponsReaisLer().map(function(c){if(!c.id)c.id='c'+c.codigo;if(!c.id)c.id='c'+c.codigo;if(!c.marketplace)c.marketplace=c.loja||'Shopee';return c;});var c=lista.find(function(x){return x.id===id;});if(!c)return;if(acao==='favorito'){c.favorito=!c.favorito;}else if(acao==='pausar'){c.pausado=!c.pausado;}else if(acao==='excluir'){lista=lista.filter(function(x){return x.id!==id;});}else if(acao==='copiar'){copiarMensagemOferta(c.codigo);return;}else if(acao==='usar'){mudarAba('garimpo');setTimeout(function(){var sel=document.getElementById('garimpoCupom');if(sel){sel.value=c.id;alert('Cupom '+c.codigo+' selecionado para a próxima fila de ofertas.');}},300);return;}else if(acao==='editar'){document.getElementById('cupomCodigo').value=c.codigo;document.getElementById('cupomDescricao').value=c.descricao;document.getElementById('cupomValidade').value=c.validade||'';document.getElementById('cupomLoja').value=c.marketplace||c.loja||'Shopee';var cat=document.getElementById('cupomCategoria');if(cat)cat.value=c.categoria||'';var eco=document.getElementById('cupomEconomia');if(eco)eco.value=c.economia||'';var ed=document.getElementById('cupomEditId');if(ed)ed.value=c.id;window.scrollTo({top:0,behavior:'smooth'});return;}localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));renderCuponsReais();}
+function salvarCupomReal(){var codigo=(document.getElementById('cupomCodigo').value||'').replace(/\s+/g,'').toUpperCase();var descricao=(document.getElementById('cupomDescricao').value||'').trim();if(!codigo||!descricao){avisoCaixinha('Preencha o código e o desconto/descrição do cupom real.');return;}var lista=cuponsReaisLer();var editId=(document.getElementById('cupomEditId')||{}).value||'';var dados={codigo:codigo,descricao:descricao,validade:document.getElementById('cupomValidade').value||'',marketplace:document.getElementById('cupomLoja').value,loja:((document.getElementById('cupomCategoria')||{}).value||'').trim(),categoria:((document.getElementById('cupomCategoria')||{}).value||'').trim(),economia:((document.getElementById('cupomEconomia')||{}).value||'').trim()};if(editId){lista=lista.map(function(c){return c.id===editId?Object.assign({},c,dados):c;});}else{lista.push(Object.assign({id:'c'+Date.now(),favorito:false,pausado:false},dados));}localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));['cupomCodigo','cupomDescricao','cupomValidade','cupomLoja','cupomCategoria','cupomEconomia','cupomEditId'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});renderCuponsReais();avisoCaixinha('Cupom real salvo.');}
+function cupomAcao(id,acao){var lista=cuponsReaisLer().map(function(c){if(!c.id)c.id='c'+c.codigo;if(!c.id)c.id='c'+c.codigo;if(!c.marketplace)c.marketplace=c.loja||'Shopee';return c;});var c=lista.find(function(x){return x.id===id;});if(!c)return;if(acao==='favorito'){c.favorito=!c.favorito;}else if(acao==='pausar'){c.pausado=!c.pausado;}else if(acao==='excluir'){lista=lista.filter(function(x){return x.id!==id;});}else if(acao==='copiar'){copiarMensagemOferta(c.codigo);return;}else if(acao==='usar'){mudarAba('garimpo');setTimeout(function(){var sel=document.getElementById('garimpoCupom');if(sel){sel.value=c.id;avisoCaixinha('Cupom '+c.codigo+' selecionado para a próxima fila de ofertas.');}},300);return;}else if(acao==='editar'){document.getElementById('cupomCodigo').value=c.codigo;document.getElementById('cupomDescricao').value=c.descricao;document.getElementById('cupomValidade').value=c.validade||'';document.getElementById('cupomLoja').value=c.marketplace||c.loja||'Shopee';var cat=document.getElementById('cupomCategoria');if(cat)cat.value=c.categoria||'';var eco=document.getElementById('cupomEconomia');if(eco)eco.value=c.economia||'';var ed=document.getElementById('cupomEditId');if(ed)ed.value=c.id;window.scrollTo({top:0,behavior:'smooth'});return;}localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));renderCuponsReais();}
 function exportarCuponsCSV(){var lista=cuponsReaisLer();var csv='codigo;marketplace;categoria;descricao;validade;economia;status\n'+lista.map(function(c){return [c.codigo,c.marketplace,c.categoria||'',c.descricao,c.validade||'',c.economia||'',cuponsStatus(c)].map(function(v){return '"'+String(v).replace(/"/g,'""')+'"';}).join(';');}).join('\n');var a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='cupons-reais-descontinhos-da-babi.csv';document.body.appendChild(a);a.click();a.remove();}
-function importarCuponsCSV(input){var file=input.files&&input.files[0];if(!file)return;file.text().then(function(txt){var lista=cuponsReaisLer();var novos=0;txt.split(/\r?\n/).slice(1).forEach(function(linha){var col=linha.split(';').map(function(v){return v.replace(/"/g,'').trim();});if(!col[0]||!col[3])return;lista.push({id:'c'+Date.now()+novos,codigo:col[0].replace(/\s+/g,'').toUpperCase(),marketplace:col[1]==='Mercado Livre'?'Mercado Livre':'Shopee',categoria:col[2]||'',descricao:col[3],validade:col[4]||'',economia:col[5]||'',loja:'',favorito:false,pausado:false});novos++;});localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));renderCuponsReais();alert(novos+' cupom(ns) importado(s).');});input.value='';}
+function importarCuponsCSV(input){var file=input.files&&input.files[0];if(!file)return;file.text().then(function(txt){var lista=cuponsReaisLer();var novos=0;txt.split(/\r?\n/).slice(1).forEach(function(linha){var col=linha.split(';').map(function(v){return v.replace(/"/g,'').trim();});if(!col[0]||!col[3])return;lista.push({id:'c'+Date.now()+novos,codigo:col[0].replace(/\s+/g,'').toUpperCase(),marketplace:col[1]==='Mercado Livre'?'Mercado Livre':'Shopee',categoria:col[2]||'',descricao:col[3],validade:col[4]||'',economia:col[5]||'',loja:'',favorito:false,pausado:false});novos++;});localStorage.setItem('affiliatesyncCuponsReaisV1',JSON.stringify(lista));renderCuponsReais();avisoCaixinha(novos+' cupom(ns) importado(s).');});input.value='';}
 function renderCuponsReais(){atualizarListasCupom();var box=document.getElementById('cuponsReaisLista');if(!box)return;var form=document.getElementById('cupomCodigo');if(form&&!document.getElementById('cupomCategoria')){var extra=document.createElement('div');extra.innerHTML='<input id="cupomEditId" type="hidden"><label style="display:block;margin:10px 0">Categoria (opcional)<input id="cupomCategoria" placeholder="Ex.: Beleza, Casa, Eletrônicos" style="display:block;width:100%;padding:14px;border-radius:10px;font-size:17px;margin-top:6px"></label><label style="display:block;margin:10px 0">Economia (opcional)<input id="cupomEconomia" placeholder="Ex.: economize até R$ 30" style="display:block;width:100%;padding:14px;border-radius:10px;font-size:17px;margin-top:6px"></label>';var _lbl=form.closest('label');var _host=_lbl?_lbl.parentNode:form.parentNode;_host.insertBefore(extra,_host.querySelector('button'));}
 if(!document.getElementById('cuponsToolbar')){var tb=document.createElement('div');tb.id='cuponsToolbar';tb.innerHTML='<div style="margin:12px 0"><label class="btn-oficial-sec" style="display:inline-block">Importar CSV<input type="file" accept=".csv,text/csv" style="display:none" onchange="importarCuponsCSV(this)"></label><button class="btn-oficial-sec" onclick="exportarCuponsCSV()">Exportar CSV</button><button class="btn-oficial-grande" onclick="document.getElementById(\'cupomCodigo\').focus();window.scrollTo({top:0,behavior:\'smooth\'})">Novo cupom</button></div><div id="cuponsResumo" style="display:flex;gap:12px;flex-wrap:wrap;margin:12px 0"></div><div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0"><input id="cupomBusca" placeholder="Buscar por código, descrição, marketplace ou categoria" style="flex:2;min-width:220px;padding:13px;border-radius:10px;font-size:16px" oninput="renderCuponsReais()"><select id="cupomFiltroMarketplace" style="padding:13px;border-radius:10px;font-size:16px" onchange="renderCuponsReais()"><option value="">Todos os marketplaces</option><option>Shopee</option><option>Mercado Livre</option></select><select id="cupomFiltroStatus" style="padding:13px;border-radius:10px;font-size:16px" onchange="renderCuponsReais()"><option value="">Todos os status</option><option>Ativo</option><option>Pausado</option><option>Expirado</option></select><select id="cupomOrdenar" style="padding:13px;border-radius:10px;font-size:16px" onchange="renderCuponsReais()"><option value="validade">Ordenar por validade</option><option value="codigo">Ordenar por código</option></select><label style="padding:13px"><input id="cupomSomenteFavoritos" type="checkbox" style="width:22px;height:22px" onchange="renderCuponsReais()"> Somente favoritos</label></div>';box.parentNode.insertBefore(tb,box);}
 var todos=cuponsReaisLer().map(function(c){if(!c.id)c.id='c'+c.codigo;if(!c.marketplace)c.marketplace=c.loja||'Shopee';if(c.loja===c.marketplace)c.loja='';return c;});var busca=((document.getElementById('cupomBusca')||{}).value||'').toLowerCase();var mkt=(document.getElementById('cupomFiltroMarketplace')||{}).value||'';var st=(document.getElementById('cupomFiltroStatus')||{}).value||'';var ord=(document.getElementById('cupomOrdenar')||{}).value||'validade';var fav=(document.getElementById('cupomSomenteFavoritos')||{}).checked;var lista=todos.filter(function(c){return (!busca||(c.codigo+' '+c.descricao+' '+c.marketplace+' '+(c.categoria||'')).toLowerCase().includes(busca))&&(!mkt||c.marketplace===mkt)&&(!st||cuponsStatus(c)===st)&&(!fav||c.favorito);});if(ord==='codigo')lista.sort(function(a,b){return a.codigo.localeCompare(b.codigo);});else lista.sort(function(a,b){return String(a.validade||'9999').localeCompare(String(b.validade||'9999'));});
@@ -22018,8 +22018,8 @@ var slug=tituloBusca.replace(/[^a-zA-Z0-9À-ÿ ]/g,' ').split(/\s+/).filter(func
  avisoDestino('A Shopee não devolveu os dados deste produto a partir do link/texto colado. Deixei o título no campo de busca do Garimpo para tentar pelo nome, sem inventar dado.');
 }
 function selecionarOfertaShopee(i){var p=(window.ofertasShopeeBusca||[])[i];if(!p){statusGerador('Produto não encontrado na lista. Busque de novo.');return;}preencherGerador(p,p.offerLink||p.productLink,'Produto preenchido: título, preços, foto, loja e link de afiliado. Confira, escolha o cupom se tiver e toque em Gerar Mensagem Formatada.');}
-function gerarOferta(){var titulo=(document.getElementById('titulo')||{}).value||'';var preco=parseFloat((document.getElementById('precoPor')||{}).value);var link=(document.getElementById('linkAfiliado')||{}).value||'';var cupom=((document.getElementById('cupom')||{}).value||'').trim();var loja=window.lojaOfertaShopeeSelecionada||'';if(!titulo.trim()||!(preco>0)||!link.trim()){alert('Complete título, preço promocional e link de afiliado para gerar a mensagem.');return;}var partes=['*'+titulo.trim()+'*'];if(loja)partes.push('Loja Oficial '+loja+' na Shopee!');partes.push('Por apenas: *'+preco.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'!*');if(cupom)partes.push('🎟️ Cupom: '+cupom.replace(/\s+/g,' '));partes.push(link.trim());var msg=partes.join('\n\n');var prev=document.getElementById('mensagemFinal');if(prev){prev.value=msg;prev.textContent=msg;}window.mensagemGeradorAtual=msg;}
-function garantirCampoLink(){[['buscaShopee','gerador','linkOfertaGerador'],['garimpoRealTermo','garimpo','linkOfertaGarimpo']].forEach(function(cfg){var inp=document.getElementById(cfg[0]);if(!inp||document.getElementById(cfg[2]))return;var div=document.createElement('div');div.className='campo-link';div.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;flex-basis:100%;width:100%';div.innerHTML='<input id="'+cfg[2]+'" placeholder="Colar link ou texto inteiro do compartilhamento (Shopee ou Mercado Livre)" style="flex:2;min-width:240px;padding:14px;border-radius:10px;font-size:16px"><button type="button" class="btn-oficial-sec">Buscar pelo link</button>';div.querySelector('button').onclick=function(){var v=document.getElementById(cfg[2]).value.trim();if(!v){alert('Cole o link ou o texto inteiro do compartilhamento primeiro.');return;}buscarPorLinkOferta(v,cfg[1]);};inp.parentElement.insertBefore(div,inp.nextSibling);});}
+function gerarOferta(){var titulo=(document.getElementById('titulo')||{}).value||'';var preco=parseFloat((document.getElementById('precoPor')||{}).value);var link=(document.getElementById('linkAfiliado')||{}).value||'';var cupom=((document.getElementById('cupom')||{}).value||'').trim();var loja=window.lojaOfertaShopeeSelecionada||'';if(!titulo.trim()||!(preco>0)||!link.trim()){avisoCaixinha('Complete título, preço promocional e link de afiliado para gerar a mensagem.');return;}var partes=['*'+titulo.trim()+'*'];if(loja)partes.push('Loja Oficial '+loja+' na Shopee!');partes.push('Por apenas: *'+preco.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'!*');if(cupom)partes.push('🎟️ Cupom: '+cupom.replace(/\s+/g,' '));partes.push(link.trim());var msg=partes.join('\n\n');var prev=document.getElementById('mensagemFinal');if(prev){prev.value=msg;prev.textContent=msg;}window.mensagemGeradorAtual=msg;}
+function garantirCampoLink(){[['buscaShopee','gerador','linkOfertaGerador'],['garimpoRealTermo','garimpo','linkOfertaGarimpo']].forEach(function(cfg){var inp=document.getElementById(cfg[0]);if(!inp||document.getElementById(cfg[2]))return;var div=document.createElement('div');div.className='campo-link';div.style.cssText='display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;flex-basis:100%;width:100%';div.innerHTML='<input id="'+cfg[2]+'" placeholder="Colar link ou texto inteiro do compartilhamento (Shopee ou Mercado Livre)" style="flex:2;min-width:240px;padding:14px;border-radius:10px;font-size:16px"><button type="button" class="btn-oficial-sec">Buscar pelo link</button>';div.querySelector('button').onclick=function(){var v=document.getElementById(cfg[2]).value.trim();if(!v){avisoCaixinha('Cole o link ou o texto inteiro do compartilhamento primeiro.');return;}buscarPorLinkOferta(v,cfg[1]);};inp.parentElement.insertBefore(div,inp.nextSibling);});}
 document.addEventListener('DOMContentLoaded',function(){garantirCampoLink();setInterval(garantirCampoLink,1000);});
 
 </script><script>
@@ -22057,7 +22057,7 @@ function garantirTopoDireita(){
  topo.dataset.usuarioId=u.id;
  topo.style.cssText='position:absolute;top:14px;right:18px;z-index:60;display:flex;gap:10px;align-items:center';
  var iniciais=(u.nome||'?').split(' ').map(function(p){return p[0];}).join('').slice(0,2).toUpperCase();
- topo.innerHTML='<button type="button" aria-label="Notificações" style="width:44px;height:44px;border-radius:50%;border:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:20px;cursor:pointer" onclick="alert(\'Sem notificações novas.\')">🔔</button>'
+ topo.innerHTML='<button type="button" aria-label="Notificações" style="width:44px;height:44px;border-radius:50%;border:0;background:#fff;box-shadow:0 4px 16px rgba(0,0,0,.12);font-size:20px;cursor:pointer" onclick="avisoCaixinha(\'Sem notificações novas.\')">🔔</button>'
   +'<div style="position:relative"><button type="button" id="perfilBotao" onclick="perfilMenuAlternar(event)" style="display:flex;gap:10px;align-items:center;border:0;background:#fff;color:#111;border-radius:99px;padding:6px 14px 6px 6px;box-shadow:0 4px 16px rgba(0,0,0,.12);cursor:pointer;min-height:48px">'
   +(u.logo?'<img src="'+escaparLote(u.logo)+'" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover">':'<span style="width:38px;height:38px;border-radius:50%;background:linear-gradient(135deg,#7c3aed,#db2777);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800">'+escaparLote(iniciais)+'</span>')
   +'<span style="text-align:left;line-height:1.15"><strong>'+escaparLote(u.nome)+'</strong><br><small>'+escaparLote(u.plano||'Plano Profissional')+' · '+escaparLote(String(u.pagina||'').replace(/Vem ?Descontinho ?A./gi,'Descontinhos da Babi'))+'</small></span><span>▾</span></button>'
@@ -22140,13 +22140,13 @@ function abrirCadastroUsuario(modo){
   +'<button type="button" class="btn-sec" style="flex:1;min-height:52px" onclick="fecharCadastroUsuario()">Cancelar</button></div></div>';
  document.body.appendChild(div);
  var arq=document.getElementById('cadLogoArquivo');
- arq.addEventListener('change',function(){var f=arq.files&&arq.files[0];if(!f)return;var r=new FileReader();r.onload=function(){document.getElementById('cadLogo').value=String(r.result||'');};r.readAsDataURL(f);});
+ arq.addEventListener('change',function(){var f=arq.files&&arq.files[0];if(!f)return;var r=new FileReader();r.onload=async function(){document.getElementById('cadLogo').value=String(r.result||'');};r.readAsDataURL(f);});
 }
 function mostrarOnboardingSeguro(etapa){abrirCadastroUsuario(etapa===1?1:0);}
 function salvarCadastroUsuario(modo){
  var nome=document.getElementById('cadNome').value.trim();
  var pagina=document.getElementById('cadPagina').value.trim();
- if(!nome||!pagina){alert('Preencha nome do usuário e nome da página/marca.');return;}
+ if(!nome||!pagina){avisoCaixinha('Preencha nome do usuário e nome da página/marca.');return;}
  var lista=usuariosGarantir();var atual=usuarioAtivo();
  var dados={nome:nome,pagina:pagina,operadora:document.getElementById('cadOperadora').value.trim(),canais:document.getElementById('cadCanais').value.trim(),logo:document.getElementById('cadLogo').value};
  if(modo===2){
@@ -22160,7 +22160,7 @@ function salvarCadastroUsuario(modo){
  fecharCadastroUsuario();
  var entrada=document.getElementById('telaEntradaLocal');if(entrada)entrada.remove();
  aplicarUsuarioAtivo();
- alert('Dados salvos neste aparelho para '+nome+' · '+pagina+'.');
+ avisoCaixinha('Dados salvos neste aparelho para '+nome+' · '+pagina+'.');
  if(window.__paginaAtual==='configuracoes'&&typeof aplicarTelaOficial==='function')aplicarTelaOficial('configuracoes');
  else if(typeof aplicarTelaOficial==='function')aplicarTelaOficial(window.__paginaAtual||'dashboard');
 }
