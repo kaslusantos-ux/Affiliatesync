@@ -443,6 +443,6 @@ app.post('/api/shopee/encurtar', async (req, res) => {
 });
 
 alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
-separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});app.listen(PORT, () => {
+require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });
