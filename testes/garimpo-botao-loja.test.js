@@ -23,7 +23,7 @@ for (const [nome, css] of [['tablet', tablet], ['notebook', notebook]]) {
   ok(css.includes('flex-direction:row !important; flex-wrap:wrap !important'), nome + ': linha campo + botao');
   ok(css.includes('#linkOfertaGarimpo, #garimpoLojaNome'), nome + ': campos uniformes');
 }
-ok(tablet.includes('Descontinhos da Babi') && tablet.includes('overflow:visible !important'), 'tablet: Descontinhos da Babi completo preservado');
+ok(tablet.includes('white-space:normal !important') && tablet.includes('overflow:visible !important'), 'tablet: nome lateral completo preservado');
 ok(index.includes('Descontinhos da Babi'), 'index: nome completo');
 ok(index.includes('Buscar pela loja') && index.includes('Buscar pelo link') && index.includes('garimpoLojaNome'), 'index: botoes e campo presentes');
 if (falhas) { console.error(falhas + ' falha(s)'); process.exit(1); }
