@@ -34,7 +34,7 @@ async function atualizarGrupos(u) {
   const e = estado(u);
   if (!e.sock) return [];
   const todos = await e.sock.groupFetchAllParticipating();
-  e.grupos = Object.values(todos).map((g) => ({ id: g.id, nome: g.subject || g.id }));
+  e.grupos = Object.values(todos).map((g) => ({ id: g.id, nome: g.subject, participantes: (g.participants || []).length || g.id }));
   return e.grupos;
 }
 async function enviar(u, papel, jid, texto, oficial) {
