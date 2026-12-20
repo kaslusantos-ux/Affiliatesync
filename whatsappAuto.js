@@ -31,9 +31,9 @@ function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'ut
 function gravarJson(arq, valor) { garantirDir(); fs.writeFileSync(arq, JSON.stringify(valor, null, 2), { mode: 0o600 }); }
 
 function configPadrao() {
-  return { enabled: false, pausado: false, grupoJid: '', grupoNome: '', intervaloSegundos: 50, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
+  return { enabled: false, pausado: false, grupoJid:'',grupoNome:'',gruposJids:[],gruposNomes:[], intervaloSegundos: 50, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
 }
-function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); }
+function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); } function gruposDestino(cfg){const lista=Array.isArray(cfg&&cfg.gruposJids)?cfg.gruposJids.filter(function(j){return typeof j==='string'&&j.endsWith('@g.us');}):[];if(lista.length)return Array.from(new Set(lista));return cfg&&cfg.grupoJid?[cfg.grupoJid]:[];}
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
 function registrarLog(entrada) {
   const log = lerLog();
@@ -89,7 +89,7 @@ function status() {
     processando: processando,
     qr: estadoConexao === 'aguardando_qr' ? qrDataUrl : null,
     ultimoErro: ultimoErro,
-    grupoJid: cfg.grupoJid, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
+    grupoJid: cfg.grupoJid, gruposJids: gruposDestino(cfg), gruposNomes: cfg.gruposNomes || [], grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
     enviadosHoje: enviadosHoje(), contadorDiario: estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario, restantesHoje: Math.max(0, cfg.limiteDiario - (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario)), limiteAtingido: (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario) >= cfg.limiteDiario, historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
@@ -260,7 +260,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
     if (!cfg.enabled) throw new Error("Envio automatico desativado.");
     if (cfg.pausado && !(opcoes && opcoes.ignorarPausa)) throw new Error("Envio automatico pausado.");
     if (estadoConexao !== "conectado" || !sock) throw new Error("WhatsApp nao conectado.");
-    if (!cfg.grupoJid) throw new Error("Grupo de destino nao selecionado.");
+    if (!gruposDestino(cfg).length) throw new Error("Grupo de destino nao selecionado.");
   }
   await inicializarEstadoRemoto();
   if (repositorio() && !estadoRemoto.carregado) throw new Error("Estado do lote no Supabase indisponivel: " + estadoRemoto.erro);
@@ -283,7 +283,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
         if (item.oferta && typeof item.oferta === 'object' && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { let resposta = await fetch(imagem.includes('susercontent.com') && !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem); if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } let payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
         if (simulacao) { payload = await prepararPreviewHq(payload); return payload; }
         if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
-        payload = await prepararPreviewHq(payload); await sock.sendMessage(cfg.grupoJid, payload);
+        payload = await prepararPreviewHq(payload); const destinos = gruposDestino(cfg); let enviadosDestino = 0; let ultimoErroDestino = null; for (let iDestino = 0; iDestino < destinos.length; iDestino++) { if (iDestino > 0) { if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) break; await esperar((cfg.intervaloSegundos || 0) * 1000); } try { await sock.sendMessage(destinos[iDestino], payload); enviadosDestino++; } catch (eDestino) { ultimoErroDestino = eDestino; } } if (!enviadosDestino && ultimoErroDestino) throw ultimoErroDestino;
         return payload;
       },
       registrar: async (item, statusFinal) => {
@@ -303,7 +303,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
 async function pausar(){return salvarConfig({pausado:true});}
 async function retomar(){return salvarConfig({pausado:false});}
-module.exports = { pausar, retomar, resumoFeedbackLote,
+module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
