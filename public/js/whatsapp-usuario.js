@@ -27,7 +27,7 @@
       "#meu-whatsapp .mw-grupo input{position:absolute;opacity:0;pointer-events:none}",
       "#meu-whatsapp .mw-check{flex:0 0 auto;width:24px;height:24px;border-radius:8px;border:2px solid rgba(167,139,250,.7);background:rgba(9,12,24,.9);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:900;line-height:1}",
       "#meu-whatsapp .mw-grupo.selecionado .mw-check,#meu-whatsapp .mw-aceite input:checked + .mw-check{background:linear-gradient(135deg,#7c3aed,#0ea5e9);border-color:transparent;box-shadow:0 0 14px rgba(124,58,237,.6)}",
-      "#meu-whatsapp .mw-aceite input{position:absolute;opacity:0;pointer-events:none}",
+      "#meu-whatsapp .mw-aceite input:checked + .mw-check::after{content:'✓'}", "#meu-whatsapp .mw-aceite input{position:absolute;opacity:0;pointer-events:none}",
       "#meu-whatsapp .mw-grupo-nome{flex:1;min-width:0;font-weight:700;line-height:1.3;overflow-wrap:anywhere}",
       "#meu-whatsapp .mw-grupo-meta{display:block;margin-top:2px;font-size:12px;font-weight:500;color:#94a3b8}",
       "#meu-whatsapp .mw-badge{flex:0 0 auto;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border:1px solid rgba(234,179,8,.55);background:rgba(234,179,8,.12);color:#fde68a}",
@@ -83,7 +83,7 @@
     sec.innerHTML =
       "<h2>Meu WhatsApp</h2>" +
       '<p class="mw-risco">WhatsApp automatico nao oficial: <strong>risco de bloqueio do numero</strong>. Conecte somente o seu numero, com seu aceite explicito. Sessao cifrada e isolada por usuario; destino somente os seus grupos; comissao das suas credenciais. Faca a prova em teste em cada grupo antes de qualquer envio oficial.</p>' +
-      '<label class="mw-aceite"><input type="checkbox" id="wa-aceite"><span class="mw-check" aria-hidden="true">✓</span><span>Entendo e aceito o risco de bloqueio do meu numero.</span></label>' +
+      '<label class="mw-aceite"><input type="checkbox" id="wa-aceite"><span class="mw-check" aria-hidden="true"></span><span>Entendo e aceito o risco de bloqueio do meu numero.</span></label>' +
       '<div class="mw-acoes"><button type="button" class="btn-oficial-grande" id="wa-conectar">Conectar meu WhatsApp (QR)</button><button type="button" class="btn" id="wa-grupos">Atualizar meus grupos</button></div>' +
       '<p class="mw-status" id="wa-status">Carregando...</p><div id="wa-qr"></div>' +
       '<div class="mw-caixa"><div class="mw-caixa-head"><div><h3>Grupos de destino</h3><small>Marque um ou varios grupos seus para receber o mesmo lote.</small></div><span class="mw-contador" id="wa-contador">0 selecionados</span></div>' +
