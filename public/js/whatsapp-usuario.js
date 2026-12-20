@@ -8,44 +8,44 @@
   function estilo() {
     if (document.getElementById("meu-whatsapp-estilo")) return;
     const css = [
-      "#meu-whatsapp .mw-risco{color:#cbd5e1;line-height:1.5}",
-      "#meu-whatsapp .mw-aceite{display:flex;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer;color:#e2e8f0}",
-      "#meu-whatsapp .mw-acoes{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}",
-      "#meu-whatsapp .mw-status{color:#a5b4fc;font-weight:600;margin:10px 0}",
-      "#meu-whatsapp .mw-qr{max-width:240px;width:100%;border-radius:14px;border:1px solid rgba(167,139,250,.55);box-shadow:0 0 24px rgba(124,58,237,.35)}",
-      "#meu-whatsapp .mw-caixa{margin-top:16px;padding:16px;border:1px solid rgba(167,139,250,.5);border-radius:18px;background:radial-gradient(circle at 88% 0%,rgba(56,189,248,.2),transparent 42%),radial-gradient(circle at 6% 0%,rgba(139,92,246,.28),transparent 46%),linear-gradient(135deg,#141e3d,#0b1226 62%);box-shadow:0 18px 44px rgba(2,6,23,.45),0 0 26px rgba(124,58,237,.2);color:#f8fafc}",
-      "#meu-whatsapp .mw-caixa *{box-sizing:border-box}",
-      "#meu-whatsapp .mw-caixa-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}",
-      "#meu-whatsapp .mw-caixa-head h3{margin:0;font-size:17px}",
-      "#meu-whatsapp .mw-caixa-head small{display:block;margin-top:2px;color:#94a3b8;font-size:12px}",
-      "#meu-whatsapp .mw-contador{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.55);background:rgba(14,165,233,.13);color:#7dd3fc;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}",
-      "#meu-whatsapp .mw-busca{width:100%;margin-bottom:12px;padding:11px 13px;border-radius:12px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit}",
-      "#meu-whatsapp .mw-lista{display:grid;grid-template-columns:1fr;gap:9px;max-height:360px;overflow:auto;padding-right:2px}",
-      "#meu-whatsapp .mw-grupo{display:flex;align-items:center;gap:12px;padding:12px 13px;border:1px solid rgba(148,163,184,.22);border-radius:14px;background:linear-gradient(160deg,rgba(30,41,59,.94),rgba(13,21,38,.96));cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}",
-      "#meu-whatsapp .mw-grupo:hover{border-color:rgba(167,139,250,.65);transform:translateY(-1px)}",
-      "#meu-whatsapp .mw-grupo.selecionado{border-color:rgba(56,189,248,.8);box-shadow:0 0 0 1px rgba(56,189,248,.35),0 0 18px rgba(124,58,237,.35)}",
-      "#meu-whatsapp .mw-grupo input{position:absolute;opacity:0;pointer-events:none}",
-      "#meu-whatsapp .mw-check{flex:0 0 auto;width:24px;height:24px;border-radius:8px;border:2px solid rgba(167,139,250,.7);background:rgba(9,12,24,.9);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:900;line-height:1}",
-      "#meu-whatsapp .mw-grupo.selecionado .mw-check,#meu-whatsapp .mw-aceite input:checked + .mw-check{background:linear-gradient(135deg,#7c3aed,#0ea5e9);border-color:transparent;box-shadow:0 0 14px rgba(124,58,237,.6)}",
-      "#meu-whatsapp .mw-aceite input:checked + .mw-check::after{content:'✓'}", "#meu-whatsapp .mw-aceite input{position:absolute;opacity:0;pointer-events:none}",
-      "#meu-whatsapp .mw-grupo-nome{flex:1;min-width:0;font-weight:700;line-height:1.3;overflow-wrap:anywhere}",
-      "#meu-whatsapp .mw-grupo-meta{display:block;margin-top:2px;font-size:12px;font-weight:500;color:#94a3b8}",
-      "#meu-whatsapp .mw-badge{flex:0 0 auto;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border:1px solid rgba(234,179,8,.55);background:rgba(234,179,8,.12);color:#fde68a}",
-      "#meu-whatsapp .mw-badge.ok{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.12);color:#6ee7b7}",
-      "#meu-whatsapp .mw-vazio{padding:16px;border:1px dashed rgba(148,163,184,.35);border-radius:14px;color:#94a3b8;text-align:center}",
-      "#meu-whatsapp .mw-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}",
-      "#meu-whatsapp .mw-campos label{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a5b4fc}",
-      "#meu-whatsapp .mw-campos input{width:100%;margin-top:6px;padding:11px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit}",
-      "#meu-whatsapp .mw-textos{width:100%;min-height:110px;margin-top:12px;padding:12px;border-radius:14px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit;line-height:1.45}",
-      "#meu-whatsapp .mw-log{margin-top:14px;display:grid;gap:9px}",
-      "#meu-whatsapp .mw-log-grupo{padding:12px 13px;border:1px solid rgba(148,163,184,.22);border-radius:14px;background:rgba(13,21,38,.92)}",
-      "#meu-whatsapp .mw-log-topo{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:800}",
-      "#meu-whatsapp .mw-log-meta{margin-top:4px;font-size:12px;color:#94a3b8;line-height:1.45;overflow-wrap:anywhere}",
-      "#meu-whatsapp .mw-bar{height:6px;margin-top:9px;border-radius:999px;background:rgba(148,163,184,.22);overflow:hidden}",
-      "#meu-whatsapp .mw-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7c3aed,#38bdf8);box-shadow:0 0 12px rgba(56,189,248,.65)}",
-      "@media (min-width:641px) and (max-width:1100px){#meu-whatsapp .mw-lista{grid-template-columns:repeat(2,minmax(0,1fr))}}",
-      "@media (min-width:1101px){#meu-whatsapp .mw-lista{grid-template-columns:repeat(3,minmax(0,1fr))}}",
-      "@media (max-width:640px){#meu-whatsapp .mw-caixa{padding:12px;border-radius:16px}#meu-whatsapp .mw-lista{max-height:420px}#meu-whatsapp .mw-campos{grid-template-columns:1fr 1fr}#meu-whatsapp .mw-grupo{padding:11px}}"
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-risco{color:#cbd5e1;line-height:1.5}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite{display:flex;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer;color:#e2e8f0}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-acoes{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-status{color:#a5b4fc;font-weight:600;margin:10px 0}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-qr{max-width:240px;width:100%;border-radius:14px;border:1px solid rgba(167,139,250,.55);box-shadow:0 0 24px rgba(124,58,237,.35)}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa{margin-top:16px;padding:16px;border:1px solid rgba(167,139,250,.5);border-radius:18px;background:radial-gradient(circle at 88% 0%,rgba(56,189,248,.2),transparent 42%),radial-gradient(circle at 6% 0%,rgba(139,92,246,.28),transparent 46%),linear-gradient(135deg,#141e3d,#0b1226 62%);box-shadow:0 18px 44px rgba(2,6,23,.45),0 0 26px rgba(124,58,237,.2);color:#f8fafc}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa *{box-sizing:border-box}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa-head h3{margin:0;font-size:17px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa-head small{display:block;margin-top:2px;color:#94a3b8;font-size:12px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-contador{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;border:1px solid rgba(56,189,248,.55);background:rgba(14,165,233,.13);color:#7dd3fc;font-size:12px;font-weight:800;letter-spacing:.04em;text-transform:uppercase}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-busca{width:100%;margin-bottom:12px;padding:11px 13px;border-radius:12px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-lista{display:grid;grid-template-columns:1fr;gap:9px;max-height:360px;overflow:auto;padding-right:2px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo{display:flex;align-items:center;gap:12px;padding:12px 13px;border:1px solid rgba(148,163,184,.22);border-radius:14px;background:linear-gradient(160deg,rgba(30,41,59,.94),rgba(13,21,38,.96));cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo:hover{border-color:rgba(167,139,250,.65);transform:translateY(-1px)}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo.selecionado{border-color:rgba(56,189,248,.8);box-shadow:0 0 0 1px rgba(56,189,248,.35),0 0 18px rgba(124,58,237,.35)}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo input{position:absolute;opacity:0;pointer-events:none}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-check{flex:0 0 auto;width:24px;height:24px;border-radius:8px;border:2px solid rgba(167,139,250,.7);background:rgba(9,12,24,.9);display:flex;align-items:center;justify-content:center;color:#fff;font-size:15px;font-weight:900;line-height:1}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo.selecionado .mw-check,:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite input:checked + .mw-check{background:linear-gradient(135deg,#7c3aed,#0ea5e9);border-color:transparent;box-shadow:0 0 14px rgba(124,58,237,.6)}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite input:checked + .mw-check::after{content:'✓'}", ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite input{position:absolute;opacity:0;pointer-events:none}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo-nome{flex:1;min-width:0;font-weight:700;line-height:1.3;overflow-wrap:anywhere}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo-meta{display:block;margin-top:2px;font-size:12px;font-weight:500;color:#94a3b8}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-badge{flex:0 0 auto;padding:4px 8px;border-radius:999px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;border:1px solid rgba(234,179,8,.55);background:rgba(234,179,8,.12);color:#fde68a}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-badge.ok{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.12);color:#6ee7b7}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-vazio{padding:16px;border:1px dashed rgba(148,163,184,.35);border-radius:14px;color:#94a3b8;text-align:center}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-campos{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-campos label{font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#a5b4fc}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-campos input{width:100%;margin-top:6px;padding:11px 12px;border-radius:12px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-textos{width:100%;min-height:110px;margin-top:12px;padding:12px;border-radius:14px;border:1px solid rgba(148,163,184,.3);background:rgba(9,12,24,.85);color:#f8fafc;font:inherit;line-height:1.45}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-log{margin-top:14px;display:grid;gap:9px}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-log-grupo{padding:12px 13px;border:1px solid rgba(148,163,184,.22);border-radius:14px;background:rgba(13,21,38,.92)}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-log-topo{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-weight:800}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-log-meta{margin-top:4px;font-size:12px;color:#94a3b8;line-height:1.45;overflow-wrap:anywhere}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-bar{height:6px;margin-top:9px;border-radius:999px;background:rgba(148,163,184,.22);overflow:hidden}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-bar i{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#7c3aed,#38bdf8);box-shadow:0 0 12px rgba(56,189,248,.65)}",
+      "@media (min-width:641px) and (max-width:1100px){:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-lista{grid-template-columns:repeat(2,minmax(0,1fr))}}",
+      "@media (min-width:1101px){:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-lista{grid-template-columns:repeat(3,minmax(0,1fr))}}",
+      "@media (max-width:640px){:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-caixa{padding:12px;border-radius:16px}:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-lista{max-height:420px}:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-campos{grid-template-columns:1fr 1fr}:is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-grupo{padding:11px}}"
     ].join("\n");
     const el = document.createElement("style");
     el.id = "meu-whatsapp-estilo";
@@ -71,20 +71,20 @@
     });
     document.body.appendChild(o);
   }
-  function montar() {
+  function montar() { const emLotes=window.__paginaAtual==="lotes"; const secId=emLotes?"meu-whatsapp-lotes":"meu-whatsapp";
     document.querySelectorAll("#credenciais-links button").forEach((b) => { b.style.setProperty("width", "auto", "important"); });
-    const titulo = Array.from(document.querySelectorAll("h1,h2")).find((e) => e.getClientRects().length && e.textContent.includes("Configura"));
-    const existente = document.getElementById("meu-whatsapp");
+    const titulo = emLotes ? document.getElementById("whatsappAutoBox") : Array.from(document.querySelectorAll("h1,h2")).find((e) => e.getClientRects().length && e.textContent.includes("Configura"));
+    const existente = document.getElementById(secId);
     if (!titulo) { if (existente) existente.remove(); return; }
     if (existente && existente.getClientRects().length) return;
     if (existente) existente.remove();
     estilo();
-    const sec = document.createElement("section"); sec.id = "meu-whatsapp"; sec.className = "card";
+    const sec = document.createElement("section"); sec.id = secId; sec.className = "card";
     sec.innerHTML =
       "<h2>Meu WhatsApp</h2>" +
-      '<p class="mw-risco">WhatsApp automatico nao oficial: <strong>risco de bloqueio do numero</strong>. Conecte somente o seu numero, com seu aceite explicito. Sessao cifrada e isolada por usuario; destino somente os seus grupos; comissao das suas credenciais. Faca a prova em teste em cada grupo antes de qualquer envio oficial.</p>' +
+      "" +
       '<label class="mw-aceite"><input type="checkbox" id="wa-aceite"><span class="mw-check" aria-hidden="true"></span><span>Entendo e aceito o risco de bloqueio do meu numero.</span></label>' +
-      '<div class="mw-acoes"><button type="button" class="btn-oficial-grande" id="wa-conectar">Conectar meu WhatsApp (QR)</button><button type="button" class="btn" id="wa-grupos">Atualizar meus grupos</button></div>' +
+      '<div class="mw-acoes"><button type="button" class="btn-oficial-grande" id="wa-conectar">Conectar meu WhatsApp (QR)</button><button type="button" class="btn-oficial-grande" id="wa-grupos">Atualizar meus grupos</button></div>' +
       '<p class="mw-status" id="wa-status">Carregando...</p><div id="wa-qr"></div>' +
       '<div class="mw-caixa"><div class="mw-caixa-head"><div><h3>Grupos de destino</h3><small>Marque um ou varios grupos seus para receber o mesmo lote.</small></div><span class="mw-contador" id="wa-contador">0 selecionados</span></div>' +
       '<input class="mw-busca" id="wa-busca" type="search" placeholder="Buscar grupo..." aria-label="Buscar grupo">' +
@@ -102,12 +102,12 @@
     let grupos = [], testeGrupos = [], loteAtual = null;
     const selecionados = new Set();
     function selecionadosLista() { return grupos.filter((g) => selecionados.has(g.id)); }
-    function atualizarContador() {
+    function atualizarContador() { if(!contador) return;
       const sel = selecionadosLista();
       const pessoas = sel.reduce((soma, g) => soma + (Number(g.participantes) || 0), 0);
       contador.textContent = sel.length + (sel.length === 1 ? " selecionado" : " selecionados") + (pessoas ? " • ~" + pessoas.toLocaleString("pt-BR") + " pessoas" : "");
     }
-    function renderLista() {
+    function renderLista() { if(!lista||!busca) return;
       const filtro = (busca.value || "").trim().toLowerCase();
       const visiveis = grupos.filter((g) => !filtro || String(g.nome || "").toLowerCase().includes(filtro));
       if (!grupos.length) { lista.innerHTML = '<div class="mw-vazio">Conecte seu WhatsApp para listar seus grupos.</div>'; atualizarContador(); return; }
@@ -126,7 +126,7 @@
       });
       atualizarContador();
     }
-    function renderLog(lote) {
+    function renderLog(lote) { if(!log) return;
       loteAtual = lote || null;
       if (!lote) { log.innerHTML = ""; return; }
       const cab = '<div class="mw-log-grupo"><div class="mw-log-topo"><span>Lote replica: ' + esc(lote.estado) + '</span><span>' + esc(lote.totalOfertas) + ' oferta(s) • intervalo ' + esc(lote.intervaloSegundos) + 's • limite ' + esc(lote.limiteDiario) + '/dia</span></div></div>';
@@ -154,22 +154,23 @@
     }
     function carregar() { api("/api/meu-whatsapp").then(mostrar).catch(() => {}); }
     busca.addEventListener("input", renderLista);
-    sec.querySelector("#wa-conectar").onclick = async () => {
+    (sec.querySelector("#wa-conectar")||{}).onclick = async () => {
       if (!aceite.checked) { status.textContent = "Marque o aceite de risco para conectar."; return; }
       try { await api("/api/meu-whatsapp/aceite", "POST", { aceita: true }); await api("/api/meu-whatsapp/conectar", "POST", {}); status.textContent = "Gerando QR do seu numero..."; setTimeout(carregar, 1500); setTimeout(carregar, 4000); }
       catch (e) { status.textContent = e.message; }
     };
-    sec.querySelector("#wa-grupos").onclick = () => api("/api/meu-whatsapp/grupos").then(() => carregar()).catch((e) => { status.textContent = e.message; });
-    sec.querySelector("#wa-salvar").onclick = async () => {
+    (sec.querySelector("#wa-grupos")||{}).onclick = () => api("/api/meu-whatsapp/grupos").then(() => carregar()).catch((e) => { status.textContent = e.message; });
+    (sec.querySelector("#wa-salvar")||{}).onclick = async () => {
       const sel = selecionadosLista();
       if (!sel.length) { modalPadrao("Nenhum grupo selecionado", "<p>Marque ao menos um grupo seu na caixinha para salvar os destinos.</p>"); return; }
       try {
         const r = await api("/api/meu-whatsapp/destinos", "POST", { jids: sel.map((g) => g.id) });
+        const selDestino=document.getElementById("whatsappAutoDestino"); if(selDestino&&sel[0]){selDestino.value=sel[0].jid; selDestino.dispatchEvent(new Event("change",{bubbles:true}));}
         modalPadrao("Destinos salvos no servidor", "<p>Estes grupos receberao o mesmo lote:</p><ul>" + r.destinos.map((d) => "<li>" + esc(d.nome) + "</li>").join("") + "</ul>");
         carregar();
       } catch (e) { modalPadrao("Erro ao salvar destinos", "<p>" + esc(e.message) + "</p>"); }
     };
-    sec.querySelector("#wa-teste").onclick = async () => {
+    (sec.querySelector("#wa-teste")||{}).onclick = async () => {
       const sel = selecionadosLista();
       if (!sel.length) { modalPadrao("Nenhum grupo selecionado", "<p>Marque ao menos um grupo seu para a prova em teste.</p>"); return; }
       for (const g of sel) {
@@ -180,11 +181,11 @@
       modalPadrao("Prova em teste enviada", "<p>Teste registrado nestes grupos:</p><ul>" + sel.map((g) => "<li>" + esc(g.nome || g.id) + "</li>").join("") + "</ul>");
       carregar();
     };
-    sec.querySelector("#wa-lote").onclick = () => {
+    (sec.querySelector("#wa-lote")||{}).onclick = () => {
       const sel = selecionadosLista();
-      const textos = sec.querySelector("#wa-textos").value.split(/\n\s*\n/).map((t) => t.trim()).filter(Boolean);
-      const intervalo = Number(sec.querySelector("#wa-intervalo").value) || 120;
-      const limite = Number(sec.querySelector("#wa-limite").value) || 100;
+      let textos = (sec.querySelector("#wa-textos")?.value||"").split(/\n\s*\n/).map((t)=>t.trim()).filter(Boolean); if(!textos.length && typeof window.filaAprovadasLer==="function"){const fila=window.filaAprovadasLer()||[]; const marcados=fila.filter((it)=>it && it.selecionada!==false && it.estado!=="enviada" && it.msg); textos=marcados.map((it)=>String(it.msg).trim()).filter(Boolean);} 
+      const intervalo = Number(sec.querySelector("#wa-intervalo")?.value) || 120;
+      const limite = Number(sec.querySelector("#wa-limite")?.value) || 100;
       if (!sel.length) { modalPadrao("Nenhum grupo selecionado", "<p>Marque ao menos um grupo seu para receber o lote.</p>"); return; }
       if (!textos.length) { modalPadrao("Nenhuma oferta no lote", "<p>Cole as ofertas do lote, uma por bloco separado por linha em branco.</p>"); return; }
       const pessoas = sel.reduce((soma, g) => soma + (Number(g.participantes) || 0), 0);
@@ -198,7 +199,7 @@
           } catch (e) { modalPadrao("Erro ao iniciar o lote", "<p>" + esc(e.message) + "</p>"); }
         } }]);
     };
-    sec.querySelector("#wa-cancelar").onclick = async () => {
+    (sec.querySelector("#wa-cancelar")||{}).onclick = async () => {
       try { const r = await api("/api/meu-whatsapp/lote-multi/controle", "POST", { acao: "cancelar" }); renderLog(r.loteMulti); }
       catch (e) { status.textContent = e.message; }
     };

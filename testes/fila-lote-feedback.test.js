@@ -9,4 +9,4 @@ test('mobile: Nome da loja antes de Buscar pela loja, tablet intacto',()=>{asser
 
 const fsTablet=require("fs");const htmlTablet=fsTablet.readFileSync("public/index.html","utf8");if(!htmlTablet.includes("@media(min-width:641px) and (max-width:1024px){#garimpoRealTermo,#garimpoLojaNome"))throw new Error("CSS tablet garimpo ausente");console.log("OK tablet garimpo campos iguais");
 
-const fsLote=require("fs");const loteJs=fsLote.readFileSync("public/js/lote-status.js","utf8");if(!loteJs.includes("Destino salvo")||!loteJs.includes("autosaveLote")||!loteJs.includes("Proximo envio"))throw new Error("painel lote incompleto");console.log("OK painel lote destino autosave");
+const fsLote=require("fs");const loteJs=fsLote.readFileSync("public/js/lote-status.js","utf8");if(!loteJs.includes("Destino salvo")||!loteJs.includes("autosaveLote")||!loteJs.includes("Próximo envio"))throw new Error("painel lote incompleto");console.log("OK painel lote destino autosave");
