@@ -95,3 +95,20 @@ test('notebook Configuracoes e topo mobile', () => {
   assert.ok(notebook.includes('#credenciais-links button'));
   assert.ok(celular.includes('#topoDireita{position:static!important;}'));
 });
+
+test('Garimpo ML extrai produto real do HTML e gera link com etiqueta', () => {
+  const ml = require('../mercadolivreApi');
+  const html = '<a href="https://produto.mercadolivre.com.br/MLB-123456789-fone-bluetooth-_JM?tracking=1">Fone Bluetooth Teste</a><span class="andes-money-amount__fraction">99</span><span class="andes-money-amount__cents">90</span><img src="https://http2.mlstatic.com/fone.jpg">';
+  const produtos = ml.extrairProdutosHtmlMl(html, 'etiqueta-ficticia', 20);
+  assert.equal(produtos.length, 1);
+  assert.equal(produtos[0].nome, 'Fone Bluetooth Teste');
+  assert.equal(produtos[0].preco, 99.9);
+  assert.ok(produtos[0].link.includes('matt_word=etiqueta-ficticia'));
+});
+
+test('Garimpo sem erro tecnico no frontend e backend', () => {
+  const front = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'garimpo-plataformas.js'), 'utf8');
+  const back = fs.readFileSync(path.join(__dirname, '..', 'garimpoPlataformas.js'), 'utf8');
+  assert.ok(front.includes('Nao foi possivel buscar agora'));
+  assert.ok(back.includes('Nao foi possivel buscar agora'));
+});
