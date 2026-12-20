@@ -6,3 +6,5 @@ test('modal sucesso so apos primeiro envio confirmado',()=>{assert.match(html,/O
 test('erro e queda de sessao com modal claro sem loop',()=>{assert.match(html,/sessão do WhatsApp desconectou ou a internet caiu/);assert.match(html,/__loteSessaoAlertaMostrado/);assert.match(html,/loteAlertarQuedaSessao/);});
 
 test('mobile: Nome da loja antes de Buscar pela loja, tablet intacto',()=>{assert.match(html,/@media\(max-width:640px\)\{#garimpoLojaNome\{order:1\}button\[onclick="buscarLojaGarimpo\(\)"\]\{order:2/);});
+
+const fsTablet=require("fs");const htmlTablet=fsTablet.readFileSync("public/index.html","utf8");if(!htmlTablet.includes("@media(min-width:641px) and (max-width:1024px){#garimpoRealTermo,#garimpoLojaNome"))throw new Error("CSS tablet garimpo ausente");console.log("OK tablet garimpo campos iguais");
