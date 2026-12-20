@@ -13,7 +13,7 @@ function resumoLote(){const l=ultimoLote||{};const r=l.resumo||l;const total=r.t
 function lotePainelEstilo(){
   if(document.getElementById("lote-painel-estilo"))return;
   const css=[
-  "#painel-lote-topo{position:sticky;top:10px;z-index:40;box-sizing:border-box;margin:58px 0 16px;padding:16px;border:1px solid rgba(167,139,250,.5);border-radius:18px;background:radial-gradient(circle at 88% 0%,rgba(56,189,248,.22),transparent 42%),radial-gradient(circle at 6% 0%,rgba(139,92,246,.3),transparent 46%),linear-gradient(135deg,#141e3d,#0b1226 62%);box-shadow:0 18px 44px rgba(2,6,23,.5),0 0 28px rgba(124,58,237,.22);color:#f8fafc;font-family:inherit}",
+  "#painel-lote-topo{position:static;top:auto;z-index:auto;box-sizing:border-box;margin:58px 0 16px;padding:16px;border:1px solid rgba(167,139,250,.5);border-radius:18px;background:radial-gradient(circle at 88% 0%,rgba(56,189,248,.22),transparent 42%),radial-gradient(circle at 6% 0%,rgba(139,92,246,.3),transparent 46%),linear-gradient(135deg,#141e3d,#0b1226 62%);box-shadow:0 18px 44px rgba(2,6,23,.5),0 0 28px rgba(124,58,237,.22);color:#f8fafc;font-family:inherit}",
   "#painel-lote-topo *{box-sizing:border-box}",
   "#painel-lote-topo .lote-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}",
   "#painel-lote-topo .lote-titulo{display:flex;align-items:center;gap:11px;min-width:0}",
@@ -124,7 +124,7 @@ function lotePainelAtualizarCards(erro){
   refs.atualizado.textContent=lotePainelUltimaAtualizacao?lotePainelUltimaAtualizacao.toLocaleTimeString("pt-BR"):"—";
   refs.atualizadoSub.textContent="atualiza a cada 5s";
 }
-function garantirPainel(erro){
+function garantirPainel(erro){if(window.__paginaAtual!=="lotes"){var _p=document.getElementById("painel-lote-topo");if(_p)_p.remove();return null;}
   lotePainelEstilo();
   let p=document.getElementById("painel-lote-topo");
   if(!p){
