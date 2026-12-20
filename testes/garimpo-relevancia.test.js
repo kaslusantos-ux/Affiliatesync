@@ -13,3 +13,5 @@ test('tv: sem controle remoto ou cabo como produto principal',()=>{const r=filtr
 test('tv com marca respeita produto e marca',()=>{const r=filtrarERanquear([{productName:'Smart TV LG 50',shopName:'A'},{productName:'Controle Remoto TV Samsung',shopName:'B'},{productName:'Smart TV Samsung 55 4K com controle remoto',shopName:'C'}],'tv samsung',20);assert.deepEqual(nomes(r),['Smart TV Samsung 55 4K com controle remoto']);});
 
 test('microondas: pote/marmita/kit para microondas nao entra',()=>{const r=filtrarERanquear([{productName:'Kit 10 Potes Plastico Marmita para Microondas',shopName:'A'},{productName:'Cera Depilatoria Microondas',shopName:'B'},{productName:'Microondas Britania 20L',shopName:'C'}],'microondas',20);assert.deepEqual(nomes(r),['Microondas Britania 20L']);});
+
+test('tv: rack, painel e box nao entram',()=>{const r=filtrarERanquear([{productName:'Rack para TV ate 65 Polegadas',shopName:'A'},{productName:'Smart Box Tv 4K',shopName:'B'},{productName:'Smart TV Samsung 50',shopName:'C'}],'tv',20);assert.deepEqual(nomes(r),['Smart TV Samsung 50']);});
