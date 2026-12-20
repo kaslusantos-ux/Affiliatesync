@@ -154,7 +154,7 @@
     }
     function carregar() { api("/api/meu-whatsapp").then(mostrar).catch(() => {}); }
     busca.addEventListener("input", renderLista);
-    (sec.querySelector("#wa-conectar")||{}).onclick = async () => {
+    (sec.querySelector("#wa-conecta")||{}).onclick = async () => {
       if (!aceite.checked) { status.textContent = "Marque o aceite de risco para conectar."; return; }
       try { await api("/api/meu-whatsapp/aceite", "POST", { aceita: true }); await api("/api/meu-whatsapp/conectar", "POST", {}); status.textContent = "Gerando QR do seu numero..."; setTimeout(carregar, 1500); setTimeout(carregar, 4000); }
       catch (e) { status.textContent = e.message; }
