@@ -22,14 +22,14 @@ const shopeeConta = require('./shopee-conta');
 const { paginaMinhaShopee } = require('./shopee-conta-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
-const garimpoRelevancia = require('./garimpoRelevancia');
+const garimpoRelevancia = require('./garimpoRelevancia'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
 
 const ENV_FILE = path.resolve(__dirname, '.env');
 if (typeof process.loadEnvFile === 'function' && fs.existsSync(ENV_FILE)) {
   process.loadEnvFile(ENV_FILE);
 }
 
-const app = express();
+const app = express(); registrarColetorCookieMl(app, (req, res, next) => { if (sessaoValida(req)) return next(); return res.status(401).json({ erro: 'Sessao expirada. Faca login no painel e baixe de novo.' }); });
 const PORT = process.env.PORT === undefined ? 3000 : Number(process.env.PORT);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
