@@ -23,11 +23,11 @@ alter table public.historico_eventos enable row level security;
 -- Etapa 2 item 1: estado do lote, agendamento, itens e contador diario.
 -- Fonte da verdade no Supabase: o disco do Render gratuito e efemero.
 create table if not exists public.lote_estado (
-  id text primary key check (id = 'principal'),
+  id text primary key check (id = 'principal' or id ~ '^credenciais:[a-z0-9_-]+$'),
   config jsonb not null default '{}'::jsonb,
   atualizado_em timestamptz not null default now()
 );
-create table if not exists public.lote_itens (
+/* Credenciais por usuario: id 'credenciais:<login>' na mesma tabela. Bancos criados com o check antigo (so 'principal') rejeitavam o salvamento com erro 400; esta migracao idempotente corrige. */ alter table public.lote_estado drop constraint if exists lote_estado_id_check; alter table public.lote_estado add constraint lote_estado_id_check check (id = 'principal' or id ~ '^credenciais:[a-z0-9_-]+$'); create table if not exists public.lote_itens (
   id text primary key,
   posicao integer not null default 0,
   oferta jsonb not null default '{}'::jsonb,

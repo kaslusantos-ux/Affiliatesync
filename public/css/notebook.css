@@ -51,3 +51,11 @@
   #garimpoRealTopo div:has(> #garimpoLojaNome) > button { order:2 !important; }
   #garimpoLojaResultados { order:3 !important; flex:1 1 100% !important; width:100% !important; }
 }
+
+/* Configuracoes notebook (Lucas 20/12/2026): botoes de credenciais com respiro, sem sobrepor. */
+@media (min-width:1181px) and (pointer:fine), (min-width:1367px) {
+  #credenciais-links { padding:24px !important; border-radius:16px !important; }
+  #credenciais-links label { display:block !important; margin:0 0 16px !important; }
+  #credenciais-links input { border-radius:10px !important; }
+  #credenciais-links button { position:static !important; width:auto !important; min-height:44px !important; margin:8px 10px 8px 0 !important; padding:10px 18px !important; border-radius:10px !important; vertical-align:top !important; }
+}
