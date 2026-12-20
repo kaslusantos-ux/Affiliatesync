@@ -95,7 +95,7 @@
       '<div class="mw-campos"><label>Intervalo entre envios (s)<input id="wa-intervalo" type="number" min="5" max="600" value="120"></label><label>Limite diario<input id="wa-limite" type="number" min="1" max="1000" value="100"></label></div>' +
       '<div class="mw-acoes"><button type="button" class="btn-oficial-grande" id="wa-lote">Enviar lote para os grupos selecionados</button><button type="button" class="btn" id="wa-cancelar">Cancelar lote</button></div>' +
       '<div class="mw-log" id="wa-log"></div></div>';
-    titulo.parentNode.insertBefore(sec, titulo.nextSibling);
+    if(!emLotes){const cx=sec.querySelector(".mw-caixa"); if(cx)cx.remove();}else{const c1=sec.querySelector("#wa-conecta"); if(c1)c1.remove(); const c2=sec.querySelector("#wa-grupos"); if(c2)c2.remove(); const sel=document.getElementById("whatsappAutoDestino"); if(sel){sel.style.display="none"; let rot=sel.previousElementSibling; while(rot){if((rot.textContent||"").includes("Grupo de destino")){rot.style.display="none";break;} rot=rot.previousElementSibling;} if(sel.parentElement)sel.parentElement.style.display="none";}}titulo.parentNode.insertBefore(sec, titulo.nextSibling);
     sec.querySelectorAll("button").forEach((b) => { b.style.setProperty("width", "auto", "important"); });
     const status = sec.querySelector("#wa-status"), qr = sec.querySelector("#wa-qr"), aceite = sec.querySelector("#wa-aceite");
     const lista = sec.querySelector("#wa-lista"), contador = sec.querySelector("#wa-contador"), busca = sec.querySelector("#wa-busca"), log = sec.querySelector("#wa-log");
