@@ -1,0 +1,97 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+process.env.CREDENCIAIS_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'credenciais-lote-'));
+const cred = require('../credenciaisUsuario');
+
+test('normaliza cookie nome=valor; nome2=valor2 e remove atributos', () => {
+  assert.equal(cred.normalizarCookieMl('Cookie: ssid=abc; orguseridp=123; Path=/; ssid=def'), 'ssid=def; orguseridp=123');
+});
+
+test('cookie grande da extensao filtra sessao ML acima de 12000', () => {
+  const grande = 'ssid=sessao-ficticia; orguseridp=123; _ga=' + 'x'.repeat(20000) + '; _fbp=' + 'y'.repeat(5000);
+  const normalizado = cred.normalizarCookieMl(grande);
+  assert.ok(normalizado.includes('ssid=sessao-ficticia'));
+  assert.ok(!normalizado.includes('_ga='));
+  assert.ok(normalizado.length < 12000);
+});
+
+test('cookie grande sem sessao conhecida cabe no armazenamento ampliado', () => {
+  const grande = 'nome=' + 'a'.repeat(30000) + '; nome2=valor2';
+  assert.ok(cred.normalizarCookieMl(grande).length > 30000);
+  assert.throws(() => cred.normalizarCookieMl('nome=' + 'a'.repeat(70000)), /muito longo/);
+});
+
+test('salva etiqueta cookie grande e tag no Supabase sem expor segredo no status', async () => {
+  process.env.SUPABASE_URL = 'https://exemplo.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'chave-ficticia';
+  const chamadas = [];
+  const fetchOriginal = global.fetch;
+  global.fetch = async (url, opcoes) => {
+    chamadas.push({ url: String(url), opcoes });
+    if (!opcoes || opcoes.method === 'GET') return { ok: true, status: 200, text: async () => '[]' };
+    return { ok: true, status: 201, text: async () => '' };
+  };
+  try {
+    const cookie = 'ssid=sessao-ficticia; orguseridp=123; _ga=' + 'x'.repeat(20000);
+    const st = await cred.salvarAsync('usuario-ficticio', {
+      mlEtiqueta: 'https://www.mercadolivre.com.br/social/etiqueta-ficticia-123',
+      mlCookie: cookie,
+      amazonTag: 'tag-ficticia-20'
+    });
+    assert.equal(st.mlEtiqueta, true);
+    assert.equal(st.mlCookie, true);
+    assert.equal(st.amazonTag, true);
+    assert.ok(!JSON.stringify(st).includes('sessao-ficticia'));
+    const post = chamadas.find((c) => c.opcoes && c.opcoes.method === 'POST');
+    assert.ok(post, 'POST ao Supabase');
+    const corpo = JSON.parse(post.opcoes.body);
+    assert.equal(corpo[0].id, 'credenciais:usuario-ficticio');
+    assert.ok(!JSON.stringify(corpo).includes('sessao-ficticia'), 'cookie cifrado no armazenamento');
+    assert.ok(cred.obter('usuario-ficticio').mlCookie.includes('ssid=sessao-ficticia'));
+  } finally { global.fetch = fetchOriginal; }
+});
+
+test('falha 400 do armazenamento nao marca credencial como salva', async () => {
+  process.env.SUPABASE_URL = 'https://exemplo.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'chave-ficticia';
+  const fetchOriginal = global.fetch;
+  global.fetch = async (url, opcoes) => {
+    if (!opcoes || opcoes.method === 'GET') return { ok: true, status: 200, text: async () => '[]' };
+    return { ok: false, status: 400, text: async () => 'erro' };
+  };
+  try {
+    await assert.rejects(() => cred.salvarAsync('usuario-falha', { mlCookie: 'ssid=ficticio' }), /400/);
+    assert.equal(cred.status('usuario-falha').mlCookie, false);
+  } finally { global.fetch = fetchOriginal; }
+});
+
+test('schema permite credenciais por usuario em lote_estado', () => {
+  const schema = fs.readFileSync(path.join(__dirname, '..', 'supabase', 'schema.sql'), 'utf8');
+  assert.ok(schema.includes("credenciais:[a-z0-9_-]+"));
+  assert.ok(schema.includes('alter table public.lote_estado drop constraint if exists lote_estado_id_check'));
+});
+
+test('destinos do lote aceitam varios grupos e fallback grupo unico', () => {
+  const whatsappAuto = require('../whatsappAuto');
+  assert.deepEqual(whatsappAuto.gruposDestino({ gruposJids: ['1@g.us', '2@g.us', '1@g.us', 'invalido'] }), ['1@g.us', '2@g.us']);
+  assert.deepEqual(whatsappAuto.gruposDestino({ grupoJid: '3@g.us' }), ['3@g.us']);
+  assert.deepEqual(whatsappAuto.gruposDestino({}), []);
+});
+
+test('Lotes nao monta caixa duplicada e destino vira checkboxes compactos', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'whatsapp-usuario.js'), 'utf8');
+  assert.ok(js.includes('transformarDestino'));
+  assert.ok(js.includes('whatsappAutoDestinoGrupos'));
+  assert.ok(js.includes('if (emLotes) { transformarDestino();'));
+});
+
+test('notebook Configuracoes e topo mobile', () => {
+  const notebook = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'notebook.css'), 'utf8');
+  const celular = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'celular.css'), 'utf8');
+  assert.ok(notebook.includes('#credenciais-links button'));
+  assert.ok(celular.includes('#topoDireita{position:static!important;}'));
+});
