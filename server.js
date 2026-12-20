@@ -403,7 +403,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
     const resultado = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais,
       keyword: typeof req.query.q === 'string' ? req.query.q : '',
       page,
-      limit: (typeof req.query.q === 'string' && req.query.q.trim()) ? Math.min(100, Math.max(limit, limit * 3)) : limit,
+      limit: (typeof req.query.q === 'string' && req.query.q.trim()) ? Math.min(40, Math.max(limit, limit * 2)) : limit,
       sortType,
       listType,
       itemId,
