@@ -42,7 +42,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   if (!busca) { const e = new Error('Informe o termo de busca.'); e.status = 400; throw e; }
   const qtd = Math.min(20, Math.max(1, Number(limite) || 5));
   const fetchFn = opcoes.fetchFn || fetch;
-  if(opcoes.etiqueta&&opcoes.cookie){try{try{return await buscarComCookieMl(busca, qtd, opcoes, fetchFn);}catch(erroHtml){const viaApi=await buscarApiComCookieMl(busca,qtd,opcoes,fetchFn);if(viaApi)return viaApi;console.log('[garimpo-ml] html falhou: '+String(erroHtml&&erroHtml.message||erroHtml).slice(0,120));throw erroHtml;}}catch(e){const c=configuracao(opcoes.env);if(!c.accessToken&&!c.clientId)throw e;}} const token = opcoes.token || await obterToken(opcoes.env, fetchFn);
+  if(opcoes.etiqueta&&opcoes.cookie){try{try{try{return await buscarHubAfiliadosMl(busca,qtd,opcoes,fetchFn);}catch(erroHub){console.log('[garimpo-ml] hub falhou');return await buscarComCookieMl(busca, qtd, opcoes, fetchFn);}}catch(erroHtml){const viaApi=await buscarApiComCookieMl(busca,qtd,opcoes,fetchFn);if(viaApi)return viaApi;console.log('[garimpo-ml] html falhou: '+String(erroHtml&&erroHtml.message||erroHtml).slice(0,120));throw erroHtml;}}catch(e){const c=configuracao(opcoes.env);if(!c.accessToken&&!c.clientId)throw e;}} const token = opcoes.token || await obterToken(opcoes.env, fetchFn);
   const url = API + '/sites/MLB/search?q=' + encodeURIComponent(busca) + '&limit=' + qtd;
   const r = await fetchFn(url, { headers: { authorization: 'Bearer ' + token, accept: 'application/json' } });
   const dados = await r.json().catch(() => ({}));
