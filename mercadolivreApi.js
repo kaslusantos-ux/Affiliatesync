@@ -51,4 +51,4 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   for (const item of (dados.results || [])) { if (!item || !item.id || vistos.has(item.id)) continue; vistos.add(item.id); produtos.push(normalizarProduto(item)); }
   return { termo: busca, total: produtos.length, envioHabilitado: false, produtos: produtos };
 }
-module.exports = { extrairProdutosHtmlMl, buscarComCookieMl, statusMercadoLivre, buscarProdutosMercadoLivre, normalizarProduto };
+module.exports = { extrairProdutosHtmlMl, buscarComCookieMl, buscarHubAfiliadosMl, produtoPorLinkMl, analisarLinkMl, extrairPolycardsMl, statusMercadoLivre, buscarProdutosMercadoLivre, normalizarProduto };
