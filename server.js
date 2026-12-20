@@ -22,6 +22,7 @@ const shopeeConta = require('./shopee-conta');
 const { paginaMinhaShopee } = require('./shopee-conta-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
+const garimpoRelevancia = require('./garimpoRelevancia');
 
 const ENV_FILE = path.resolve(__dirname, '.env');
 if (typeof process.loadEnvFile === 'function' && fs.existsSync(ENV_FILE)) {
@@ -402,7 +403,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
     const resultado = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais,
       keyword: typeof req.query.q === 'string' ? req.query.q : '',
       page,
-      limit,
+      limit: (typeof req.query.q === 'string' && req.query.q.trim()) ? Math.min(100, Math.max(limit, limit * 3)) : limit,
       sortType,
       listType,
       itemId,
@@ -411,6 +412,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
       return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
     }
+    try { const q = typeof req.query.q === 'string' ? req.query.q : ''; const nodes = resultado.dados && resultado.dados.data && resultado.dados.data.productOfferV2 && resultado.dados.data.productOfferV2.nodes; if (q.trim() && Array.isArray(nodes)) { resultado.dados.data.productOfferV2.nodes = garimpoRelevancia.filtrarERanquear(nodes, q, limit); } } catch (e) {}
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
     return responderErroShopee(res, erro);
