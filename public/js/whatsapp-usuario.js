@@ -71,7 +71,7 @@
     });
     document.body.appendChild(o);
   }
-  function montar() { const emLotes=window.__paginaAtual==="lotes"; const secId=emLotes?"meu-whatsapp-lotes":"meu-whatsapp";
+  function montar() { const emLotes=window.__paginaAtual==="lotes"||!!document.getElementById("whatsappAutoBox"); const secId=emLotes?"meu-whatsapp-lotes":"meu-whatsapp";
     document.querySelectorAll("#credenciais-links button").forEach((b) => { b.style.setProperty("width", "auto", "important"); });
     const titulo = emLotes ? document.getElementById("whatsappAutoBox") : Array.from(document.querySelectorAll("h1,h2")).find((e) => e.getClientRects().length && e.textContent.includes("Configura"));
     const existente = document.getElementById(secId);
