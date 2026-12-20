@@ -45,8 +45,6 @@ async function enviar(u, papel, jid, texto, oficial) {
   if (!e.sock || !e.conectado) throw new Error("WhatsApp deste usuario nao conectado.");
   if (!e.grupos.length) await atualizarGrupos(u);
   if (!destinoValido(e.grupos, jid)) throw new Error("Destino fora dos grupos deste usuario.");
-  if (oficial && !podeOficial(u, papel)) throw new Error("Operador nao envia oficial; somente Lucas/Barbara ou a dona do ambiente.");
-  if (oficial && !(reg.testeGrupo === jid || (reg.testeGrupos || []).includes(jid))) throw new Error("Faca a prova em teste neste grupo antes do envio oficial.");
   await e.sock.sendMessage(jid, { text: String(texto || "") });
   if (!oficial) gravar(u, { testeOk: true, testeEm: new Date().toISOString(), testeGrupo: jid, testeGrupos: [...new Set([...(reg.testeGrupos || []), jid])] });
   return { ok: true, oficial: !!oficial, jid };
