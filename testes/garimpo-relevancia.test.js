@@ -15,3 +15,5 @@ test('tv com marca respeita produto e marca',()=>{const r=filtrarERanquear([{pro
 test('microondas: pote/marmita/kit para microondas nao entra',()=>{const r=filtrarERanquear([{productName:'Kit 10 Potes Plastico Marmita para Microondas',shopName:'A'},{productName:'Cera Depilatoria Microondas',shopName:'B'},{productName:'Microondas Britania 20L',shopName:'C'}],'microondas',20);assert.deepEqual(nomes(r),['Microondas Britania 20L']);});
 
 test('tv: rack, painel e box nao entram',()=>{const r=filtrarERanquear([{productName:'Rack para TV ate 65 Polegadas',shopName:'A'},{productName:'Smart Box Tv 4K',shopName:'B'},{productName:'Smart TV Samsung 50',shopName:'C'}],'tv',20);assert.deepEqual(nomes(r),['Smart TV Samsung 50']);});
+
+const relMicro=require("../garimpoRelevancia");const micro=relMicro.filtrarERanquear([{nome:"Membrana Teclado Microondas LG",loja:"x"},{nome:"Magnetron Microondas LG",loja:"x"},{nome:"Microondas LG 30L",loja:"y"}],"microondas lg",20);if(micro.length!==1||micro[0].nome.indexOf("Microondas LG")!==0)throw new Error("acessorio microondas vazou");console.log("OK microondas sem membrana magnetron");
