@@ -353,3 +353,38 @@ html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular
   #loteHorario{font-size:16px!important;padding:0 12px!important}
   .fila-controles:not(:has(#loteHorario)){display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:12px!important}
 }
+
+/* Configuracoes no celular (20/12/2026, prints 15:08 do Lucas): respiro
+   entre botoes/secoes de Meu WhatsApp, credenciais e Meus Links, que
+   estavam colados. SOMENTE celular (<=640px); tablet/notebook intactos.
+   Tambem da respiro a caixa de varios grupos e aos cards do lote. */
+@media (max-width:640px){
+     #meu-whatsapp,#credenciais-links{margin:24px 0!important}
+     #meu-whatsapp>h2,#credenciais-links>h2{margin:0 0 12px!important}
+     #meu-whatsapp>p,#credenciais-links>p{margin:0 0 16px!important;line-height:1.55!important}
+     #meu-whatsapp .mw-aceite{margin:16px 0!important;gap:12px!important}
+     #meu-whatsapp .mw-acoes{display:flex!important;flex-wrap:wrap!important;gap:12px!important;margin:16px 0!important}
+     #meu-whatsapp .mw-acoes>button{margin:0!important;padding:12px 20px!important;border-radius:999px!important}
+     #meu-whatsapp .mw-status{margin:16px 0!important}
+     #meu-whatsapp .mw-caixa{margin-top:20px!important;padding:16px!important}
+     #meu-whatsapp .mw-caixa-head{margin-bottom:14px!important;gap:12px!important}
+     #meu-whatsapp .mw-busca{margin-bottom:14px!important;min-height:48px!important}
+     #meu-whatsapp .mw-lista{gap:12px!important}
+     #meu-whatsapp .mw-grupo{padding:14px!important;gap:12px!important}
+     #meu-whatsapp .mw-textos{margin-top:12px!important}
+     #meu-whatsapp .mw-campos{gap:12px!important;margin-top:16px!important}
+     #meu-whatsapp .mw-log{gap:12px!important;margin-top:16px!important}
+     #meu-whatsapp .mw-log-grupo{padding:14px!important}
+     #credenciais-links>label.campo{display:grid!important;gap:8px!important;margin:0 0 16px!important}
+     #credenciais-links>button{margin:4px 12px 12px 0!important;padding:12px 20px!important;border-radius:999px!important}
+     #credenciais-links .fila-lista{display:grid!important;gap:12px!important;margin-top:16px!important}
+     #credenciais-links .fila-card{margin:0!important;padding:16px!important}
+     #credenciais-links .fila-acoes{display:flex!important;flex-wrap:wrap!important;gap:12px!important;margin-top:12px!important}
+     #credenciais-links .fila-acoes>button{margin:0!important}
+     .main-content button+h2,.main-content button+h3{margin-top:24px!important}
+     html[data-ambiente="celular"] #painel-lote-topo{padding:14px!important;margin:0 0 16px!important}
+     html[data-ambiente="celular"] #painel-lote-topo .lote-head{margin-bottom:12px!important}
+     html[data-ambiente="celular"] #painel-lote-topo .lote-grid{gap:10px!important}
+     html[data-ambiente="celular"] #painel-lote-topo .lote-card{padding:12px!important}
+     .lote-atual{margin-top:14px!important;padding:14px!important}
+   }
