@@ -4,3 +4,5 @@ test('preco validado antes de finalizar com aviso trocar/remover',()=>{assert.ma
 test('painel claro X/Y pendentes e erros',()=>{assert.match(html,/Painel do lote:/);assert.match(html,/pendente\(s\).*erro\(s\)/s);});
 test('modal sucesso so apos primeiro envio confirmado',()=>{assert.match(html,/O lote está sendo enviado com sucesso/);assert.match(html,/Primeiro envio confirmado/);assert.match(html,/loteAcompanharPrimeiroEnvio/);assert.match(html,/modal-envio-ok/);});
 test('erro e queda de sessao com modal claro sem loop',()=>{assert.match(html,/sessão do WhatsApp desconectou ou a internet caiu/);assert.match(html,/__loteSessaoAlertaMostrado/);assert.match(html,/loteAlertarQuedaSessao/);});
+
+test('mobile: Nome da loja antes de Buscar pela loja, tablet intacto',()=>{assert.match(html,/@media\(max-width:640px\)\{#garimpoLojaNome\{order:1\}button\[onclick="buscarLojaGarimpo\(\)"\]\{order:2/);});
