@@ -124,7 +124,7 @@ function lotePainelAtualizarCards(erro){
   refs.atualizado.textContent=lotePainelUltimaAtualizacao?lotePainelUltimaAtualizacao.toLocaleTimeString("pt-BR"):"—";
   refs.atualizadoSub.textContent="atualiza a cada 5s";
 }
-function garantirPainel(erro){if(window.__paginaAtual!=="lotes"){var _p=document.getElementById("painel-lote-topo");if(_p)_p.remove();return null;}
+function garantirPainel(erro){if(window.__paginaAtual!=="lotes"&&!document.getElementById("whatsappAutoBox")){var _p=document.getElementById("painel-lote-topo");if(_p)_p.remove();return null;}
   lotePainelEstilo();
   let p=document.getElementById("painel-lote-topo");
   if(!p){
