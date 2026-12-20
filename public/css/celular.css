@@ -353,3 +353,9 @@ html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular
   #loteHorario{font-size:16px!important;padding:0 12px!important}
   .fila-controles:not(:has(#loteHorario)){display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;gap:12px!important}
 }
+
+/* Topo mobile rola junto com a pagina (Lucas 20/12/2026), sem ficar fixo. */
+@media(max-width:640px){
+  #topoDireita{position:static!important;}
+  main, .main, .content, .main-content{padding-top:16px!important;}
+}
