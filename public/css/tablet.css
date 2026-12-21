@@ -106,3 +106,7 @@ main>section{margin-bottom:16px!important}
 .hero-banner{display:grid!important;grid-template-columns:minmax(0,1.25fr) minmax(200px,.75fr)!important;align-items:center!important;gap:24px!important;min-height:340px!important}
 }
 @media(min-width:641px) and (max-width:900px){#topoDireita{max-width:calc(100vw - 110px)!important}main,.main-content{padding-top:88px!important}.hero-banner{grid-template-columns:minmax(0,1.15fr) minmax(170px,.85fr)!important;gap:16px!important}}
+
+/* Lucas 21/12/2026 correcao: sidebar fixa e main ocupando o restante, sem espremer. So tablet. */
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){body{display:flex!important;width:100%!important;max-width:100%!important;overflow-x:hidden!important}.sidebar{flex:0 0 260px!important;width:260px!important;max-width:260px!important}main,.main-content{flex:1 1 auto!important;width:auto!important;max-width:none!important;min-width:0!important}}
+@media(min-width:641px) and (max-width:900px){.sidebar{flex-basis:76px!important;width:76px!important;max-width:76px!important}}
