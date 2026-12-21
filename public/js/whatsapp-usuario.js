@@ -239,17 +239,17 @@ return select.value?[select.value]:[];
 }
 function salvar(select,valores){
 window.__gruposDestinoSelecionados=valores.slice();
-try{localStorage.setItem('affiliateSyncDestinoSelecionado',valores[0]||'');}catch(e){}
+try{localStorage.setItem('whatsappAutoDestinoGrupos',JSON.stringify(valores));}catch(e){}
 if(valores[0])select.value=valores[0];else select.selectedIndex=-1;
 }
 function montarGrupoDestino(){
-var select=document.getElementById('loteGrupoDestino');
+var select=document.getElementById('whatsappAutoDestino');
 if(!select)return;
 estiloGrupoDestino();
 var wrap=select.parentElement;
 if(!wrap)return;
 wrap.querySelectorAll('button').forEach(function(b){if(/m\u00faltipla escolha|multipla escolha/i.test(b.textContent||''))b.remove();});
-var caixaAntiga=wrap.querySelector('#destinoMultiplaBox');if(caixaAntiga)caixaAntiga.remove();
+var caixaAntiga=wrap.querySelector('#whatsappAutoDestinoGrupos');if(caixaAntiga)caixaAntiga.remove();
 var barrinha=wrap.querySelector('.gd-barrinha');
 if(!barrinha){
 barrinha=document.createElement('div');
