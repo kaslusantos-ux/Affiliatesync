@@ -21,11 +21,11 @@ function urlHttps(v) {
 function hostShopee(host) {
   return host === "shopee.com.br" || host.endsWith(".shopee.com.br");
 }
-function hostImagem(host) {
+function hostMercadoLivre(host) { return host === "meli.la" || host === "mercadolivre.com.br" || host.endsWith(".mercadolivre.com.br") || host === "mercadolibre.com" || host.endsWith(".mercadolibre.com"); } function hostImagem(host) {
   return (
     hostShopee(host) ||
     host.endsWith(".susercontent.com") ||
-    host.endsWith(".shopeeusercontent.com")
+    host.endsWith(".shopeeusercontent.com") || host === "mlstatic.com" || host.endsWith(".mlstatic.com") || hostMercadoLivre(host)
   );
 }
 function validarDados(d) {
@@ -34,7 +34,7 @@ function validarDados(d) {
   const descricao = String(d.descricao || "").trim().slice(0, 300);
   const link = urlHttps(d.link);
   const imagem = urlHttps(d.imagem);
-  if (!titulo || !link || !hostShopee(link.hostname)) return null;
+  if (!titulo || !link || !(hostShopee(link.hostname) || hostMercadoLivre(link.hostname))) return null;
   if (!imagem || !hostImagem(imagem.hostname)) return null;
   return { titulo, descricao, link: link.href, imagem: imagem.href };
 }
