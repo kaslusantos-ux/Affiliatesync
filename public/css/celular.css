@@ -438,3 +438,6 @@ main,section,.screen{max-width:100%!important;min-width:0!important;overflow-x:c
 #navCelularMenu button{height:48px!important;min-height:48px!important;padding:6px 10px!important;font-size:14px!important}
 #garimpoRealTopo>#garimpoRealFila{display:none!important}
 }
+
+/* Lucas 21/12/2026: seletores reforcados (especificidade) para stats/hero em 2 colunas no celular. */
+@media(max-width:640px){main .stats-grid,main [class*='grid'].stats-grid{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}main .stat-card{padding:14px!important;min-height:0!important;height:auto!important}main .hero-actions{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}main .hero-actions button{width:100%!important;height:48px!important;min-height:48px!important;margin:0!important;padding:4px 8px!important;font-size:13px!important;line-height:1.2!important;white-space:normal!important}}
