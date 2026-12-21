@@ -36,3 +36,13 @@ assert.ok(plataformas.includes('buscarPlataformaGerador'),'gerador roteia por pl
 assert.ok(plataformas.includes('marketplaceGerador'),'gerador le marketplace selecionado');
 console.log('ml link expandido + gerador OK');
 })().catch(function(e){console.error(e);process.exit(1);});
+
+const api2=require('../mercadolivreApi.js');
+const hubFake={polycard_client_model:{polycards:[{unique_id:'x',metadata:{product_id:'MLBU123'},components:[{type:'title',title:{text:'Fone Bluetooth Teste Real'}},{type:'price',price:{current_price:{value:149.9},original_price:{value:199.9}}},{type:'picture',pictures:[{id:'123-MLB456_1'}]},{type:'commission',commission:{rate:0.12}}]}]}};
+const extraidos=api2.extrairPolycardsMl(hubFake,'',10);
+assert.strictEqual(extraidos.length,1);
+assert.strictEqual(extraidos[0].nome,'Fone Bluetooth Teste Real');
+assert.strictEqual(extraidos[0].preco,149.9);
+assert.ok(extraidos[0].imagem.includes('mlstatic'));
+assert.strictEqual(extraidos[0].comissao,12);
+console.log('ml hub polycard current_price OK');
