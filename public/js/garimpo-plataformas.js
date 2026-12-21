@@ -20,3 +20,65 @@ if(/garimpar na shopee/i.test(b.textContent||''))b.textContent='\uD83D\uDD0E Gar
 ajustarBotoesGarimpar();
 setInterval(ajustarBotoesGarimpar,500);
 })();
+
+/* Lucas 21/12/2026: Gerador rapido respeita o marketplace selecionado.
+   Mercado Livre/Amazon nao podem trazer Shopee: busca e link vao para
+   /api/garimpo-plataforma com a plataforma escolhida e card igual ao da Shopee
+   (foto, titulo, preco, comissao e link meli.la quando ML). */
+(function(){
+function marketplaceGerador(){var s=document.getElementById('marketplace');return s?s.value:'';}
+function ajustarMarketplaceGerador(){var s=document.getElementById('marketplace');if(!s||s.dataset.plataformasSeparadas)return;var atual=s.value;s.innerHTML='<option value="shopee">Shopee</option><option value="mercadolivre">Mercado Livre</option><option value="amazon">Amazon</option><option value="outros">Outros</option>';s.value=atual==='shopee'?'shopee':'mercadolivre';s.dataset.plataformasSeparadas='1';var titulo=document.getElementById('shopeeSearchHeading');if(titulo&&!titulo.dataset.textoOriginal)titulo.dataset.textoOriginal=titulo.textContent;}
+function moedaGerador(v){return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
+function escGerador(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function preencherProdutoGerador(p,plataforma){
+var link=p.linkAfiliado||p.link||p.url||'';
+if(typeof window.preencherGerador==='function'){try{window.preencherGerador(p,link);return;}catch(e){}}
+var titulo=document.getElementById('titulo');if(titulo)titulo.value=p.nome||p.titulo||'';
+var s=document.getElementById('marketplace');if(s)s.value=plataforma;
+var img=document.getElementById('previewImagemProduto');if(img&&p.imagem)img.src=p.imagem;
+}
+function renderizarProdutosGerador(produtos,plataforma){
+var box=document.getElementById('resultadosBuscaShopee');if(!box)return;
+var nomePlataforma=plataforma==='mercadolivre'?'Mercado Livre':(plataforma==='amazon'?'Amazon':'Shopee');
+if(!produtos.length){box.innerHTML='<div class="resultado-busca-shopee">Nenhum produto encontrado no '+nomePlataforma+'.</div>';return;}
+box.innerHTML='';
+produtos.forEach(function(p){
+var card=document.createElement('div');card.className='resultado-busca-shopee';card.style.cssText='display:flex;gap:12px;align-items:center;padding:10px;border:1px solid rgba(168,85,247,.35);border-radius:14px;margin:8px 0;background:rgba(255,255,255,.03)';
+var comissao=Number(p.comissao)||0;var comissaoTxt=comissao?'Comiss\u00e3o '+(comissao<=1?Math.round(comissao*100):Math.round(comissao))+'% \u00b7 '+moedaGerador((Number(p.preco)||0)*(comissao<=1?comissao:comissao/100)):'Comiss\u00e3o a confirmar';
+card.innerHTML=(p.imagem?'<img src="'+escGerador(p.imagem)+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex:0 0 auto">':'<div style="width:64px;height:64px;border-radius:10px;background:rgba(255,255,255,.06);flex:0 0 auto"></div>')+'<div style="min-width:0;flex:1"><div style="font-weight:700;line-height:1.25">'+escGerador(p.nome||p.titulo||'Produto')+'</div><div>'+moedaGerador(p.preco)+' \u00b7 '+escGerador(comissaoTxt)+'</div><div style="font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escGerador(p.linkAfiliado||p.link||p.url||'')+'</div></div>';
+var btn=document.createElement('button');btn.type='button';btn.className='btn-oficial-sec';btn.textContent='Usar';btn.style.cssText='flex:0 0 auto;margin-top:0';
+btn.addEventListener('click',function(){preencherProdutoGerador(p,plataforma);});
+card.appendChild(btn);box.appendChild(card);});
+}
+async function buscarPlataformaGerador(plataforma,termo){
+var status=document.getElementById('statusBuscaShopee');
+var nomePlataforma=plataforma==='mercadolivre'?'Mercado Livre':'Amazon';
+if(status)status.textContent='Buscando no '+nomePlataforma+'...';
+try{
+var resp=await fetch('/api/garimpo-plataforma',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({plataforma:plataforma,termo:termo})});
+var dados=await resp.json().catch(function(){return {};});
+if(!resp.ok)throw new Error(dados.erro||dados.mensagem||('HTTP '+resp.status));
+var produtos=dados.produtos||dados.resultados||[];
+produtos=produtos.filter(function(p){return p&&(p.plataforma===plataforma||p.marketplace===plataforma||plataforma==='amazon'||String(p.linkAfiliado||p.link||p.url||'').indexOf('shopee')<0);});
+renderizarProdutosGerador(produtos,plataforma);
+if(status)status.textContent=produtos.length?produtos.length+' produto(s) do '+nomePlataforma+'.':'Nenhum produto encontrado no '+nomePlataforma+'.';
+if(produtos.length===1)preencherProdutoGerador(produtos[0],plataforma);
+}catch(erro){if(status)status.textContent='Nao foi possivel buscar no '+nomePlataforma+' agora. Tente novamente.';renderizarProdutosGerador([],plataforma);}
+}
+document.addEventListener('click',function(ev){
+ajustarMarketplaceGerador();
+var btn=ev.target&&ev.target.closest?ev.target.closest('button'):null;if(!btn)return;
+var plataforma=marketplaceGerador();
+var texto=(btn.textContent||'').replace(/\s+/g,' ').trim();
+var linkInput=document.getElementById('linkOfertaGerador');
+var link=linkInput?linkInput.value.trim():'';
+var ehLinkMl=/meli\.la|mercadolivre|mercadolibre/i.test(link);
+if(/buscar pelo link/i.test(texto)&&(plataforma==='mercadolivre'||ehLinkMl)&&link){ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();buscarPlataformaGerador('mercadolivre',link);return;}
+if(btn.id==='btnBuscarShopee'&&plataforma&&plataforma!=='shopee'&&plataforma!=='outros'){
+ev.preventDefault();ev.stopPropagation();ev.stopImmediatePropagation();
+var termoInput=document.getElementById('buscaShopee');var termo=termoInput?termoInput.value.trim():'';
+if(termo)buscarPlataformaGerador(plataforma,termo);}
+},true);
+ajustarMarketplaceGerador();
+setInterval(ajustarMarketplaceGerador,900);
+})();
