@@ -31,9 +31,9 @@ function ajustarMarketplaceGerador(){var s=document.getElementById('marketplace'
 function moedaGerador(v){return Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});}
 function escGerador(v){return String(v||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function preencherProdutoGerador(p,plataforma){
-var link=p.linkAfiliado||p.link||p.url||'';
+var link=p.linkAfiliado||p.link||p.url||p.productLink||'';
 if(typeof window.preencherGerador==='function'){try{window.preencherGerador(p,link);return;}catch(e){}}
-var titulo=document.getElementById('titulo');if(titulo)titulo.value=p.nome||p.titulo||'';
+var titulo=document.getElementById('titulo');if(titulo)titulo.value=p.nome||p.titulo||p.productName||'';
 var s=document.getElementById('marketplace');if(s)s.value=plataforma;
 var img=document.getElementById('previewImagemProduto');if(img&&p.imagem)img.src=p.imagem;
 }
@@ -45,7 +45,7 @@ box.innerHTML='';
 produtos.forEach(function(p){
 var card=document.createElement('div');card.className='resultado-busca-shopee';card.style.cssText='display:flex;gap:12px;align-items:center;padding:10px;border:1px solid rgba(168,85,247,.35);border-radius:14px;margin:8px 0;background:rgba(255,255,255,.03)';
 var comissao=Number(p.comissao)||0;var comissaoTxt=comissao?'Comiss\u00e3o '+(comissao<=1?Math.round(comissao*100):Math.round(comissao))+'% \u00b7 '+moedaGerador((Number(p.preco)||0)*(comissao<=1?comissao:comissao/100)):'Comiss\u00e3o a confirmar';
-card.innerHTML=(p.imagem?'<img src="'+escGerador(p.imagem)+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex:0 0 auto">':'<div style="width:64px;height:64px;border-radius:10px;background:rgba(255,255,255,.06);flex:0 0 auto"></div>')+'<div style="min-width:0;flex:1"><div style="font-weight:700;line-height:1.25">'+escGerador(p.nome||p.titulo||'Produto')+'</div><div>'+moedaGerador(p.preco)+' \u00b7 '+escGerador(comissaoTxt)+'</div><div style="font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escGerador(p.linkAfiliado||p.link||p.url||'')+'</div></div>';
+card.innerHTML=(p.imagem?'<img src="'+escGerador(p.imagem)+'" alt="" style="width:64px;height:64px;object-fit:cover;border-radius:10px;flex:0 0 auto">':'<div style="width:64px;height:64px;border-radius:10px;background:rgba(255,255,255,.06);flex:0 0 auto"></div>')+'<div style="min-width:0;flex:1"><div style="font-weight:700;line-height:1.25">'+escGerador(p.nome||p.titulo||p.productName||'Produto')+'</div><div>'+moedaGerador(p.preco!=null?p.preco:p.price)+' \u00b7 '+escGerador(comissaoTxt)+'</div><div style="font-size:12px;opacity:.75;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+escGerador(p.linkAfiliado||p.link||p.url||p.productLink||'')+'</div></div>';
 var btn=document.createElement('button');btn.type='button';btn.className='btn-oficial-sec';btn.textContent='Usar';btn.style.cssText='flex:0 0 auto;margin-top:0';
 btn.addEventListener('click',function(){preencherProdutoGerador(p,plataforma);});
 card.appendChild(btn);box.appendChild(card);});
@@ -59,7 +59,7 @@ var resp=await fetch('/api/garimpo-plataforma',{method:'POST',headers:{'Content-
 var dados=await resp.json().catch(function(){return {};});
 if(!resp.ok)throw new Error(dados.erro||dados.mensagem||('HTTP '+resp.status));
 var produtos=dados.produtos||dados.resultados||[];
-produtos=produtos.filter(function(p){return p&&(p.plataforma===plataforma||p.marketplace===plataforma||plataforma==='amazon'||String(p.linkAfiliado||p.link||p.url||'').indexOf('shopee')<0);});
+produtos=produtos.filter(function(p){return p&&(p.plataforma===plataforma||p.marketplace===plataforma||plataforma==='amazon'||String(p.linkAfiliado||p.link||p.url||p.productLink||'').indexOf('shopee')<0);});
 renderizarProdutosGerador(produtos,plataforma);
 if(status)status.textContent=produtos.length?produtos.length+' produto(s) do '+nomePlataforma+'.':'Nenhum produto encontrado no '+nomePlataforma+'.';
 if(produtos.length===1)preencherProdutoGerador(produtos[0],plataforma);
