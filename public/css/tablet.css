@@ -90,3 +90,6 @@ main:has(section>#garimpoRealFila){height:auto!important;min-height:0!important;
 #modalGerador #geradorNichos button{width:auto!important;min-height:40px!important;padding:8px 12px!important}
 }
 @media(min-width:641px) and (max-width:900px){#modalGerador .form-grid,#modalGerador .grid-2{grid-template-columns:minmax(0,1fr)!important}.search-bar{margin-right:0!important;max-width:100%!important}}
+
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){#garimpoRealTopo>#garimpoRealFila{display:none!important}}
+
