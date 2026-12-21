@@ -9,7 +9,7 @@ if(/garimpar na shopee/i.test(t)){b.remove();return;}
 if(/criar fila/i.test(t)){b.style.marginTop='14px';}
 });
 document.querySelectorAll('h1,h2').forEach(function(h){
-if((h.textContent||'').trim()!=='Lotes')return;
+if(!/^Lotes/.test((h.textContent||'').trim()))return;
 var raiz=h.closest('section,.screen')||h.parentElement;
 if(!raiz)return;
 raiz.querySelectorAll('button').forEach(function(b){
