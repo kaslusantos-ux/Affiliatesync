@@ -359,3 +359,13 @@ html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular
   #topoDireita{position:static!important;}
   main, .main, .content, .main-content{padding-top:16px!important;}
 }
+/* Lucas 21/12/2026: sem espaco vazio no topo do celular em nenhuma tela. So celular (max-width:640px); tablet e notebook nao usam este arquivo. */
+@media (max-width:640px){
+html[data-ambiente="celular"] body,html[data-ambiente="celular"] main,html[data-ambiente="celular"] .main,html[data-ambiente="celular"] .content,html[data-ambiente="celular"] .main-content,html[data-ambiente="celular"] .main-content:has(#garimpoRealTopo){margin-top:0!important;padding-top:0!important}
+html[data-ambiente="celular"] #topoDireita{margin-top:0!important;padding-top:0!important}
+html[data-ambiente="celular"] .screen,html[data-ambiente="celular"] section.screen{margin-top:0!important;padding-top:0!important}
+/* Garimpar na Shopee e Criar fila: respiro minimo visivel entre eles. */
+html[data-ambiente="celular"] #garimpoRealTopo .btn-oficial-grande{margin-bottom:0!important}
+html[data-ambiente="celular"] #garimpoRealTopo .btn-oficial-sec{margin-top:14px!important}
+html[data-ambiente="celular"] #garimpoPlataformas{margin-bottom:12px!important}
+}
