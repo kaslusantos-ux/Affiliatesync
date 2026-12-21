@@ -21,3 +21,18 @@ assert.ok(ml.includes('hub recuperou na tentativa'),'retry ML registrado');
 assert.ok(ml.includes('sem cookie, sem etiqueta e sem termo'),'log ML sem dados sensiveis');
 require('../mercadolivreApi.js');
 console.log('lucas-ajustes-20261221.test.js OK');
+(async function(){
+const api=require('../mercadolivreApi.js');
+const fake=async function(url){
+if(String(url).includes('meli.la'))return {ok:true,status:200,url:'https://www.mercadolivre.com.br/up/MLBU1?wid=MLB123456789',text:async function(){return '<meta property="og:title" content="Sandalia Teste | Mercado Livre"><meta property="og:image" content="https://http2.mlstatic.com/foto.jpg">';}};
+if(String(url).includes('api.mercadolibre.com/items'))return {ok:true,status:200,json:async function(){return {title:'Sandalia Teste',price:199.9,permalink:'https://produto.mercadolivre.com.br/MLB-123456789-sandalia',pictures:[{secure_url:'https://http2.mlstatic.com/foto.jpg'}]};}};
+throw new Error('inesperado');};
+const r=await api.produtoPorLinkMl('https://meli.la/1Wwuq2w',{},fake);
+assert.strictEqual(r.produtos[0].nome,'Sandalia Teste');
+assert.strictEqual(r.produtos[0].preco,199.9);
+assert.ok(r.produtos[0].imagem.includes('mlstatic'));
+assert.notStrictEqual(r.produtos[0].nome,'1Wwuq2w');
+assert.ok(plataformas.includes('buscarPlataformaGerador'),'gerador roteia por plataforma');
+assert.ok(plataformas.includes('marketplaceGerador'),'gerador le marketplace selecionado');
+console.log('ml link expandido + gerador OK');
+})().catch(function(e){console.error(e);process.exit(1);});
