@@ -112,11 +112,11 @@ var titulo='',preco=0,precoAntigo=0,imagem='',url='',produtoId='',itemId='',comi
 andarMl(card,function(k,v,pai){var chave=String(k).toLowerCase();
 if(!titulo&&chave==='text'&&pai==='title'&&typeof v==='string'&&v.trim().length>8)titulo=v.trim();
 if(!titulo&&(chave==='title'||chave==='name'||chave==='titulo')&&typeof v==='string'&&v.trim().length>8)titulo=v.trim();
-if((chave==='current_price'||chave==='price')&&v&&typeof v==='object'){var n=numMl(v.value!=null?v.value:(v.amount!=null?v.amount:v.price));if(n>0&&!preco)preco=n;}
+if((chave==='current_price'||chave==='price')&&(typeof v==='number'||typeof v==='string')){var nn=numMl(v);if(nn>0&&!preco)preco=nn;} if((chave==='current_price'||chave==='price')&&v&&typeof v==='object'){var n=numMl(v.value!=null?v.value:(v.amount!=null?v.amount:v.price));if(n>0&&!preco)preco=n;}
 if(chave==='original_price'&&v&&typeof v==='object'){var a=numMl(v.value!=null?v.value:v.amount);if(a>0)precoAntigo=a;}
 if(!preco&&(chave==='value'||chave==='amount')&&(pai==='current_price'||pai==='price')){var n2=numMl(v);if(n2>0)preco=n2;}
 if(!imagem&&chave==='pictures'&&Array.isArray(v)&&v[0]){var p=v[0];if(typeof p==='string')imagem=p;else if(p.url||p.secure_url)imagem=p.url||p.secure_url;else if(p.id)imagem='https://http2.mlstatic.com/D_NQ_NP_'+p.id+'-O.jpg';}
-if(!imagem&&(chave==='image_url'||chave==='thumbnail'||chave==='picture_url')&&typeof v==='string'&&/mlstatic/.test(v))imagem=v;
+if(!imagem&&(chave==='image'||chave==='image_url'||chave==='thumbnail'||chave==='picture_url')&&typeof v==='string'&&/mlstatic/.test(v))imagem=v;
 if(typeof v==='string'&&/mercadolivre\.com\.br\//.test(v)&&!/lista\.|affiliate-program|container/i.test(v)){if(chave==='permalink'||!url)url=v;}
 if(!produtoId&&(chave==='product_id'||chave==='catalog_product_id')&&typeof v==='string')produtoId=v;
 if(!itemId&&(chave==='item_id'||chave==='id')&&typeof v==='string'&&/^MLB\d+$/.test(v))itemId=v;
