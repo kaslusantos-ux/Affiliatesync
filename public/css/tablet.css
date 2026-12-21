@@ -93,3 +93,16 @@ main:has(section>#garimpoRealFila){height:auto!important;min-height:0!important;
 
 @media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){#garimpoRealTopo>#garimpoRealFila{display:none!important}}
 
+
+/* Lucas 21/12/2026: tablet largura total da area principal, sem vao a direita e topo Lucas sem transbordar. So tablet. */
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){
+main,.main-content{flex:1 1 0!important;width:100%!important;max-width:none!important;min-width:0!important;margin:0!important;padding:92px 18px 28px!important;box-sizing:border-box!important;overflow-x:clip!important}
+main>section,main .screen,main .hero-banner,main .stats-grid,main .dashboard-grid{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important}
+main>section{margin-bottom:16px!important}
+.search-bar{width:100%!important;max-width:100%!important;margin:0 0 18px!important;box-sizing:border-box!important}
+#topoDireita{position:absolute!important;top:14px!important;right:18px!important;left:auto!important;width:auto!important;max-width:min(404px,calc(100vw - 120px))!important;height:56px!important;overflow:hidden!important;box-sizing:border-box!important}
+#topoDireita>button:last-child{flex:1 1 auto!important;min-width:0!important;max-width:100%!important;overflow:hidden!important}
+#topoDireita>button:last-child *{white-space:nowrap!important;overflow:hidden!important;text-overflow:ellipsis!important;min-width:0!important}
+.hero-banner{display:grid!important;grid-template-columns:minmax(0,1.25fr) minmax(200px,.75fr)!important;align-items:center!important;gap:24px!important;min-height:340px!important}
+}
+@media(min-width:641px) and (max-width:900px){#topoDireita{max-width:calc(100vw - 110px)!important}main,.main-content{padding-top:88px!important}.hero-banner{grid-template-columns:minmax(0,1.15fr) minmax(170px,.85fr)!important;gap:16px!important}}
