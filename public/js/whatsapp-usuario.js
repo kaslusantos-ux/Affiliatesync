@@ -71,7 +71,7 @@
     });
     document.body.appendChild(o);
   }
-  function transformarDestino(){const select=document.getElementById("whatsappAutoDestino")||Array.from(document.querySelectorAll("select")).find(s=>Array.from(s.options||[]).some(o=>String(o.value||"").endsWith("@g.us")))||Array.from(document.querySelectorAll("select")).find(s=>/grupo de destino/i.test(((s.closest&&s.closest("label"))||s.parentElement||{}).textContent||""));if(!select||document.getElementById("whatsappAutoDestinoGrupos"))return;const box=document.createElement("div");box.id="whatsappAutoDestinoGrupos";box.style.cssText="display:none;flex-direction:column;gap:8px;max-height:180px;overflow:auto;padding:12px;border:1px solid #a855f7;border-radius:12px;background:#0b0714;color:#fff;margin-top:8px";box.innerHTML='<span style="font-size:13px;color:#cbd5e1">Carregando grupos do WhatsApp conectado...</span>';const wrap=document.createElement("div");wrap.style.cssText="display:flex;gap:8px;align-items:center;flex-wrap:wrap";select.parentNode.insertBefore(wrap,select);wrap.appendChild(select);select.style.cssText="flex:1;min-width:180px;background:#05030a;color:#fff;border:1px solid #a855f7;border-radius:999px;padding:10px 14px;font:inherit;box-sizing:border-box";const btnMulti=document.createElement("button");btnMulti.type="button";btnMulti.textContent="Múltipla escolha";btnMulti.style.cssText="width:auto!important;flex:0 0 auto;background:#171321;color:#fff;border:1px solid #a855f7;border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer;white-space:nowrap";btnMulti.onclick=function(){box.style.display=box.style.display==="none"?"flex":"none";};wrap.appendChild(btnMulti);wrap.insertAdjacentElement("afterend",box);select.addEventListener("change",function(){selecionados=new Set(select.value?[select.value]:[]);desenhar();salvarDestino();});let grupos=[];let selecionados=new Set(select.value?[select.value]:[]);function desenhar(){box.innerHTML="";if(grupos.length&&select.options.length<grupos.length){select.innerHTML=grupos.map(function(g){return '<option value="'+g.id+'">'+g.nome+'</option>';}).join("");}if(selecionados.size)select.value=Array.from(selecionados)[0];if(!grupos.length){box.innerHTML='<span style="font-size:13px;color:#cbd5e1">Nenhum grupo encontrado. Conecte o WhatsApp em Configuracoes.</span>';return;}grupos.forEach(function(g){const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.25;cursor:pointer";const cb=document.createElement("input");cb.type="checkbox";cb.value=g.id;cb.checked=selecionados.has(g.id);cb.addEventListener("change",function(){if(cb.checked)selecionados.add(g.id);else selecionados.delete(g.id);salvarDestino();});const span=document.createElement("span");span.textContent=g.nome+(g.participantes?" ("+g.participantes+")":"");label.appendChild(cb);label.appendChild(span);box.appendChild(label);});}async function salvarDestino(){const escolhidos=grupos.filter(function(g){return selecionados.has(g.id);});window.__gruposDestinoSelecionados=escolhidos;if(escolhidos.length)select.value=escolhidos[0].id;try{await api("/api/whatsapp-auto/config","POST",{grupoJid:escolhidos.length?escolhidos[0].id:"",grupoNome:escolhidos.length?escolhidos[0].nome:"",gruposJids:escolhidos.map(function(g){return g.id;}),gruposNomes:escolhidos.map(function(g){return g.nome;})});}catch(e){}try{await api("/api/meu-whatsapp/destinos","POST",{jids:escolhidos.map(function(g){return g.id;})});}catch(e){}}Promise.allSettled([api("/api/whatsapp-auto/grupos"),api("/api/whatsapp-auto/status"),api("/api/meu-whatsapp"),api("/api/meu-whatsapp/destinos")]).then(function(r){const autoGrupos=r[0].status==="fulfilled"?(Array.isArray(r[0].value)?r[0].value:(r[0].value.grupos||[])):[];const status=r[1].status==="fulfilled"?r[1].value:{};const meu=r[2].status==="fulfilled"?r[2].value:{};const destinos=r[3].status==="fulfilled"?r[3].value:{};const meuGrupos=Array.isArray(meu.grupos)?meu.grupos:[];grupos=(meu.conectado&&meuGrupos.length?meuGrupos:autoGrupos).map(function(g){return{id:g.id||g.jid,nome:g.nome||g.name||g.subject||g.id||g.jid,participantes:g.participantes||g.size||0};}).filter(function(g){return g.id;});const salvos=(destinos.jids&&destinos.jids.length?destinos.jids:(status.gruposJids&&status.gruposJids.length?status.gruposJids:(status.grupoJid?[status.grupoJid]:[])));selecionados=new Set(salvos);window.__gruposDestinoSelecionados=grupos.filter(function(g){return selecionados.has(g.id);});desenhar();}).catch(function(){desenhar();});} function montar() { const emLotes=window.__paginaAtual==="lotes"||!!document.getElementById("whatsappAutoBox"); const secId=emLotes?"meu-whatsapp-lotes":"meu-whatsapp";
+  function transformarDestino(){const select=document.getElementById("whatsappAutoDestino")||Array.from(document.querySelectorAll("select")).find(s=>Array.from(s.options||[]).some(o=>String(o.value||"").endsWith("@g.us")))||Array.from(document.querySelectorAll("select")).find(s=>/grupo de destino/i.test(((s.closest&&s.closest("label"))||s.parentElement||{}).textContent||""));if(!select||document.getElementById("whatsappAutoDestinoGrupos"))return;const box=document.createElement("div");box.id="whatsappAutoDestinoGrupos";box.style.cssText="display:flex;flex-direction:column;gap:6px;max-height:150px;overflow:auto;padding:8px;border:1px solid #d8dee4;border-radius:10px;background:#fff";box.innerHTML='<span style="font-size:13px;color:#555">Carregando grupos do WhatsApp conectado...</span>';select.style.display="none";select.insertAdjacentElement("afterend",box);let grupos=[];let selecionados=new Set(select.value?[select.value]:[]);function desenhar(){box.innerHTML="";if(!grupos.length){box.innerHTML='<span style="font-size:13px;color:#555">Nenhum grupo encontrado. Conecte o WhatsApp em Configuracoes.</span>';return;}grupos.forEach(function(g){const label=document.createElement("label");label.style.cssText="display:flex;align-items:center;gap:8px;font-size:14px;line-height:1.25;cursor:pointer";const cb=document.createElement("input");cb.type="checkbox";cb.value=g.id;cb.checked=selecionados.has(g.id);cb.addEventListener("change",function(){if(cb.checked)selecionados.add(g.id);else selecionados.delete(g.id);salvarDestino();});const span=document.createElement("span");span.textContent=g.nome+(g.participantes?" ("+g.participantes+")":"");label.appendChild(cb);label.appendChild(span);box.appendChild(label);});}async function salvarDestino(){const escolhidos=grupos.filter(function(g){return selecionados.has(g.id);});window.__gruposDestinoSelecionados=escolhidos;if(escolhidos.length)select.value=escolhidos[0].id;try{await api("/api/whatsapp-auto/config","POST",{grupoJid:escolhidos.length?escolhidos[0].id:"",grupoNome:escolhidos.length?escolhidos[0].nome:"",gruposJids:escolhidos.map(function(g){return g.id;}),gruposNomes:escolhidos.map(function(g){return g.nome;})});}catch(e){}try{await api("/api/meu-whatsapp/destinos","POST",{jids:escolhidos.map(function(g){return g.id;})});}catch(e){}}Promise.allSettled([api("/api/whatsapp-auto/grupos"),api("/api/whatsapp-auto/status"),api("/api/meu-whatsapp"),api("/api/meu-whatsapp/destinos")]).then(function(r){const autoGrupos=r[0].status==="fulfilled"?(Array.isArray(r[0].value)?r[0].value:(r[0].value.grupos||[])):[];const status=r[1].status==="fulfilled"?r[1].value:{};const meu=r[2].status==="fulfilled"?r[2].value:{};const destinos=r[3].status==="fulfilled"?r[3].value:{};const meuGrupos=Array.isArray(meu.grupos)?meu.grupos:[];grupos=(meu.conectado&&meuGrupos.length?meuGrupos:autoGrupos).map(function(g){return{id:g.id||g.jid,nome:g.nome||g.name||g.subject||g.id||g.jid,participantes:g.participantes||g.size||0};}).filter(function(g){return g.id;});const salvos=(destinos.jids&&destinos.jids.length?destinos.jids:(status.gruposJids&&status.gruposJids.length?status.gruposJids:(status.grupoJid?[status.grupoJid]:[])));selecionados=new Set(salvos);window.__gruposDestinoSelecionados=grupos.filter(function(g){return selecionados.has(g.id);});desenhar();}).catch(function(){desenhar();});} function montar() { const emLotes=window.__paginaAtual==="lotes"||!!document.getElementById("whatsappAutoBox"); const secId=emLotes?"meu-whatsapp-lotes":"meu-whatsapp";
     document.querySelectorAll("#credenciais-links button").forEach((b) => { b.style.setProperty("width", "auto", "important"); });
     if (emLotes) { transformarDestino(); const antigo = document.getElementById("meu-whatsapp-lotes"); if (antigo) antigo.remove(); return; } const titulo = emLotes ? document.getElementById("whatsappAutoBox") : Array.from(document.querySelectorAll("h1,h2")).find((e) => e.getClientRects().length && e.textContent.includes("Configura"));
     const existente = document.getElementById(secId);
@@ -208,94 +208,3 @@
   }
   setInterval(montar, 1000); montar();
 })();
-
-/* Lucas 21/12/2026: grupo destino na propria barrinha preta, compacto dark neon.
-   Sem botao "Multipla escolha" e sem caixa separada abaixo: ao abrir a barrinha,
-   os grupos aparecem dentro dela com caixinha quadrada para ticar varios. */
-(function(){
-function estiloGrupoDestino(){
-if(document.getElementById('grupo-destino-estilo'))return;
-var st=document.createElement('style');st.id='grupo-destino-estilo';
-st.textContent=[
-'.gd-barrinha{position:relative;background:#050508;border:1px solid rgba(168,85,247,.65);border-radius:16px;color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.12),0 8px 24px rgba(0,0,0,.35);overflow:hidden}',
-'.gd-barrinha button.gd-topo{width:100%;display:flex;align-items:center;gap:8px;background:transparent;border:0;color:#f8fafc;padding:10px 12px;font:inherit;font-weight:700;font-size:14px;text-align:left;cursor:pointer}',
-'.gd-barrinha .gd-resumo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-'.gd-barrinha .gd-seta{color:#c084fc;font-size:12px}',
-'.gd-barrinha .gd-menu{display:none;border-top:1px solid rgba(168,85,247,.35);padding:6px;max-height:196px;overflow:auto;background:#07070d}',
-'.gd-barrinha.aberta .gd-menu{display:block}',
-'.gd-barrinha label.gd-item{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:10px;cursor:pointer;font-size:13px;line-height:1.25}',
-'.gd-barrinha label.gd-item:hover{background:rgba(168,85,247,.14)}',
-'.gd-barrinha input.gd-check{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:17px;height:17px;margin:0;border:1.5px solid rgba(192,132,252,.9);border-radius:5px;background:#0b0b14;display:grid;place-content:center;cursor:pointer}',
-'.gd-barrinha input.gd-check:checked{background:#111111;border-color:#22d3ee;box-shadow:0 0 10px rgba(34,211,238,.55)}',
-'.gd-barrinha input.gd-check:checked::after{content:"\2713";color:#fff;font-size:12px;font-weight:900;line-height:1}',
-'.gd-barrinha .gd-vazio{padding:8px 9px;color:#94a3b8;font-size:13px}'
-].join('');
-document.head.appendChild(st);
-}
-function selecionadosAtuais(select){
-var salvos=Array.isArray(window.__gruposDestinoSelecionados)?window.__gruposDestinoSelecionados.filter(Boolean):[];
-if(salvos.length)return salvos.slice();
-return select.value?[select.value]:[];
-}
-function salvar(select,valores){
-window.__gruposDestinoSelecionados=valores.slice();
-try{localStorage.setItem('whatsappAutoDestinoGrupos',JSON.stringify(valores));}catch(e){}
-if(valores[0])select.value=valores[0];else select.selectedIndex=-1;
-}
-function montarGrupoDestino(){
-var select=document.getElementById('whatsappAutoDestino')||document.getElementById('loteGrupoDestino')||Array.from(document.querySelectorAll('select')).find(function(s){return /grupo/i.test(s.id||'');});
-if(!select)return;
-estiloGrupoDestino();
-var wrap=select.parentElement;
-if(!wrap)return;
-wrap.querySelectorAll('button').forEach(function(b){if(/m\u00faltipla escolha|multipla escolha/i.test(b.textContent||''))b.remove();});
-var caixaAntiga=wrap.querySelector('#whatsappAutoDestinoGrupos');if(caixaAntiga)caixaAntiga.remove();
-var barrinha=wrap.querySelector('.gd-barrinha');
-if(!barrinha){
-barrinha=document.createElement('div');
-barrinha.className='gd-barrinha';
-barrinha.setAttribute('data-destino-multipla','barrinha');
-barrinha.innerHTML='<button type="button" class="gd-topo" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">\uD83D\uDC65</span><span class="gd-resumo">Grupo destino</span><span class="gd-seta" aria-hidden="true">\u25BE</span></button><div class="gd-menu" role="group" aria-label="Grupos de destino"></div>';
-wrap.insertBefore(barrinha,select);
-barrinha.querySelector('.gd-topo').addEventListener('click',function(ev){ev.stopPropagation();var aberta=barrinha.classList.toggle('aberta');this.setAttribute('aria-expanded',aberta?'true':'false');});
-barrinha.addEventListener('click',function(ev){ev.stopPropagation();});
-document.addEventListener('click',function(){barrinha.classList.remove('aberta');var topo=barrinha.querySelector('.gd-topo');if(topo)topo.setAttribute('aria-expanded','false');});
-}
-select.style.display='none';
-select.setAttribute('aria-hidden','true');
-select.tabIndex=-1;
-var opcoes=Array.prototype.slice.call(select.options).filter(function(o){return o.value;});
-var assinatura=opcoes.map(function(o){return o.value+'|'+o.textContent;}).join(';;');
-var menu=barrinha.querySelector('.gd-menu');
-var resumo=barrinha.querySelector('.gd-resumo');
-var marcados=selecionadosAtuais(select);
-function atualizarResumo(){
-var nomes=opcoes.filter(function(o){return marcados.indexOf(o.value)>=0;}).map(function(o){return o.textContent.trim();});
-resumo.textContent=!nomes.length?'Grupo destino':(nomes.length===1?nomes[0]:nomes.length+' grupos selecionados');
-resumo.title=nomes.join(', ');
-}
-if(menu.getAttribute('data-assinatura')!==assinatura){
-menu.setAttribute('data-assinatura',assinatura);
-menu.innerHTML='';
-if(!opcoes.length){var vazio=document.createElement('div');vazio.className='gd-vazio';vazio.textContent='Nenhum grupo dispon\u00edvel';menu.appendChild(vazio);}
-opcoes.forEach(function(opcao){
-var item=document.createElement('label');item.className='gd-item';
-var check=document.createElement('input');check.type='checkbox';check.className='gd-check';check.value=opcao.value;check.checked=marcados.indexOf(opcao.value)>=0;
-var nome=document.createElement('span');nome.textContent=opcao.textContent.trim();
-check.addEventListener('change',function(){var atuais=selecionadosAtuais(select).filter(function(v){return v!==opcao.value;});if(check.checked)atuais.push(opcao.value);marcados=atuais;salvar(select,marcados);atualizarResumo();});
-item.appendChild(check);item.appendChild(nome);menu.appendChild(item);
-});
-}else{
-menu.querySelectorAll('input.gd-check').forEach(function(check){check.checked=marcados.indexOf(check.value)>=0;});
-}
-atualizarResumo();
-}
-montarGrupoDestino();
-setInterval(montarGrupoDestino,900);
-})();
-
-/* Lucas 20261221: um unico seletor discreto em Lotes. Barrinha preta simples, sem gradiente chamativo; remove o duplicado. */
-(function(){function unico(){var st=document.getElementById('gd-unico-discreto');if(!st){st=document.createElement('style');st.id='gd-unico-discreto';st.textContent='.gd-barrinha{background:#111!important;border:1px solid #262626!important;border-radius:10px!important;box-shadow:none!important}.gd-topo{background:#111!important;background-image:none!important;color:#f5f5f5!important;border:0!important;border-radius:10px!important;box-shadow:none!important;font-weight:700!important;padding:11px 14px!important}.gd-menu,.gd-caixas{background:#111!important;border:1px solid #262626!important;box-shadow:none!important}.gd-check{accent-color:#111!important}.gd-item{color:#f5f5f5!important}';document.head.appendChild(st);}document.querySelectorAll('.gd-barrinha').forEach(function(b,i){if(i>0){b.remove();return;}var topo=b.querySelector('.gd-topo');if(topo)topo.setAttribute('data-gd-toggle','1');var menu=b.querySelector('.gd-menu');if(menu)menu.classList.add('gd-caixas');});document.querySelectorAll('button').forEach(function(btn){if(/multipla escolha/i.test((btn.textContent||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''))&&!btn.classList.contains('gd-topo'))btn.remove();});document.querySelectorAll('div,section,aside').forEach(function(el){var t=(el.textContent||'').trim();if(/^DESTINO SALVO\b/.test(t)&&t.length<180&&el.querySelectorAll('button,input,select').length===0)el.style.display='none';});}unico();setInterval(unico,900);})();
-
-/* Lucas 20261221b: barrinha preta simples mesmo com estilo inline; remove painel duplicado. */
-(function(){function aplicar(){document.querySelectorAll('article,div,section,aside').forEach(function(el){var t=(el.textContent||'').trim();if(/^DESTINO SALVO\b/.test(t)&&t.length<220&&el.querySelectorAll('button,input,select').length===0)el.style.setProperty('display','none','important');});document.querySelectorAll('.gd-topo').forEach(function(b){b.style.setProperty('background','#111','important');b.style.setProperty('background-image','none','important');b.style.setProperty('color','#f5f5f5','important');b.style.setProperty('border','1px solid #262626','important');b.style.setProperty('box-shadow','none','important');var r=b.querySelector('.gd-resumo');if(r&&r.textContent&&r.textContent.indexOf('Grupo destino')!==0)r.textContent='Grupo destino: '+r.textContent;});document.querySelectorAll('.gd-barrinha').forEach(function(b){b.style.setProperty('background','#111','important');b.style.setProperty('border','1px solid #262626','important');b.style.setProperty('box-shadow','none','important');});}aplicar();setInterval(aplicar,700);})();
