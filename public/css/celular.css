@@ -410,3 +410,21 @@ section:has(>#garimpoRealFila) .fila-auto{height:auto!important;min-height:0!imp
 section:has(>#garimpoRealFila) .fila-auto>strong,section:has(>#garimpoRealFila) .fila-auto>p{display:none!important}
 section:has(>#garimpoRealFila) .fila-auto button{width:auto!important;max-width:100%!important;height:44px!important;min-height:44px!important;margin:0!important;padding:0 18px!important;font-size:14px!important}
 }
+
+/* Lucas 21/12/2026 revisao completa celular: Gerador empilhado largura total, acoes em grade compacta, sem overflow horizontal nem vao. */
+@media(max-width:640px){
+html,body{overflow-x:hidden!important;max-width:100%!important}
+main,section,.screen{max-width:100%!important;min-width:0!important;overflow-x:clip!important}
+.product-card .product-actions,.batches-product-item .batches-product-actions,.mining-card-actions,.batches-product-actions{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important}
+.product-card .product-actions button,.batches-product-item .batches-product-actions button,.mining-card-actions button,.batches-product-actions button{height:44px!important;min-height:44px!important;padding:4px 8px!important;font-size:13px!important;line-height:1.2!important}
+.batches-kpis{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:10px!important}
+#modalGerador{overflow-x:hidden!important;overflow-y:auto!important;padding:12px!important;box-sizing:border-box!important}
+#modalGerador .modal-card{display:block!important;width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px)!important;height:auto!important;max-height:calc(100dvh - 24px)!important;margin:0 auto!important;padding:16px!important;overflow-x:hidden!important;overflow-y:auto!important;box-sizing:border-box!important}
+#modalGerador *{box-sizing:border-box!important;min-width:0!important;max-width:100%!important}
+#modalGerador .form-grid,#modalGerador .grid-2,#modalGerador .campo-link,#modalGerador [class*='grid'],#modalGerador [class*='row'],#modalGerador [class*='columns']{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important;width:100%!important;flex-direction:column!important}
+#modalGerador label,#modalGerador input,#modalGerador select,#modalGerador textarea{width:100%!important;max-width:100%!important}
+#modalGerador input,#modalGerador select,#modalGerador textarea{height:auto!important;min-height:48px!important;font-size:16px!important}
+#modalGerador button{max-width:100%!important;white-space:normal!important;line-height:1.25!important}
+#modalGerador #geradorNichos{display:flex!important;flex-wrap:wrap!important;gap:8px!important;width:100%!important}
+#modalGerador #geradorNichos button{width:auto!important;flex:0 1 auto!important;min-height:40px!important;padding:8px 12px!important}
+}
