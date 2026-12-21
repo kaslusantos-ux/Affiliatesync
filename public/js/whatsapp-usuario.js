@@ -243,7 +243,7 @@ try{localStorage.setItem('whatsappAutoDestinoGrupos',JSON.stringify(valores));}c
 if(valores[0])select.value=valores[0];else select.selectedIndex=-1;
 }
 function montarGrupoDestino(){
-var select=document.getElementById('whatsappAutoDestino');
+var select=document.getElementById('whatsappAutoDestino')||document.getElementById('loteGrupoDestino')||Array.from(document.querySelectorAll('select')).find(function(s){return /grupo/i.test(s.id||'');});
 if(!select)return;
 estiloGrupoDestino();
 var wrap=select.parentElement;
