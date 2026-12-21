@@ -380,7 +380,7 @@ html[data-ambiente="celular"] #garimpoPlataformas{margin-bottom:12px!important}
 .garimpoRealCard>span>strong,.fila-item-conteudo>strong{display:block!important;font-weight:800!important;line-height:1.35!important;overflow-wrap:break-word!important}
 .fila-item-preco{display:block!important;margin-top:4px!important}
 .fila-item-acoes{grid-column:1/-1!important;display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important;margin-top:4px!important}
-.fila-item-acoes button,.fila-item-acoes a{width:100%!important;max-width:100%!important;min-width:0!important;height:44px!important;min-height:44px!important;padding:4px 8px!important;font-size:13px!important;line-height:1.3!important;white-space:normal!important;overflow-wrap:break-word!important;box-sizing:border-box!important}
+.fila-item-acoes button,.fila-item-acoes a{width:100%!important;max-width:100%!important;min-width:0!important;height:auto!important;min-height:48px!important;padding:10px 12px!important;font-size:14px!important;line-height:1.3!important;white-space:normal!important;overflow-wrap:break-word!important;box-sizing:border-box!important}
 .fila-controles,.fila-controles:not(:has(#loteHorario)),.fila-controles:has(#loteHorario){display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px!important;width:100%!important;max-width:100%!important;box-sizing:border-box!important}
 .fila-controles>*{width:100%!important;max-width:100%!important;min-width:0!important;box-sizing:border-box!important}
 .product-card,.batches-product-item,.mining-card{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
