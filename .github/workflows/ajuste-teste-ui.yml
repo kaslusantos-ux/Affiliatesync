@@ -41,12 +41,14 @@ jobs:
           p.write_text(texto.replace(antigo, chr(10).join(extra)))
           print('teste adaptado')
           PY
+          cat -n testes/lucas-ajustes-20261221.test.js
+          echo '--- execucao isolada ---'
+          node testes/lucas-ajustes-20261221.test.js
+          echo "isolado exit=$?"
           node --test testes/ > /tmp/out.txt 2>&1
           codigo=$?
           echo "exit=$codigo"
           grep -n -E "^not ok|^# (tests|pass|fail)" /tmp/out.txt
-          grep -n -A 40 "^not ok" /tmp/out.txt | head -n 200
-          tail -n 60 /tmp/out.txt
           if [ "$codigo" -ne 0 ]; then exit "$codigo"; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
