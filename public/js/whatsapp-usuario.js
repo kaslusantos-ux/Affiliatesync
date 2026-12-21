@@ -226,7 +226,7 @@ st.textContent=[
 '.gd-barrinha label.gd-item{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:10px;cursor:pointer;font-size:13px;line-height:1.25}',
 '.gd-barrinha label.gd-item:hover{background:rgba(168,85,247,.14)}',
 '.gd-barrinha input.gd-check{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:17px;height:17px;margin:0;border:1.5px solid rgba(192,132,252,.9);border-radius:5px;background:#0b0b14;display:grid;place-content:center;cursor:pointer}',
-'.gd-barrinha input.gd-check:checked{background:linear-gradient(135deg,#a855f7,#06b6d4);border-color:#22d3ee;box-shadow:0 0 10px rgba(34,211,238,.55)}',
+'.gd-barrinha input.gd-check:checked{background:#111111;border-color:#22d3ee;box-shadow:0 0 10px rgba(34,211,238,.55)}',
 '.gd-barrinha input.gd-check:checked::after{content:"\2713";color:#fff;font-size:12px;font-weight:900;line-height:1}',
 '.gd-barrinha .gd-vazio{padding:8px 9px;color:#94a3b8;font-size:13px}'
 ].join('');
@@ -255,7 +255,7 @@ if(!barrinha){
 barrinha=document.createElement('div');
 barrinha.className='gd-barrinha';
 barrinha.setAttribute('data-destino-multipla','barrinha');
-barrinha.innerHTML='<button type="button" class="gd-topo" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">\uD83D\uDC65</span><span class="gd-resumo">Selecionar grupo destino</span><span class="gd-seta" aria-hidden="true">\u25BE</span></button><div class="gd-menu" role="group" aria-label="Grupos de destino"></div>';
+barrinha.innerHTML='<button type="button" class="gd-topo" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">\uD83D\uDC65</span><span class="gd-resumo">Grupo destino</span><span class="gd-seta" aria-hidden="true">\u25BE</span></button><div class="gd-menu" role="group" aria-label="Grupos de destino"></div>';
 wrap.insertBefore(barrinha,select);
 barrinha.querySelector('.gd-topo').addEventListener('click',function(ev){ev.stopPropagation();var aberta=barrinha.classList.toggle('aberta');this.setAttribute('aria-expanded',aberta?'true':'false');});
 barrinha.addEventListener('click',function(ev){ev.stopPropagation();});
@@ -271,7 +271,7 @@ var resumo=barrinha.querySelector('.gd-resumo');
 var marcados=selecionadosAtuais(select);
 function atualizarResumo(){
 var nomes=opcoes.filter(function(o){return marcados.indexOf(o.value)>=0;}).map(function(o){return o.textContent.trim();});
-resumo.textContent=!nomes.length?'Selecionar grupo destino':(nomes.length===1?nomes[0]:nomes.length+' grupos selecionados');
+resumo.textContent=!nomes.length?'Grupo destino':(nomes.length===1?nomes[0]:nomes.length+' grupos selecionados');
 resumo.title=nomes.join(', ');
 }
 if(menu.getAttribute('data-assinatura')!==assinatura){
@@ -293,3 +293,6 @@ atualizarResumo();
 montarGrupoDestino();
 setInterval(montarGrupoDestino,900);
 })();
+
+/* Lucas 20261221: um unico seletor discreto em Lotes. Barrinha preta simples, sem gradiente chamativo; remove o duplicado. */
+(function(){function unico(){var st=document.getElementById('gd-unico-discreto');if(!st){st=document.createElement('style');st.id='gd-unico-discreto';st.textContent='.gd-barrinha{background:#111!important;border:1px solid #262626!important;border-radius:10px!important;box-shadow:none!important}.gd-topo{background:#111!important;background-image:none!important;color:#f5f5f5!important;border:0!important;border-radius:10px!important;box-shadow:none!important;font-weight:700!important;padding:11px 14px!important}.gd-menu,.gd-caixas{background:#111!important;border:1px solid #262626!important;box-shadow:none!important}.gd-check{accent-color:#111!important}.gd-item{color:#f5f5f5!important}';document.head.appendChild(st);}document.querySelectorAll('.gd-barrinha').forEach(function(b,i){if(i>0){b.remove();return;}var topo=b.querySelector('.gd-topo');if(topo)topo.setAttribute('data-gd-toggle','1');var menu=b.querySelector('.gd-menu');if(menu)menu.classList.add('gd-caixas');});document.querySelectorAll('button').forEach(function(btn){if(/multipla escolha/i.test((btn.textContent||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''))&&!btn.classList.contains('gd-topo'))btn.remove();});document.querySelectorAll('div,section,aside').forEach(function(el){var t=(el.textContent||'').trim();if(/^DESTINO SALVO\b/.test(t)&&t.length<180&&el.querySelectorAll('button,input,select').length===0)el.style.display='none';});}unico();setInterval(unico,900);})();

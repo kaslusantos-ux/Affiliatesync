@@ -33,10 +33,10 @@ function validarDados(d) {
   const titulo = String(d.titulo || "").trim().slice(0, 200);
   const descricao = String(d.descricao || "").trim().slice(0, 300);
   const link = urlHttps(d.link);
-  const imagem = urlHttps(d.imagem);
+  let imagem = urlHttps(d.imagem); if (imagem && /mlstatic\.com$/i.test(imagem.hostname)) imagem.pathname = imagem.pathname.replace(/\.webp$/i, '.jpg');
   if (!titulo || !link || !(hostShopee(link.hostname) || hostMercadoLivre(link.hostname))) return null;
-  if (!imagem || !hostImagem(imagem.hostname)) return null;
-  return { titulo, descricao, link: link.href, imagem: imagem.href };
+  if (imagem && !hostImagem(imagem.hostname)) return null;
+  return { titulo, descricao, link: link.href, imagem: imagem ? imagem.href : '' };
 }
 function codificar(dados) {
   const v = validarDados(dados);
