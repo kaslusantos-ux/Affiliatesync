@@ -110,3 +110,18 @@ main>section{margin-bottom:16px!important}
 /* Lucas 21/12/2026 correcao: sidebar fixa e main ocupando o restante, sem espremer. So tablet. */
 @media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){body{display:flex!important;width:100%!important;max-width:100%!important;overflow-x:hidden!important}.sidebar{flex:0 0 260px!important;width:260px!important;max-width:260px!important}main,.main-content{flex:1 1 auto!important;width:auto!important;max-width:none!important;min-width:0!important}}
 @media(min-width:641px) and (max-width:900px){.sidebar{flex-basis:76px!important;width:76px!important;max-width:76px!important}}
+
+/* Lucas 21/12/2026: tablet largura total reforcado + Lotes/fila cards em linha largura total, acoes grade legivel. So tablet. */
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){
+html[data-ambiente='tablet'] body{display:flex!important;width:100%!important;max-width:none!important}
+html[data-ambiente='tablet'] main,html[data-ambiente='tablet'] .main-content{flex:1 1 auto!important;width:auto!important;max-width:none!important;min-width:0!important;margin:0!important;padding:92px 18px 28px!important;box-sizing:border-box!important}
+html[data-ambiente='tablet'] main>*,html[data-ambiente='tablet'] main section,html[data-ambiente='tablet'] main .screen,html[data-ambiente='tablet'] main .hero-banner,html[data-ambiente='tablet'] main .stats-grid,html[data-ambiente='tablet'] main .dashboard-grid{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important}
+html[data-ambiente='tablet'] .search-bar{width:100%!important;max-width:none!important;margin:0 0 18px!important}
+html[data-ambiente='tablet'] #topoDireita{top:14px!important;right:18px!important;left:auto!important;max-width:min(404px,calc(100vw - 120px))!important;height:56px!important;overflow:hidden!important}
+html[data-ambiente='tablet'] .fila-item,html[data-ambiente='tablet'] .batches-product-item,html[data-ambiente='tablet'] .product-card{width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box!important;overflow:hidden!important}
+html[data-ambiente='tablet'] .fila-item,html[data-ambiente='tablet'] .batches-product-item{display:grid!important;grid-template-columns:112px minmax(0,1fr)!important;gap:16px!important;align-items:start!important}
+html[data-ambiente='tablet'] .fila-item img,html[data-ambiente='tablet'] .batches-product-item img{width:112px!important;max-width:112px!important;height:auto!important;object-fit:cover!important}
+html[data-ambiente='tablet'] .fila-item-acoes,html[data-ambiente='tablet'] .batches-product-actions,html[data-ambiente='tablet'] .product-actions{grid-column:1/-1!important;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px!important;width:100%!important;max-width:none!important}
+html[data-ambiente='tablet'] .fila-item-acoes button,html[data-ambiente='tablet'] .fila-item-acoes a,html[data-ambiente='tablet'] .batches-product-actions button,html[data-ambiente='tablet'] .product-actions button{width:100%!important;min-width:0!important;height:44px!important;min-height:44px!important;margin:0!important;padding:4px 8px!important;font-size:13px!important;line-height:1.2!important;white-space:normal!important;overflow:hidden!important}
+}
+@media(min-width:641px) and (max-width:900px){html[data-ambiente='tablet'] main,html[data-ambiente='tablet'] .main-content{padding-top:88px!important}html[data-ambiente='tablet'] #topoDireita{max-width:calc(100vw - 110px)!important}}
