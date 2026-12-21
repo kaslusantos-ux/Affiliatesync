@@ -208,3 +208,88 @@
   }
   setInterval(montar, 1000); montar();
 })();
+
+/* Lucas 21/12/2026: grupo destino na propria barrinha preta, compacto dark neon.
+   Sem botao "Multipla escolha" e sem caixa separada abaixo: ao abrir a barrinha,
+   os grupos aparecem dentro dela com caixinha quadrada para ticar varios. */
+(function(){
+function estiloGrupoDestino(){
+if(document.getElementById('grupo-destino-estilo'))return;
+var st=document.createElement('style');st.id='grupo-destino-estilo';
+st.textContent=[
+'.gd-barrinha{position:relative;background:#050508;border:1px solid rgba(168,85,247,.65);border-radius:16px;color:#f8fafc;box-shadow:0 0 0 1px rgba(56,189,248,.12),0 8px 24px rgba(0,0,0,.35);overflow:hidden}',
+'.gd-barrinha button.gd-topo{width:100%;display:flex;align-items:center;gap:8px;background:transparent;border:0;color:#f8fafc;padding:10px 12px;font:inherit;font-weight:700;font-size:14px;text-align:left;cursor:pointer}',
+'.gd-barrinha .gd-resumo{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+'.gd-barrinha .gd-seta{color:#c084fc;font-size:12px}',
+'.gd-barrinha .gd-menu{display:none;border-top:1px solid rgba(168,85,247,.35);padding:6px;max-height:196px;overflow:auto;background:#07070d}',
+'.gd-barrinha.aberta .gd-menu{display:block}',
+'.gd-barrinha label.gd-item{display:flex;align-items:center;gap:9px;padding:8px 9px;border-radius:10px;cursor:pointer;font-size:13px;line-height:1.25}',
+'.gd-barrinha label.gd-item:hover{background:rgba(168,85,247,.14)}',
+'.gd-barrinha input.gd-check{appearance:none;-webkit-appearance:none;flex:0 0 auto;width:17px;height:17px;margin:0;border:1.5px solid rgba(192,132,252,.9);border-radius:5px;background:#0b0b14;display:grid;place-content:center;cursor:pointer}',
+'.gd-barrinha input.gd-check:checked{background:linear-gradient(135deg,#a855f7,#06b6d4);border-color:#22d3ee;box-shadow:0 0 10px rgba(34,211,238,.55)}',
+'.gd-barrinha input.gd-check:checked::after{content:"\2713";color:#fff;font-size:12px;font-weight:900;line-height:1}',
+'.gd-barrinha .gd-vazio{padding:8px 9px;color:#94a3b8;font-size:13px}'
+].join('');
+document.head.appendChild(st);
+}
+function selecionadosAtuais(select){
+var salvos=Array.isArray(window.__gruposDestinoSelecionados)?window.__gruposDestinoSelecionados.filter(Boolean):[];
+if(salvos.length)return salvos.slice();
+return select.value?[select.value]:[];
+}
+function salvar(select,valores){
+window.__gruposDestinoSelecionados=valores.slice();
+try{localStorage.setItem('whatsappAutoDestinoGrupos',JSON.stringify(valores));}catch(e){}
+if(valores[0])select.value=valores[0];else select.selectedIndex=-1;
+}
+function montarGrupoDestino(){
+var select=document.getElementById('whatsappAutoDestino')||document.getElementById('loteGrupoDestino')||Array.from(document.querySelectorAll('select')).find(function(s){return /grupo/i.test(s.id||'');});
+if(!select)return;
+estiloGrupoDestino();
+var wrap=select.parentElement;
+if(!wrap)return;
+wrap.querySelectorAll('button').forEach(function(b){if(/m\u00faltipla escolha|multipla escolha/i.test(b.textContent||''))b.remove();});
+var caixaAntiga=wrap.querySelector('#whatsappAutoDestinoGrupos');if(caixaAntiga)caixaAntiga.remove();
+var barrinha=wrap.querySelector('.gd-barrinha');
+if(!barrinha){
+barrinha=document.createElement('div');
+barrinha.className='gd-barrinha';
+barrinha.setAttribute('data-destino-multipla','barrinha');
+barrinha.innerHTML='<button type="button" class="gd-topo" aria-haspopup="true" aria-expanded="false"><span aria-hidden="true">\uD83D\uDC65</span><span class="gd-resumo">Selecionar grupo destino</span><span class="gd-seta" aria-hidden="true">\u25BE</span></button><div class="gd-menu" role="group" aria-label="Grupos de destino"></div>';
+wrap.insertBefore(barrinha,select);
+barrinha.querySelector('.gd-topo').addEventListener('click',function(ev){ev.stopPropagation();var aberta=barrinha.classList.toggle('aberta');this.setAttribute('aria-expanded',aberta?'true':'false');});
+barrinha.addEventListener('click',function(ev){ev.stopPropagation();});
+document.addEventListener('click',function(){barrinha.classList.remove('aberta');var topo=barrinha.querySelector('.gd-topo');if(topo)topo.setAttribute('aria-expanded','false');});
+}
+select.style.display='none';
+select.setAttribute('aria-hidden','true');
+select.tabIndex=-1;
+var opcoes=Array.prototype.slice.call(select.options).filter(function(o){return o.value;});
+var assinatura=opcoes.map(function(o){return o.value+'|'+o.textContent;}).join(';;');
+var menu=barrinha.querySelector('.gd-menu');
+var resumo=barrinha.querySelector('.gd-resumo');
+var marcados=selecionadosAtuais(select);
+function atualizarResumo(){
+var nomes=opcoes.filter(function(o){return marcados.indexOf(o.value)>=0;}).map(function(o){return o.textContent.trim();});
+resumo.textContent=!nomes.length?'Selecionar grupo destino':(nomes.length===1?nomes[0]:nomes.length+' grupos selecionados');
+resumo.title=nomes.join(', ');
+}
+if(menu.getAttribute('data-assinatura')!==assinatura){
+menu.setAttribute('data-assinatura',assinatura);
+menu.innerHTML='';
+if(!opcoes.length){var vazio=document.createElement('div');vazio.className='gd-vazio';vazio.textContent='Nenhum grupo dispon\u00edvel';menu.appendChild(vazio);}
+opcoes.forEach(function(opcao){
+var item=document.createElement('label');item.className='gd-item';
+var check=document.createElement('input');check.type='checkbox';check.className='gd-check';check.value=opcao.value;check.checked=marcados.indexOf(opcao.value)>=0;
+var nome=document.createElement('span');nome.textContent=opcao.textContent.trim();
+check.addEventListener('change',function(){var atuais=selecionadosAtuais(select).filter(function(v){return v!==opcao.value;});if(check.checked)atuais.push(opcao.value);marcados=atuais;salvar(select,marcados);atualizarResumo();});
+item.appendChild(check);item.appendChild(nome);menu.appendChild(item);
+});
+}else{
+menu.querySelectorAll('input.gd-check').forEach(function(check){check.checked=marcados.indexOf(check.value)>=0;});
+}
+atualizarResumo();
+}
+montarGrupoDestino();
+setInterval(montarGrupoDestino,900);
+})();
