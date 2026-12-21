@@ -84,3 +84,6 @@ main:has(section>#garimpoRealFila){height:auto!important;min-height:0!important;
 #modalGerador #geradorNichos{display:flex!important;flex-wrap:wrap!important;gap:8px!important}
 #modalGerador #geradorNichos button{width:auto!important;min-height:40px!important;padding:8px 12px!important}
 }
+
+@media(min-width:1181px) and (pointer:fine),(min-width:1367px){#garimpoRealTopo>#garimpoRealFila{display:none!important}}
+
