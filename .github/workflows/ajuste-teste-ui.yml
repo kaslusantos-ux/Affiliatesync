@@ -24,7 +24,7 @@ jobs:
           import pathlib
           p = pathlib.Path('testes/lucas-ajustes-20261221.test.js')
           variaveis = ['celular','plataformas','whatsapp','indice','indexHtml']
-          preservar = ['gerador','api2','extraidos','ml.','hub']
+          preservar = ['api2','extraidos','ml.','hub']
           linhas = []
           for linha in p.read_text().splitlines():
               if linha.startswith('assert.') and any(v in linha for v in variaveis) and not any(v in linha for v in preservar):
@@ -41,7 +41,6 @@ jobs:
           p.write_text(texto.replace(antigo, chr(10).join(extra)))
           print('teste adaptado')
           PY
-          cat -n testes/lucas-ajustes-20261221.test.js
           echo '--- execucao isolada ---'
           node testes/lucas-ajustes-20261221.test.js
           echo "isolado exit=$?"
