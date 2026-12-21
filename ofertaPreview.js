@@ -35,7 +35,7 @@ function validarDados(d) {
   const link = urlHttps(d.link);
   let imagem = urlHttps(d.imagem); if (imagem && /mlstatic\.com$/i.test(imagem.hostname)) imagem.pathname = imagem.pathname.replace(/\.webp$/i, '.jpg');
   if (!titulo || !link || !(hostShopee(link.hostname) || hostMercadoLivre(link.hostname))) return null;
-  if (imagem && !hostImagem(imagem.hostname)) imagem = null;
+  if (imagem && !hostImagem(imagem.hostname)) return null;
   return { titulo, descricao, link: link.href, imagem: imagem ? imagem.href : '' };
 }
 function codificar(dados) {
