@@ -233,3 +233,31 @@ return produtoLink4Ml(link,opcoes,fetchFn);
 };
 if(typeof module!=='undefined'&&module.exports)module.exports.produtoPorLinkMl=produtoPorLinkMl;
 })();
+(function(){
+var produtoLink5Ml=produtoPorLinkMl;
+produtoPorLinkMl=async function(link,opcoes,fetchFn){
+opcoes=opcoes||{};var fn=fetchFn||fetch;var codigo=(String(link||'').match(/meli\.la\/([A-Za-z0-9]+)/)||String(link||'').match(/\/sec\/([A-Za-z0-9]+)/)||[])[1]||'';
+if(codigo&&opcoes.etiqueta&&opcoes.cookie){
+try{
+var headers=typeof headersNavegador==='function'?Object.assign({},headersNavegador(opcoes.cookie||'')):{};headers['User-Agent']='MercadoLibre/10.0 (Android 13) Mobile';
+var resp=await fn('https://meli.la/'+codigo,{redirect:'follow',headers:headers});var destino=String(resp.url||'');var html='';try{html=await resp.text();}catch(e){}
+function meta(nome){var m=html.match(new RegExp('property=["\\']'+nome+'["\\'][^>]*content=["\\']([^"\\']+)["\\']','i'))||html.match(new RegExp('content=["\\']([^"\\']+)["\\'][^>]*property=["\\']'+nome+'["\\']','i'));return m?m[1]:'';}
+var titulo=meta('og:title').replace(/\s*\|.*$/,'').trim();if(/^[A-Za-z0-9]{6,10}$/.test(titulo))titulo='';
+var imagem=meta('og:image');
+var preco=0;var candidatos=[/"price"\s*:\s*"?([0-9]+(?:\.[0-9]+)?)"?/,/"amount"\s*:\s*([0-9]+(?:\.[0-9]+)?)/,/property=["']product:price:amount["'][^>]*content=["']([0-9.,]+)["']/i];
+for(var j=0;j<candidatos.length&&!(preco>0);j++){var mp=html.match(candidatos[j]);if(mp)preco=Number(String(mp[1]).replace(',','.'))||0;}
+console.log('[garimpo-ml] og app status='+resp.status+' bytes='+html.length+' titulo='+(titulo?'sim':'nao')+' preco='+(preco>0?'sim':'nao')+' foto='+(imagem?'sim':'nao'));
+if(titulo){
+var termos=[titulo,titulo.split(/\s+/).slice(0,5).join(' '),titulo.split(/\s+/).slice(0,3).join(' ')];
+for(var i=0;i<termos.length;i++){try{var hub=await buscarHubAfiliadosMl(termos[i],5,opcoes,fn);var lista=(hub&&hub.produtos)||[];console.log('[garimpo-ml] hub og variante '+(i+1)+' produtos='+lista.length);if(lista[0]){var achado=lista[0];if(!achado.imagem&&imagem){achado.imagem=imagem;achado.foto=imagem;}console.log('[garimpo-ml] produto link ml via og titulo=sim preco='+(achado.preco>0?'sim':'nao')+' foto='+(achado.imagem?'sim':'nao')+' comissao='+(achado.comissao>0?'sim':'nao')+' meli='+(String(achado.linkAfiliado||achado.link||'').indexOf('meli.la')>=0?'sim':'nao'));return {produtos:[achado],plataforma:'mercadolivre'};}}catch(e){}}
+if(preco>0){var linkAfiliado='';try{var mapa=await gerarLinkAfiliadoMl([destino],opcoes,fn);linkAfiliado=mapa&&mapa[destino]?mapa[destino]:'';}catch(e){}
+var produto={id:destino,marketplace:'mercadolivre',plataforma:'mercadolivre',nome:titulo,titulo:titulo,preco:preco,imagem:imagem,foto:imagem,url:destino,link:linkAfiliado||destino,permalink:destino,linkAfiliado:linkAfiliado,comissao:0,comissaoPercentual:0};
+console.log('[garimpo-ml] produto link ml via og direto titulo=sim preco=sim foto='+(imagem?'sim':'nao')+' meli='+(String(linkAfiliado).indexOf('meli.la')>=0?'sim':'nao'));
+return {produtos:[produto],plataforma:'mercadolivre'};}
+}
+}catch(e){console.warn('[garimpo-ml] og app erro');}
+}
+return produtoLink5Ml(link,opcoes,fetchFn);
+};
+if(typeof module!=='undefined'&&module.exports)module.exports.produtoPorLinkMl=produtoPorLinkMl;
+})();
