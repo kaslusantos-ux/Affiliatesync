@@ -387,3 +387,16 @@ html[data-ambiente="celular"] #garimpoPlataformas{margin-bottom:12px!important}
 .product-card .product-actions,.batches-product-item .batches-product-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important;width:100%!important}
 .product-card .product-actions button,.batches-product-item .batches-product-actions button{width:100%!important;height:auto!important;min-height:48px!important;white-space:normal!important;line-height:1.3!important}
 }
+/* Complemento 21/12/2026: mesmos cards em Lotes e no Garimpo legado, sem colunas estreitas. */
+@media(max-width:640px){
+.mining-list,.batches-grid,.batches-kpis{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:12px!important;width:100%!important;max-width:100%!important;overflow:visible!important;box-sizing:border-box!important}
+.mining-result-card,.mining-queue-card,.batches-card,.batches-product{width:100%!important;max-width:100%!important;box-sizing:border-box!important}
+.batches-product{display:grid!important;grid-template-columns:24px 56px minmax(0,1fr)!important;align-items:start!important;gap:10px!important}
+.batches-product>input[type="checkbox"]{width:22px!important;height:22px!important;margin:2px 0 0!important}
+.batches-product>img{width:56px!important;height:56px!important;max-width:56px!important;object-fit:cover!important}
+.batches-product-copy,.mining-product-copy{min-width:0!important;width:100%!important;overflow-wrap:break-word!important}
+.batches-product-copy strong,.mining-product-copy strong{display:block!important;font-weight:800!important;line-height:1.35!important;overflow-wrap:break-word!important}
+.mining-product-image{width:56px!important;height:56px!important;max-width:56px!important;object-fit:cover!important}
+.mining-card-actions,.batches-product-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px!important;width:100%!important}
+.mining-card-actions button,.batches-product-actions button{width:100%!important;height:auto!important;min-height:48px!important;white-space:normal!important;line-height:1.3!important;overflow-wrap:break-word!important}
+}
