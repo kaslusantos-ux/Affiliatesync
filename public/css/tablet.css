@@ -128,3 +128,6 @@ html[data-ambiente='tablet'] .fila-item-acoes button,html[data-ambiente='tablet'
 
 /* Lucas 21/12/2026: main em bloco (topo nao rouba largura da secao) no tablet. */
 @media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){html[data-ambiente='tablet'] main,html[data-ambiente='tablet'] .main-content{display:block!important;position:relative!important}html[data-ambiente='tablet'] #topoDireita{position:absolute!important;top:14px!important;right:18px!important;margin:0!important;width:auto!important}}
+
+/* Lucas 21/12/2026: pagina e filhos em largura total no tablet, sem coluna estreita. */
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){html[data-ambiente='tablet'] .pagina{display:block!important;width:100%!important;max-width:none!important;margin:0!important;box-sizing:border-box!important}html[data-ambiente='tablet'] .pagina>*,html[data-ambiente='tablet'] .pagina section{width:100%!important;max-width:none!important;margin-left:0!important;margin-right:0!important;box-sizing:border-box!important}}
