@@ -125,3 +125,6 @@ html[data-ambiente='tablet'] .fila-item-acoes,html[data-ambiente='tablet'] .batc
 html[data-ambiente='tablet'] .fila-item-acoes button,html[data-ambiente='tablet'] .fila-item-acoes a,html[data-ambiente='tablet'] .batches-product-actions button,html[data-ambiente='tablet'] .product-actions button{width:100%!important;min-width:0!important;height:44px!important;min-height:44px!important;margin:0!important;padding:4px 8px!important;font-size:13px!important;line-height:1.2!important;white-space:normal!important;overflow:hidden!important}
 }
 @media(min-width:641px) and (max-width:900px){html[data-ambiente='tablet'] main,html[data-ambiente='tablet'] .main-content{padding-top:88px!important}html[data-ambiente='tablet'] #topoDireita{max-width:calc(100vw - 110px)!important}}
+
+/* Lucas 21/12/2026: main em bloco (topo nao rouba largura da secao) no tablet. */
+@media(min-width:641px) and (max-width:1180px),(min-width:1181px) and (max-width:1366px) and (pointer:coarse){html[data-ambiente='tablet'] main,html[data-ambiente='tablet'] .main-content{display:block!important;position:relative!important}html[data-ambiente='tablet'] #topoDireita{position:absolute!important;top:14px!important;right:18px!important;margin:0!important;width:auto!important}}
