@@ -330,7 +330,7 @@ function aplicarPreviewCompartilhadoLucas3(oferta, opcoes) { oferta = oferta || 
   function campos(o={}){return [o.linkAfiliado,o.link,o.url,o.urlOriginal,o.mensagemPreview,Array.isArray(o.texto)?o.texto.join(' '):o.texto,o.mensagem,o.marketplace,o.loja].filter(Boolean).join(' ');}
   function meliDe(o={}){const m=campos(o).match(/https?:\/\/(?:www\.)?meli\.la\/[^\s"'<>]+/i);return m?m[0]:'';}
   function validar(o={}){if(ehMl(campos(o))&&!meliDe(o))throw new Error('Envio bloqueado: link meli.la da Bárbara não foi gerado. Não será enviado link longo do Mercado Livre.');}
-  function normalizar(texto,o={}){
+  function normalizar(texto,o={}){if(!o||(!o.link&&!o.linkAfiliado&&!o.preco&&!o.titulo&&!o.nome))return String(texto||'');
     let t=String(texto||'');
     const meli=meliDe(o);
     if(meli)t=t.replace(/https?:\/\/[^\s"'<>]*(?:mercadolivre|mercadolibre|matt_|\/social\/)[^\s"'<>]*/gi,meli);

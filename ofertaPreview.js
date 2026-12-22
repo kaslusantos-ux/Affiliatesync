@@ -118,8 +118,8 @@ module.exports = { escaparHtml, validarDados, codificar, decodificar, montarUrlP
   if(module.exports)module.exports.gerarTextoOferta=textoOferta;
   if(typeof htmlPreviewOferta==='function'){
     const original=htmlPreviewOferta;
-    htmlPreviewOferta=function(dados,urlPropria){
-      let html=original(dados,urlPropria);
+    htmlPreviewOferta=function(dados,urlPropria,...r){
+      let html=original(dados,urlPropria,...r);
       if(urlPropria&&typeof html==='string'){
         const img=String(urlPropria).replace(/\/$/,'')+'/imagem.jpg';
         if(!/og:image:width/i.test(html))html=html.replace(/(<meta property="og:image"[^>]*>)/i,'$1<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200">');
