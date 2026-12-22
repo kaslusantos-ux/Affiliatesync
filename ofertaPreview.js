@@ -138,3 +138,5 @@ if(typeof module!=='undefined'&&module.exports)module.exports.gerarTextoOferta=g
 ;(function(){const o=gerarTextoOferta;gerarTextoOferta=function(of){return o(of).replace(/De ~([^~]+)~/,'De $1');};module.exports.gerarTextoOferta=gerarTextoOferta;})();
 
 ;(function(){const o=gerarTextoOferta;gerarTextoOferta=function(of){return o(of).replace(/Por apenas \*(R\$ [^*]+)\*/,'Por apenas $1');};module.exports.gerarTextoOferta=gerarTextoOferta;})();
+
+;(function(){const o=gerarTextoOferta;gerarTextoOferta=function(of){return o(of).replace(/⚠️ URGENTE:[^\n]+$/,'_Esta oferta pode acabar a qualquer momento!_');};module.exports.gerarTextoOferta=gerarTextoOferta;})();
