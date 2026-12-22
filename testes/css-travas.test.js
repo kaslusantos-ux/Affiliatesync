@@ -1,0 +1,4 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('node:fs');const path=require('node:path');
+function css(nome){return fs.readFileSync(path.join(__dirname,'..','public','css',nome),'utf8');}
+test('travas CSS celular tablet notebook existem e nao somem',()=>{const celular=css('celular.css');const tablet=css('tablet.css');const notebook=css('notebook.css');assert.ok(celular.length>1000);assert.ok(tablet.length>200);assert.ok(notebook.length>200);assert.match(celular,/@media/);assert.match(tablet,/@media/);assert.match(notebook,/@media|main|\.sidebar|nav/);assert.match(celular,/main\s*\{/);assert.match(celular,/padding-bottom/);});
+test('pacote homologacao sem setInterval novo',()=>{const js=fs.readFileSync(path.join(__dirname,'..','public','js','homologacao-pacote.js'),'utf8');assert.doesNotMatch(js,/setInterval\s*\(/);assert.match(js,/MutationObserver/);});
