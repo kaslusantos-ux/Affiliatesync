@@ -53,3 +53,7 @@
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='ofertas')return;
   document.querySelectorAll('button,a').forEach(function(b){if(/Garimpar na Shopee/i.test(b.textContent)){b.textContent='Enviar Lotes';b.onclick=function(ev){ev.preventDefault();var mais=[].slice.call(document.querySelectorAll('button')).filter(function(x){return/Mais/.test(x.textContent);})[0];if(mais)mais.click();setTimeout(function(){var l=[].slice.call(document.querySelectorAll('button,a')).filter(function(x){return/^[^a-z]*Lotes$/i.test(x.textContent.trim());})[0];if(l)l.click();},80);};}});
 };})();
+/* Item: Garimpo sem Garimpar Shopee/Lotes, so Garimpar */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='garimpo')return;
+  document.querySelectorAll('button,a').forEach(function(b){var t=b.textContent.trim();if(/Garimpar na Shopee/i.test(t))b.textContent='Garimpar';if(/^(Abrir )?Lotes$/i.test(t)&&b.offsetParent!==null&&!b.closest('.bottom-nav'))b.style.display='none';});
+};})();
