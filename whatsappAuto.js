@@ -362,3 +362,9 @@ function aplicarPreviewCompartilhadoLucas3(oferta, opcoes) { oferta = oferta || 
   }
 })();
 
+
+// FIX_ML_APP_20261222 normalizar sem repetir Por/link, De real, urgencia final
+function normalizarTextoOferta(texto,oferta){const o=oferta||{};const brl=v=>'R$ '+Number(v||0).toFixed(2).replace('.',',');const preco=Number(o.preco||o.price||0);const orig=Number(o.precoOriginal||o.precoAntigo||o.original_price||0);const links=[o.linkAfiliado,o.link,o.url].filter(Boolean);const link=links.find(u=>/meli\.la\//i.test(String(u)))||links[0]||'';const titulo=String(o.nome||o.titulo||'').trim()||String(texto||'').split(/\n/).map(s=>s.replace(/[*_🔥]/g,'').trim()).find(Boolean)||'';const l=[];if(titulo)l.push('🔥 '+titulo);if(orig>preco&&preco>0)l.push('De ~'+brl(orig)+'~');if(preco>0)l.push('Por apenas *'+brl(preco)+'*');if(link)l.push('👉 '+link);l.push('⚠️ URGENTE: Esta oferta pode acabar a qualquer momento, garanta já antes que acabe!');return l.join('\n\n');}
+if(typeof module!=='undefined'&&module.exports)module.exports.normalizarTextoOferta=normalizarTextoOferta;
+
+;(function(){try{if(typeof aplicarPreviewCompartilhado==='function'){const o=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,op){const r=o(oferta,op);const alvo=r&&typeof r==='object'?r:oferta;const txt=(alvo&&(alvo.mensagemPreview||alvo.texto||alvo.caption))||'';if(alvo&&txt){const n=normalizarTextoOferta(txt,oferta);if('mensagemPreview' in alvo)alvo.mensagemPreview=n;if('texto' in alvo)alvo.texto=n;if('caption' in alvo)alvo.caption=n;}return r;};module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;}}catch(e){}})();
