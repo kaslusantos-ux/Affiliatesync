@@ -1,0 +1,49 @@
+name: prod1
+on:
+  push:
+    branches: [item-destino-producao]
+permissions:
+  contents: write
+jobs:
+  prod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Trazer urgente da homologacao
+        run: |
+          git fetch origin homologacao
+          git checkout origin/homologacao -- ofertaPreview.js whatsappAuto.js mercadolivreApi.js server.js testes/urgente-ml-destino.test.js
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p=Path('public/index.html'); s=p.read_text(encoding='utf-8')
+          old='loteAcompanharPrimeiroEnvio(destino,ofertas.length)'
+          new="loteAcompanharPrimeiroEnvio(window.__gruposDestinoSelecionados||(document.querySelector('#loteDestinoSelect')||{}).value||'',ofertas.length)"
+          assert old in s, 'chamada destino nao encontrada'
+          s=s.replace(old,new,1)
+          p.write_text(s,encoding='utf-8')
+          p=Path('public/js/lote-status.js'); s=p.read_text(encoding='utf-8')
+          if 'URGENTE_ML_LINK_FRONT_20261221' not in s:
+              s+="""\n// URGENTE_ML_LINK_FRONT_20261221
+          ;(function(){let a=false;function limpar(){a=false;const w=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);const n=[];let x;while(x=w.nextNode()){if(/mercadolivre[^\\s]*matt_|mercadolivre[^\\s]*\\/social\\//i.test(x.nodeValue))n.push(x);}n.forEach(t=>{t.nodeValue=t.nodeValue.replace(/https?:\\/\\/[^\\s\"'<>]+/gi,'Link meli.la não gerado — envio bloqueado');});}function agendar(){if(a)return;a=true;requestAnimationFrame(limpar);}new MutationObserver(agendar).observe(document.documentElement,{childList:true,subtree:true,characterData:true});agendar();})();
+          """
+              p.write_text(s,encoding='utf-8')
+          print('ok')
+          PY
+      - name: Testar tudo
+        run: |
+          npm ci --ignore-scripts
+          node --test testes/
+      - name: Commitar
+        run: |
+          rm -f .github/workflows/prod1.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'fix: destino lote, meli.la, De Por e preview ML'
+          git push
