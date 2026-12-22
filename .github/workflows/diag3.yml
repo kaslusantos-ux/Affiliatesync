@@ -1,0 +1,31 @@
+name: diag3
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnosticar focado
+        run: |
+          echo '=== ARQUIVOS ==='
+          ls -1 *.js public/js/*.js 2>/dev/null
+          echo '=== DESTINO SUSPEITO ==='
+          grep -RInE '(^|[^.[:alnum:]_])destino([^[:alnum:]_]|$)' public/index.html public/js whatsappAuto.js server.js ofertaPreview.js 2>/dev/null | grep -vE 'destino:|\.destino|destinoNome|destinoTeste|destinoValido|jidDestino|id=.destino|name=.destino|destinoSelecionado|destinoInicial|destinoAtual' | head -n 200
+          echo '=== FUNCOES LOTE ==='
+          grep -nE 'function (loteEnviarAutomatico|whatsappAutoEnviar|loteAcompanhar|whatsappAutoSalvar)' public/index.html public/js/*.js
+          echo '=== ML LINK ==='
+          grep -RInE 'matt|social|meli\.la|linkAfiliado|gerarLink|encurtar' --include='*.js' . --exclude-dir=.git --exclude-dir=node_modules | head -n 200
+          echo '=== URGENCIA ==='
+          grep -RInE 'urg|Corre|acabar|estoque|aproveit' public/index.html public/js/*.js *.js | head -n 120
+      - name: Remover
+        run: |
+          rm .github/workflows/diag3.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'chore: remover diagnostico focado' || true
+          git push
