@@ -86,3 +86,6 @@
 
 /* Item: fila uma vez em cada pagina, sem duplicacao */
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();var vistos={};document.querySelectorAll('[id]').forEach(function(el){if(!/fila|queue/i.test(el.id))return;if(vistos[el.id]){el.style.display='none';}else{vistos[el.id]=1;}});var barras=[];document.querySelectorAll('div,section,aside').forEach(function(el){var t=(el.textContent||'').trim();if(el.children.length&&el.children.length<8&&/ofertas? na fila|fila de envio/i.test(t)&&t.length<220)barras.push(el);});barras.slice(1).forEach(function(el){el.style.display='none';});};})();
+
+/* Item: sem jitter de setInterval no DOM - sem pulse/transicao nas barras, escrita so quando muda */
+(function(){if(!document.getElementById('homologacao-sem-jitter')){var s=document.createElement('style');s.id='homologacao-sem-jitter';s.textContent='#filaUsuarioBarra,#loteProgressoBox,.lote-status,.fila-usuario{animation:none!important;transition:none!important}';document.head.appendChild(s);}})();
