@@ -101,3 +101,6 @@
 
 /* Correcao prova: botao Buscar orfao fora de Ofertas */
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='ofertas')return;document.querySelectorAll('button').forEach(function(b){if(b.textContent.trim()==='Buscar'){b.style.display='none';if(b.parentElement)b.parentElement.style.margin='0';}});};})();
+
+/* Correcao prova 2: Buscar fora quando titulo Ofertas visivel */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();var hs=[].slice.call(document.querySelectorAll('h1,h2,h3')).filter(function(e){return e.offsetParent!==null;});var ehOfertas=hs.some(function(e){return e.textContent.trim()==='Ofertas';});if(!ehOfertas)return;document.querySelectorAll('button').forEach(function(b){if(b.textContent.trim()==='Buscar')b.style.display='none';});document.querySelectorAll('input[placeholder*="Buscar produtos"]').forEach(function(i){i.style.display='none';});};})();
