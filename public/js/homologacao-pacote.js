@@ -57,3 +57,9 @@
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='garimpo')return;
   document.querySelectorAll('button,a').forEach(function(b){var t=b.textContent.trim();if(/Garimpar na Shopee/i.test(t))b.textContent='Garimpar';if(/^(Abrir )?Lotes$/i.test(t)&&b.offsetParent!==null&&!b.closest('.bottom-nav'))b.style.display='none';});
 };})();
+/* Item: Gerador ML sem Shopee */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();
+  document.querySelectorAll('select').forEach(function(s){var op=[].slice.call(s.options).map(function(o){return o.textContent;}).join(' ');if(!/Shopee/.test(op)||!/Mercado Livre/.test(op))return;var ml=/mercado|ml|amazon|outros/i.test(s.value+' '+s.options[s.selectedIndex].textContent)&&!/^[^a-z]*shopee$/i.test(s.options[s.selectedIndex].textContent.trim());
+    document.querySelectorAll('[aria-label*="Shopee"],section,div').forEach(function(el){if(el.children.length&&/Buscar oferta na Shopee/.test(el.textContent||'')&&el.textContent.length<800)el.style.display=ml?'none':'';});
+  });
+};})();
