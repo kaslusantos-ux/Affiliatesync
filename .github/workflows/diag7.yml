@@ -1,0 +1,30 @@
+name: diag7
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: No undef
+        run: |
+          npm install --no-save --silent eslint@8 >/dev/null 2>&1 || true
+          cat > /tmp/eslintrc.json <<'JSON'
+          {"env":{"browser":true,"node":true,"es2022":true},"parserOptions":{"ecmaVersion":2022},"rules":{"no-undef":"error"}}
+          JSON
+          npx eslint --no-eslintrc -c /tmp/eslintrc.json --format unix *.js public/js/*.js 2>/dev/null | grep -E "destino|is not defined" | head -n 120 || true
+          echo FIM
+      - name: Remover
+        run: |
+          rm .github/workflows/diag7.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'chore: remover diag7' || true
+          git push
