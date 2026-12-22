@@ -136,3 +136,5 @@ function gerarTextoOferta(o){o=o||{};const brl=v=>'R$ '+Number(v||0).toFixed(2).
 if(typeof module!=='undefined'&&module.exports)module.exports.gerarTextoOferta=gerarTextoOferta;
 
 ;(function(){const o=gerarTextoOferta;gerarTextoOferta=function(of){return o(of).replace(/De ~([^~]+)~/,'De $1');};module.exports.gerarTextoOferta=gerarTextoOferta;})();
+
+;(function(){const o=gerarTextoOferta;gerarTextoOferta=function(of){return o(of).replace(/Por apenas \*(R\$ [^*]+)\*/,'Por apenas $1');};module.exports.gerarTextoOferta=gerarTextoOferta;})();
