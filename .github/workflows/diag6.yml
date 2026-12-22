@@ -1,0 +1,34 @@
+name: diag6
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Destino contextos
+        run: |
+          python3 - <<'PY'
+          import re,glob
+          for f in sorted(glob.glob('*.js')+glob.glob('public/js/*.js')+['public/index.html']):
+            s=open(f,encoding='utf-8',errors='ignore').read()
+            ms=list(re.finditer(r'\bdestino\b',s))
+            if ms: print(f,len(ms))
+            for m in ms:
+              c=s[max(0,m.start()-90):m.start()+110].replace('\n',' ')
+              print(' ',c)
+          PY
+      - name: ML funcoes
+        run: |
+          grep -nE 'function [A-Za-z0-9_]+|module.exports' mercadoLivre.js ofertaPreview.js whatsappAuto.js | head -n 80
+      - name: Remover
+        run: |
+          rm .github/workflows/diag6.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'chore: remover diag6' || true
+          git push
