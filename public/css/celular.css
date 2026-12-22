@@ -362,3 +362,5 @@ html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular
 
 /* Pacote homologacao 21/12: fim vazio celular */
 @media(max-width:640px){main,.main,.content,.main-content{min-height:auto!important;padding-bottom:calc(88px + env(safe-area-inset-bottom))!important}.search-bar{margin-bottom:0!important}}
+/* Pacote homologacao 21/12: topo Garimpo sem vazio (so celular) */
+@media(max-width:640px){main,.main,.content,.main-content{padding-top:8px!important}.search-bar{margin-top:0!important}#topoDireita{margin-top:8px!important}}
