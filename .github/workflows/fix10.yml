@@ -1,0 +1,54 @@
+name: fix10
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Aplicar correcoes revisadas
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          y=Path('.github/workflows/fix2.yml').read_text(encoding='utf-8')
+          m=re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\n",y,re.S)
+          assert m, 'patch nao encontrado'
+          code=m.group(1)
+          lines=[]
+          for line in code.splitlines():
+              lines.append(line[10:] if line.startswith('          ') else line.lstrip())
+          code='\n'.join(lines)
+          code=code.replace('s.replace(old,new,1)','s.replace(old,new)')
+          code=code.replace("texto:['Philips','20% OFF']","texto:'Philips\\n20% OFF'")
+          code=code.replace('⚡ Esta oferta pode acabar a qualquer momento!','_Esta oferta pode acabar a qualquer momento!_')
+          exec(compile(code,'patch','exec'))
+          p=Path('ofertaPreview.js')
+          out=[l for l in p.read_text(encoding='utf-8').splitlines() if 'og:image" content=' not in l and 'twitter:image" content=' not in l]
+          p.write_text('\n'.join(out)+'\n',encoding='utf-8')
+          p=Path('testes/urgente-ml-destino.test.js')
+          s=p.read_text(encoding='utf-8').replace('/imagem\\.jpg/','/og:image:width/')
+          p.write_text(s,encoding='utf-8')
+          PY
+      - name: Testar correcoes
+        run: |
+          node --check ofertaPreview.js
+          node --check whatsappAuto.js
+          node --check mercadolivreApi.js
+          node --check server.js
+          node --check public/js/homologacao-pacote.js
+          node --test testes/urgente-ml-destino.test.js testes/oferta-preview.test.js testes/preview-compartilhado.test.js testes/lucas-ajustes-20261221.test.js
+      - name: Commitar correcoes
+        run: |
+          rm -f .github/workflows/fix*.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'fix: destino lote, meli.la, De Por e preview ML'
+          git push
