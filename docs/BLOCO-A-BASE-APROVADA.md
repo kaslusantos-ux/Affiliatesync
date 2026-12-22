@@ -13,6 +13,13 @@ aparelho e a tag de fim de bloco aprovado for marcada.
   restaurados desse commit. O pacote antigo empilhado
   (`public/js/homologacao-pacote.js`) saiu; os itens dele voltam um a um nos
   Blocos B e C, cada um com aprovação.
+- Única exceção, sem nenhum efeito visual: uma linha do `index.html` mantém a
+  correção de destino do lote do PR #101, que já está em produção
+  (`loteAcompanharPrimeiroEnvio(window.__gruposDestinoSelecionados||...)` em vez
+  de passar a variável inexistente `destino`). Sem ela o CI reprova
+  (`testes/urgente-ml-destino.test.js`, mesmo teste da main) e o envio de lote
+  em homologação quebraria. Layout, CSS e JS são os da base; se o Lucas quiser
+  a base byte a byte mesmo assim, é reverter essa linha e o teste juntos.
 
 ## Travas (CI: `node --test testes/`)
 
