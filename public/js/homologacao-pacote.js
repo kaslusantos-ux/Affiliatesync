@@ -41,3 +41,11 @@
     caixa.querySelectorAll('button').forEach(function(b){if(!/enviar|iniciar|pausar|retomar|cancelar/i.test(b.textContent))b.style.display='none';});
   });
 };})();
+/* Item: card ML igual Shopee, mesma funcao visual */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();
+  document.querySelectorAll('a[href*="meli.la"],a[href*="mercadolivre"]').forEach(function(a){var card=a.closest('article,li,div');while(card&&!card.querySelector('img'))card=card.parentElement;if(!card||card.dataset.cardPadrao)return;card.dataset.cardPadrao='ml';card.classList.add('card-padrao','card-ml');
+    card.style.cssText+=';display:flex;flex-direction:column;gap:8px;border-radius:16px;overflow:hidden';
+    var img=card.querySelector('img');if(img)img.style.cssText+=';width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:12px';
+    card.querySelectorAll('button,a').forEach(function(b){b.style.borderRadius='12px';});
+  });
+};})();
