@@ -32,3 +32,12 @@
   new MutationObserver(agendar).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',agendar);else agendar();
 })();
+/* Item: grupos barra preta discreta, checkbox quadrado direita, multipla escolha, sem caixa branca/radio/botao extra */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();
+  document.querySelectorAll('label').forEach(function(l){var c=l.querySelector('input[type="checkbox"],input[type="radio"]');if(!c)return;var caixa=l.closest('div,section,fieldset')||l.parentElement;if(!caixa||!/grupo|destino/i.test(caixa.textContent||''))return;
+    c.type='checkbox';c.style.cssText='order:2;margin-left:auto;width:20px;height:20px;border-radius:4px;accent-color:#22c55e;flex:0 0 auto';
+    l.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between;background:transparent;color:#fff;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.12)';
+    caixa.style.cssText='background:#0b0b12!important;color:#fff!important;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;box-shadow:none';
+    caixa.querySelectorAll('button').forEach(function(b){if(!/enviar|iniciar|pausar|retomar|cancelar/i.test(b.textContent))b.style.display='none';});
+  });
+};})();
