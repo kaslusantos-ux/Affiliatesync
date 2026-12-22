@@ -1,6 +1,6 @@
 /**
  * Conector e Formatador para a Shopee
- * AffiliateSync v2.0 - Descontinhos da Babi� (Babi)
+ * AffiliateSync v2.0 - Descontinhos da Babi­ (Babi)
  */
 
 function formatarOfertaShopee(produto, linkAfiliado, cupom) {
@@ -34,3 +34,4 @@ function formatarOfertaShopee(produto, linkAfiliado, cupom) {
 }
 
 module.exports = { formatarOfertaShopee };
+;(function(){const o=formatarOfertaShopee;formatarOfertaShopee=function(produto,linkAfiliado,cupom){const p=produto||{};const preco=Number(p.precoPor||p.preco||p.price||0);const orig=Number(p.precoOriginal||p.precoAntigo||0);const link=linkAfiliado||p.linkAfiliado||p.link||'';const brl=v=>'R$ '+Number(v||0).toFixed(2).replace('.',',');const titulo=p.titulo||p.nome||'';const l=[];if(titulo)l.push('🔥 '+titulo);if(orig>preco&&preco>0)l.push('De '+brl(orig));if(preco>0)l.push('Por apenas '+brl(preco));if(link)l.push('👉 '+link);l.push('_Esta oferta pode acabar a qualquer momento!_');let r;try{r=o(Object.assign({},p,{titulo:titulo,precoPor:preco.toFixed(2).replace('.',','),precoOriginal:orig||p.precoOriginal}),link,cupom);}catch(e){r={};}r=Object.assign({},r,{marketplace:'Shopee',titulo:titulo,nome:titulo,preco:preco,precoPor:preco,precoOriginal:orig>preco?orig:null,linkAfiliado:link,mensagemPronta:l.join('\n\n'),mensagemPreview:l.join('\n\n')});return r;};module.exports.formatarOfertaShopee=formatarOfertaShopee;})();
