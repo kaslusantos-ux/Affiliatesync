@@ -372,3 +372,5 @@ if(typeof module!=='undefined'&&module.exports)module.exports.normalizarTextoOfe
 ;(function(){const o=normalizarTextoOferta;normalizarTextoOferta=function(t,of){return o(t,of).replace(/De ~([^~]+)~/,'De $1');};module.exports.normalizarTextoOferta=normalizarTextoOferta;})();
 
 ;(function(){const o=normalizarTextoOferta;normalizarTextoOferta=function(t,of){return o(t,of).replace(/Por apenas \*(R\$ [^*]+)\*/,'Por apenas $1');};module.exports.normalizarTextoOferta=normalizarTextoOferta;})();
+
+;(function(){const o=normalizarTextoOferta;normalizarTextoOferta=function(t,of){return o(t,of).replace(/⚠️ URGENTE:[^\n]+$/,'_Esta oferta pode acabar a qualquer momento!_');};module.exports.normalizarTextoOferta=normalizarTextoOferta;})();
