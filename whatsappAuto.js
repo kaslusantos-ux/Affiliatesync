@@ -319,3 +319,46 @@ function montarLinkPreviewHqLucas2(payload, info, urlOgOculta) { payload = paylo
 
 /* Versao final exportada, autossuficiente, mesmo contrato original (Lucas 20261221). */
 function aplicarPreviewCompartilhadoLucas3(oferta, opcoes) { oferta = oferta || {}; opcoes = opcoes || {}; var dados = oferta.dados && typeof oferta.dados === 'object' ? oferta.dados : oferta; var texto = String(oferta.texto || oferta.mensagem || dados.texto || ''); var link = String(dados.linkAfiliado || dados.link || dados.url || oferta.linkAfiliado || oferta.link || '').replace(/[),.]+$/, ''); var imagem = String(dados.imagem || dados.foto || dados.imageUrl || dados.imagemUrl || dados.fotoUrl || dados.picture || dados.thumbnailUrl || dados.thumbnail || dados.image || ''); if (imagem.indexOf('/api/imagem') >= 0) { try { imagem = new URL(imagem, 'https://affiliatesync.onrender.com').searchParams.get('url') || imagem; } catch (e) {} } if (/mlstatic\.com/i.test(imagem)) imagem = imagem.replace(/\.webp(\?|$)/i, '.jpg$1'); var titulo = String(dados.titulo || dados.nome || dados.title || dados.produto || '').trim(); var preco = dados.precoAtual || dados.preco || dados.precoFinal || dados.valor || dados.price || ''; var loja = dados.loja || (/meli\.la|mercadolivre/i.test(link) ? 'Mercado Livre' : (/shopee/i.test(link) ? 'Shopee' : '')); var descricao = [loja, preco ? (String(preco).indexOf('R$') >= 0 ? String(preco) : 'R$ ' + preco) : '', dados.urgencia || ''].filter(Boolean).join(' | ') || ('Oferta ' + (loja || 'Mercado Livre') + ' - toque para ver'); var motivoPreview = ''; if (!link) motivoPreview = 'sem-link'; else if (!imagem) motivoPreview = 'sem-imagem'; else if (!titulo) motivoPreview = 'sem-titulo'; if (motivoPreview) return { payload: { text: texto }, preview: false, motivo: motivoPreview }; var base = opcoes.baseUrl || opcoes.base || ''; if (!/^https:\/\//i.test(String(base)) || /localhost|127\.0\.0\.1/i.test(String(base))) base = 'https://affiliatesync.onrender.com'; var urlOg = ofertaPreview.montarUrlPreview(base, { titulo: titulo, descricao: descricao, link: link, imagem: imagem }); if (!urlOg) return { payload: { text: texto }, preview: false, motivo: 'sem-url-og' }; var textoFinal = texto.indexOf(link) >= 0 ? texto : (texto + '\n' + link).trim(); console.log('[preview] loja=' + (loja || 'sem-loja') + ' imagem=sim titulo=sim'); return { payload: { text: textoFinal, linkPreviewInfo: { 'canonical-url': urlOg, 'matched-text': link, title: titulo, description: descricao } }, preview: true, motivo: 'ok', urlOg: urlOg, imagem: imagem, titulo: titulo, descricao: descricao, loja: loja }; }
+
+
+// URGENTE_ML_ENVIO_20261221
+;(function(){
+  const ehMeli=u=>/^https?:\/\/(www\.)?meli\.la\//i.test(String(u||''));
+  const ehMl=u=>/mercadolivre|mercadolibre|meli\.la|matt_|\/social\//i.test(String(u||''));
+  function numero(v){if(typeof v==='number')return v;const s=String(v||'').replace(/[^0-9,.-]/g,'');if(!s)return 0;return Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s)||0;}
+  function brl(v){return 'R$ '+numero(v).toFixed(2).replace('.',',');}
+  function campos(o={}){return [o.linkAfiliado,o.link,o.url,o.urlOriginal,o.mensagemPreview,Array.isArray(o.texto)?o.texto.join(' '):o.texto,o.mensagem,o.marketplace,o.loja].filter(Boolean).join(' ');}
+  function meliDe(o={}){const m=campos(o).match(/https?:\/\/(?:www\.)?meli\.la\/[^\s"'<>]+/i);return m?m[0]:'';}
+  function validar(o={}){if(ehMl(campos(o))&&!meliDe(o))throw new Error('Envio bloqueado: link meli.la da Bárbara não foi gerado. Não será enviado link longo do Mercado Livre.');}
+  function normalizar(texto,o={}){if(!o||(!o.link&&!o.linkAfiliado&&!o.preco&&!o.titulo&&!o.nome))return String(texto||'');
+    let t=String(texto||'');
+    const meli=meliDe(o);
+    if(meli)t=t.replace(/https?:\/\/[^\s"'<>]*(?:mercadolivre|mercadolibre|matt_|\/social\/)[^\s"'<>]*/gi,meli);
+    let linhas=t.split(/\r?\n/).filter(l=>!/%/.test(l)&&!/desconto/i.test(l));
+    linhas=linhas.filter(l=>!/^\s*(de|por apenas|por)\s+R\$/i.test(l)&&!/esta oferta pode acabar/i.test(l)&&!/^\s*(💰\s*)?R\$\s*[0-9.,]+\s*$/i.test(l));
+    const preco=numero(o.preco??o.price??o.precoPromocional);
+    const original=numero(o.precoOriginal??o.precoDe??o.precoAntigo??o.originalPrice??o.priceOriginal??o.preco_original);
+    const bloco=[];
+    if(original>preco&&preco>0){bloco.push('De '+brl(original));bloco.push('Por apenas '+brl(preco));}
+    else if(preco>0)bloco.push('Por apenas '+brl(preco));
+    if(bloco.length){let idx=linhas.findIndex(l=>/https?:\/\//i.test(l));if(idx<0)idx=linhas.length;linhas.splice(idx,0,...bloco);}
+    linhas.push('_Esta oferta pode acabar a qualquer momento!_');
+    return linhas.filter((l,i,a)=>l.trim()||a[i-1]?.trim()).join('\n').trim();
+  }
+  if(typeof aplicarPreviewCompartilhado==='function'){
+    const original=aplicarPreviewCompartilhado;
+    aplicarPreviewCompartilhado=function(oferta,opcoes){validar(oferta);const r=original(oferta,opcoes);if(r&&typeof r==='object'){for(const k of ['texto','text','mensagem','caption'])if(typeof r[k]==='string')r[k]=normalizar(r[k],oferta);}return r;};
+    if(module.exports)module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;
+  }
+  if(typeof montarPayloadOferta==='function'){
+    const original=montarPayloadOferta;
+    montarPayloadOferta=function(oferta,opcoes){validar(oferta);const p=original(oferta,opcoes);if(p&&typeof p.text==='string')p.text=normalizar(p.text,oferta);if(p&&typeof p.caption==='string')p.caption=normalizar(p.caption,oferta);return p;};
+    if(module.exports)module.exports.montarPayloadOferta=montarPayloadOferta;
+  }
+  if(typeof enviarOfertaPreview==='function'){
+    const original=enviarOfertaPreview;
+    enviarOfertaPreview=async function(sock,destinoEnvio,oferta,opcoes){validar(oferta);return original(sock,destinoEnvio,oferta,opcoes);};
+    if(module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
+  }
+})();
+
