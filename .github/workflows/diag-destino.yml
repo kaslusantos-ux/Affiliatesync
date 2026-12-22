@@ -1,0 +1,29 @@
+name: Diag destino (temporario)
+on:
+  push:
+    branches:
+      - item-destino-urgente
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Procurar destino solto
+        run: |
+          set +e
+          grep -rnE '(^|[^.A-Za-z0-9_])destino([^A-Za-z0-9_]|$)' --include='*.js' --include='*.html' . | grep -v node_modules | head -n 200
+          echo '--- contexto enviar-lote ---'
+          grep -n -B5 -A40 'enviar-lote' server.js | head -n 160
+          echo '--- contexto tick whatsappAuto ---'
+          grep -n -B5 -A60 'async function tick\|function tick' whatsappAuto.js | head -n 180
+      - name: Remover workflow temporario
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -q -- .github/workflows/diag-destino.yml
+          git commit -m "ci: remove diagnostico destino"
+          git push origin "HEAD:$BRANCH"
