@@ -1,0 +1,39 @@
+name: diag5
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Backend
+        run: |
+          python3 - <<'PY'
+          import re,glob,os
+          for path in ['whatsappAuto.js','server.js']:
+            s=open(path,encoding='utf-8',errors='ignore').read()
+            print('FILE',path,len(s))
+            for nome in ['montarPayloadOferta','aplicarPreviewCompartilhado','enviarProxima','iniciar','mensagemLimpa','destinoTesteValido']:
+              m=re.search(r'function '+nome+r'\b',s)
+              if m:
+                print('\n###',path,nome)
+                print(s[m.start():m.start()+2600])
+          print('\n### ROTAS')
+          s=open('server.js',encoding='utf-8',errors='ignore').read()
+          print(sorted(set(re.findall(r"/api/[A-Za-z0-9_/-]+",s))))
+          print('\n### ML FILES')
+          for f in sorted(glob.glob('*.js')+glob.glob('public/js/*.js')):
+            t=open(f,encoding='utf-8',errors='ignore').read()
+            if re.search(r'mercadolivre|meli\.la|matt_|/social/',t,re.I): print(f,len(t),len(re.findall(r'mercadolivre|meli',t,re.I)))
+          PY
+      - name: Remover
+        run: |
+          rm .github/workflows/diag5.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'chore: remover diag5' || true
+          git push
