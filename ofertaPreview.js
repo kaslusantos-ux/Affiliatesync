@@ -89,3 +89,44 @@ function htmlPreviewOferta(dados, urlPropria, opcoes = {}) {
   );
 }
 module.exports = { escaparHtml, validarDados, codificar, decodificar, montarUrlPreview, htmlPreviewOferta };
+
+
+// URGENTE_ML_PREVIEW_20261221
+;(function(){
+  const ehMeli=u=>/^https?:\/\/(www\.)?meli\.la\//i.test(String(u||''));
+  const ehMlLongo=u=>/mercadolivre|mercadolibre|matt_|\/social\//i.test(String(u||''))&&!ehMeli(u);
+  if(typeof validarDados==='function'){
+    const original=validarDados;
+    validarDados=function(dados){const v=original(dados);if(!v)return null;if(ehMlLongo(v.link||v.destino))return null;return v;};
+    if(module.exports)module.exports.validarDados=validarDados;
+  }
+  function numero(v){if(typeof v==='number')return v;const s=String(v||'').replace(/[^0-9,.-]/g,'');if(!s)return 0;return Number(s.includes(',')?s.replace(/\./g,'').replace(',','.'):s)||0;}
+  function brl(v){return 'R$ '+numero(v).toFixed(2).replace('.',',');}
+  function textoOferta(oferta={}){
+    const preco=numero(oferta.preco??oferta.price??oferta.precoPromocional);
+    const original=numero(oferta.precoOriginal??oferta.precoDe??oferta.precoAntigo??oferta.originalPrice??oferta.priceOriginal??oferta.preco_original);
+    const bruto=oferta.linkAfiliado||oferta.link||oferta.url||'';
+    const link=ehMlLongo(bruto)?'':bruto;
+    const linhas=[];
+    if(oferta.nome||oferta.titulo)linhas.push('🔥 '+(oferta.nome||oferta.titulo));
+    if(original>preco&&preco>0){linhas.push('De '+brl(original));linhas.push('Por apenas '+brl(preco));}
+    else if(preco>0)linhas.push('Por apenas '+brl(preco));
+    if(link)linhas.push('👉 '+link);
+    linhas.push('_Esta oferta pode acabar a qualquer momento!_');
+    return linhas.join('\n');
+  }
+  if(module.exports)module.exports.gerarTextoOferta=textoOferta;
+  if(typeof htmlPreviewOferta==='function'){
+    const original=htmlPreviewOferta;
+    htmlPreviewOferta=function(dados,urlPropria,...r){
+      let html=original(dados,urlPropria,...r);
+      if(urlPropria&&typeof html==='string'){
+        const img=String(urlPropria).replace(/\/$/,'')+'/imagem.jpg';
+        if(!/og:image:width/i.test(html))html=html.replace(/(<meta property="og:image"[^>]*>)/i,'$1<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200">');
+      }
+      return html;
+    };
+    if(module.exports)module.exports.htmlPreviewOferta=htmlPreviewOferta;
+  }
+})();
+

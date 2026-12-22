@@ -63,3 +63,20 @@
     document.querySelectorAll('[aria-label*="Shopee"],section,div').forEach(function(el){if(el.children.length&&/Buscar oferta na Shopee/.test(el.textContent||'')&&el.textContent.length<800)el.style.display=ml?'none':'';});
   });
 };})();
+
+
+// URGENTE_ML_LINK_FRONT_20261221
+;(function(){
+  let agendado=false;
+  function limpar(){
+    agendado=false;
+    const walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
+    const nos=[];let no;
+    while(no=walker.nextNode()){if(/mercadolivre[^\s]*matt_|mercadolivre[^\s]*\/social\//i.test(no.nodeValue))nos.push(no);}
+    nos.forEach(n=>{n.nodeValue=n.nodeValue.replace(/https?:\/\/[^\s"'<>]+/gi,'Link meli.la não gerado — envio bloqueado');});
+  }
+  function agendar(){if(agendado)return;agendado=true;requestAnimationFrame(limpar);}
+  new MutationObserver(agendar).observe(document.documentElement,{childList:true,subtree:true,characterData:true});
+  agendar();
+})();
+

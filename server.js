@@ -448,3 +448,29 @@ alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRem
 whatsappUsuario.registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});try{require("./garimpoPlataformas").registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:(req.session&&req.session.papel)||'admin'})});}catch(e){console.error("garimpo-plataformas",e.message);}app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });
+
+
+// URGENTE_PREVIEW_IMAGEM_QUADRADA_20261221
+;(function(){
+  try{
+    if(typeof app==='undefined'||!app||typeof app.get!=='function')return;
+    app.get('/oferta/:token/imagem.jpg',async(req,res)=>{
+      try{
+        const preview=require('./ofertaPreview');
+        const dados=preview.decodificar?preview.decodificar(req.params.token):null;
+        const imagem=dados&&dados.imagem;
+        if(!imagem)return res.status(404).send('Imagem não encontrada');
+        const url=new URL(imagem);
+        const hosts=['mlstatic.com','susercontent.com','shopee.com.br','shopee.com'];
+        if(url.protocol!=='https:'||!hosts.some(h=>url.hostname===h||url.hostname.endsWith('.'+h)))return res.status(400).send('Imagem não permitida');
+        const resposta=await fetch(imagem);
+        if(!resposta.ok)return res.status(502).send('Imagem indisponível');
+        const entrada=Buffer.from(await resposta.arrayBuffer());
+        const sharp=require('sharp');
+        const saida=await sharp(entrada).resize(1200,1200,{fit:'contain',background:{r:255,g:255,b:255,alpha:1}}).jpeg({quality:90}).toBuffer();
+        res.set('Content-Type','image/jpeg');res.set('Cache-Control','public, max-age=86400');return res.send(saida);
+      }catch(e){return res.status(502).send('Imagem indisponível');}
+    });
+  }catch(e){}
+})();
+
