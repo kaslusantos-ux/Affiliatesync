@@ -1,0 +1,40 @@
+name: fix12
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Corrigir definicao e normalizacao
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('public/index.html'); s=p.read_text(encoding='utf-8')
+          s=s.replace("function loteAcompanharPrimeiroEnvio(window.__gruposDestinoSelecionados||(document.querySelector('#loteDestinoSelect')||{}).value||'',","function loteAcompanharPrimeiroEnvio(destino,")
+          p.write_text(s,encoding='utf-8')
+          p=Path('whatsappAuto.js'); s=p.read_text(encoding='utf-8')
+          old="function normalizar(texto,o={}){\n              let t=String(texto||'');"
+          new="function normalizar(texto,o={}){\n              if(!o||(!o.link&&!o.linkAfiliado&&!o.preco&&!o.titulo&&!o.nome))return String(texto||'');\n              let t=String(texto||'');"
+          if old in s: s=s.replace(old,new,1)
+          p.write_text(s,encoding='utf-8')
+          print('ok')
+          PY
+      - name: Testar tudo
+        run: |
+          npm ci --ignore-scripts
+          node --test testes/
+      - name: Commitar
+        run: |
+          rm -f .github/workflows/fix11.yml .github/workflows/fix12.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'fix: definicao destino e urgência só em oferta'
+          git push
