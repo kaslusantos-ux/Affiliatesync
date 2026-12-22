@@ -370,3 +370,5 @@ if(typeof module!=='undefined'&&module.exports)module.exports.normalizarTextoOfe
 ;(function(){try{if(typeof aplicarPreviewCompartilhado==='function'){const o=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,op){const r=o(oferta,op);const alvo=r&&typeof r==='object'?r:oferta;const txt=(alvo&&(alvo.mensagemPreview||alvo.texto||alvo.caption))||'';if(alvo&&txt){const n=normalizarTextoOferta(txt,oferta);if('mensagemPreview' in alvo)alvo.mensagemPreview=n;if('texto' in alvo)alvo.texto=n;if('caption' in alvo)alvo.caption=n;}return r;};module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;}}catch(e){}})();
 
 ;(function(){const o=normalizarTextoOferta;normalizarTextoOferta=function(t,of){return o(t,of).replace(/De ~([^~]+)~/,'De $1');};module.exports.normalizarTextoOferta=normalizarTextoOferta;})();
+
+;(function(){const o=normalizarTextoOferta;normalizarTextoOferta=function(t,of){return o(t,of).replace(/Por apenas \*(R\$ [^*]+)\*/,'Por apenas $1');};module.exports.normalizarTextoOferta=normalizarTextoOferta;})();
