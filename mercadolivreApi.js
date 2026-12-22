@@ -339,7 +339,7 @@ var urlFinal=desembrulharMl(destino||original);
 if((!itemIdMl(urlFinal)&&!catalogoIdMl(urlFinal))&&html){var cm=html.match(/rel=["']canonical["'][^>]+href=["']([^"']+)/i)||html.match(/property=["']og:url["'][^>]+content=["']([^"']+)/i);if(cm)urlFinal=desembrulharMl(cm[1].replace(/&amp;/g,'&'));}
 logSeguroMl('expandido',urlFinal,r&&r.status,itemIdMl(urlFinal)||catalogoIdMl(urlFinal));
 return{original:original,urlFinal:urlFinal,html:html,status:r&&r.status};}
-function metaMl2(html,prop){var re=new RegExp('property=["']'+prop+'["'][^>]+content=["']([^"']+)','i');var m=String(html||'').match(re);return m?m[1].replace(/&amp;/g,'&').trim():'';}
+function metaMl2(html,prop){var s=String(html||"");var i=s.indexOf(prop);if(i<0)return "";var c=s.indexOf("content=",i);if(c<0)return "";var q=s[c+8];var fim=s.indexOf(q,c+9);return fim>c?s.slice(c+9,fim).replace(/&amp;/g,"&").trim():"";}
 function dadosHtmlMl(html){var titulo=metaMl2(html,'og:title');if(/mercado livre|verifica/i.test(titulo)&&titulo.length<40)titulo='';var precos={};try{if(typeof extrairPrecosMlHtml==='function')precos=extrairPrecosMlHtml(html)||{};}catch(e){}return{titulo:titulo,preco:Number(precos.preco||precos.precoAtual||precos.price)||0,precoOriginal:Number(precos.precoOriginal||precos.original_price||precos.precoAntigo)||0,imagem:metaMl2(html,'og:image')};}
 function moedaMl(v){return 'R$ '+Number(v).toFixed(2).replace('.',',');}
 async function produtoPorLinkMlNovo(link,opcoes){opcoes=opcoes||{};var fetchFn=opcoes.fetch||opcoes.fetchFn||fetch;var exp=await expandirInternoMl(link,opcoes);var item=itemIdMl(exp.urlFinal);var catalogo=catalogoIdMl(exp.urlFinal);var dados=null,apiStatus=0;
