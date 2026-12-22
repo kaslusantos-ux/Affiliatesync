@@ -80,3 +80,6 @@
   agendar();
 })();
 
+
+/* Item: Ofertas sem barra Buscar produtos no final */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='ofertas')return;document.querySelectorAll('input[placeholder*="Buscar produtos"],input[placeholder*="Buscar produto"]').forEach(function(inp){var caixa=inp.closest('form,section,div');if(caixa&&caixa.querySelector('button')){caixa.style.display='none';caixa.style.margin='0';caixa.style.padding='0';}});};})();
