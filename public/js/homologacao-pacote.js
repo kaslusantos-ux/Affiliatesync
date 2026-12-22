@@ -104,3 +104,6 @@
 
 /* Correcao prova 2: Buscar fora quando titulo Ofertas visivel */
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();var hs=[].slice.call(document.querySelectorAll('h1,h2,h3')).filter(function(e){return e.offsetParent!==null;});var ehOfertas=hs.some(function(e){return e.textContent.trim()==='Ofertas';});if(!ehOfertas)return;document.querySelectorAll('button').forEach(function(b){if(b.textContent.trim()==='Buscar')b.style.display='none';});document.querySelectorAll('input[placeholder*="Buscar produtos"]').forEach(function(i){i.style.display='none';});};})();
+
+/* Correcao prova 3: Buscar fora Ofertas independente */
+(function(){function limpar(){try{var hs=[].slice.call(document.querySelectorAll('h1,h2,h3')).filter(function(e){return e.offsetParent!==null;});if(!hs.some(function(e){return e.textContent.trim()==='Ofertas';}))return;document.querySelectorAll('button').forEach(function(b){if(b.textContent.trim()==='Buscar'&&b.style.display!=='none')b.style.display='none';});}catch(e){}}document.addEventListener('click',function(){setTimeout(limpar,80);setTimeout(limpar,400);},true);new MutationObserver(function(){requestAnimationFrame(limpar);}).observe(document.documentElement,{childList:true,subtree:true});limpar();})();
