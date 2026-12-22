@@ -83,3 +83,6 @@
 
 /* Item: Ofertas sem barra Buscar produtos no final */
 (function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='ofertas')return;document.querySelectorAll('input[placeholder*="Buscar produtos"],input[placeholder*="Buscar produto"]').forEach(function(inp){var caixa=inp.closest('form,section,div');if(caixa&&caixa.querySelector('button')){caixa.style.display='none';caixa.style.margin='0';caixa.style.padding='0';}});};})();
+
+/* Item: fila uma vez em cada pagina, sem duplicacao */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();var vistos={};document.querySelectorAll('[id]').forEach(function(el){if(!/fila|queue/i.test(el.id))return;if(vistos[el.id]){el.style.display='none';}else{vistos[el.id]=1;}});var barras=[];document.querySelectorAll('div,section,aside').forEach(function(el){var t=(el.textContent||'').trim();if(el.children.length&&el.children.length<8&&/ofertas? na fila|fila de envio/i.test(t)&&t.length<220)barras.push(el);});barras.slice(1).forEach(function(el){el.style.display='none';});};})();
