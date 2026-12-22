@@ -1,0 +1,31 @@
+name: diag9
+on:
+  push:
+    branches: [item-destino-urgente]
+permissions:
+  contents: write
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Contexto
+        run: |
+          python3 - <<'PY'
+          import re
+          s=open('public/index.html',encoding='utf-8',errors='ignore').read()
+          scripts=re.findall(r'<script(?![^>]*src=)[^>]*>(.*?)</script>',s,re.S|re.I)
+          code=scripts[2]
+          lines=code.splitlines()
+          print('linhas',len(lines))
+          for n in range(310,322):
+            print(n+1,len(lines[n]),lines[n][:3000].replace(';',';\n'))
+          PY
+      - name: Remover
+        run: |
+          rm .github/workflows/diag9.yml
+          git config user.name github-actions
+          git config user.email github-actions@github.com
+          git add -A
+          git commit -m 'chore: remover diag9' || true
+          git push
