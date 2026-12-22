@@ -130,3 +130,7 @@ module.exports = { escaparHtml, validarDados, codificar, decodificar, montarUrlP
   }
 })();
 
+
+// FIX_ML_APP_20261222 formato unico
+function gerarTextoOferta(o){o=o||{};const brl=v=>'R$ '+Number(v||0).toFixed(2).replace('.',',');const preco=Number(o.preco||o.price||0);const orig=Number(o.precoOriginal||o.precoAntigo||0);const link=[o.linkAfiliado,o.link].find(u=>/meli\.la\//i.test(String(u||'')))||o.linkAfiliado||o.link||'';const l=[];const titulo=o.nome||o.titulo;if(titulo)l.push('🔥 '+titulo);if(orig>preco&&preco>0)l.push('De ~'+brl(orig)+'~');if(preco>0)l.push('Por apenas *'+brl(preco)+'*');if(link)l.push('👉 '+link);l.push('⚠️ URGENTE: Esta oferta pode acabar a qualquer momento, garanta já antes que acabe!');return l.join('\n\n');}
+if(typeof module!=='undefined'&&module.exports)module.exports.gerarTextoOferta=gerarTextoOferta;
