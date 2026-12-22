@@ -49,3 +49,7 @@
     card.querySelectorAll('button,a').forEach(function(b){b.style.borderRadius='12px';});
   });
 };})();
+/* Item: Ofertas so aprovadas + Enviar Lotes */
+(function(){var anterior=window.__homologacaoPacoteAplicar;window.__homologacaoPacoteAplicar=function(){if(anterior)anterior();if(document.body.dataset.pagina!=='ofertas')return;
+  document.querySelectorAll('button,a').forEach(function(b){if(/Garimpar na Shopee/i.test(b.textContent)){b.textContent='Enviar Lotes';b.onclick=function(ev){ev.preventDefault();var mais=[].slice.call(document.querySelectorAll('button')).filter(function(x){return/Mais/.test(x.textContent);})[0];if(mais)mais.click();setTimeout(function(){var l=[].slice.call(document.querySelectorAll('button,a')).filter(function(x){return/^[^a-z]*Lotes$/i.test(x.textContent.trim());})[0];if(l)l.click();},80);};}});
+};})();
