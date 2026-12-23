@@ -242,7 +242,7 @@ module.exports = {
   limparFila,
   reconciliarResultados,
   pertenceAoUsuario,
-  carregarFila: (usuario) => servico.carregarFila(usuario),
+  carregarFila: (usuario) => servico.carregarFila(usuario), lerFila: async (usuario) => { try { return await servico.carregarFila(usuario); } catch (e) { return { usuario: String(usuario || ''), fila: [], atualizadoEm: null, fonte: 'memoria', aviso: 'Nao foi possivel ler a fila do WhatsApp agora; tente novamente em instantes.', erro: String((e && e.message) || e) }; } },
   salvarFila: (usuario, itens, opcoes) => servico.salvarFila(usuario, itens, opcoes),
   removerEnviadas: (usuario, resultados) => servico.removerEnviadas(usuario, resultados),
   __test: { criarRepositorioMemoria, criarRepositorioSupabase, criarServicoFila }
