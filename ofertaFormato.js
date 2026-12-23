@@ -29,7 +29,7 @@ function formatarMensagemOferta(texto, opcoes) {
     if (!titulo) { titulo = linha; continue; }
     extras.push(linha);
   }
-  const blocos = [titulo, precos.join('\n'), link, extras.join('\n'), AVISO, urgencia.join('\n')];
+  if (!link && !precos.length) return bruto; const blocos = [titulo, precos.join('\n'), link, extras.join('\n'), AVISO, urgencia.join('\n')];
   return blocos.filter(Boolean).join('\n\n');
 }
 function aplicarFormatoOferta(oferta) {
