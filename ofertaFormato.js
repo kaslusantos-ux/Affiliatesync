@@ -39,3 +39,5 @@ function aplicarFormatoPayload(payload, oferta) {
   return payload;
 }
 module.exports = { AVISO, formatoAtivo, linkOriginalDe, formatarMensagemOferta, aplicarFormatoOferta, aplicarFormatoPayload };
+
+;(function(){var orig=module.exports.aplicarFormatoPayload;module.exports.aplicarFormatoPayload=function(payload,oferta){var r=orig(payload,oferta);try{var base=(payload&&(payload.text||payload.caption))||'';var link=linkOriginalDe(base,oferta&&(oferta.link||oferta.url||oferta.linkAfiliado));if(payload&&payload.linkPreview&&link){payload.linkPreview.canonicalUrl=link;payload.linkPreview.matchedText=link;}if(payload&&payload.linkPreviewInfo&&link){payload.linkPreviewInfo.canonicalUrl=link;}}catch(e){}return r;};})();
