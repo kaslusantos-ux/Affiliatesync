@@ -1,0 +1,3 @@
+/* Bloco C homologacao - Lotes (#126). Somente CSS injetado uma vez. */
+(function(){function aplicar(){try{if(document.getElementById('bloco-c-estilo'))return;var st=document.createElement('style');st.id='bloco-c-estilo';st.textContent=".fila-auto{display:none!important}label[for=waAutoEnabled]{display:flex!important;align-items:center!important;gap:8px!important;justify-content:flex-start!important}label[for=waAutoEnabled] input{margin:0!important;flex:0 0 auto!important}";document.head.appendChild(st);}catch(e){}}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',aplicar);else aplicar();window.__blocoCAplicar=aplicar;})();
