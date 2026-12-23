@@ -46,3 +46,10 @@ test('chave de reversao', () => {
   assert.equal(formatoAtivo({}), true);
   assert.equal(formatoAtivo({ OFERTA_FORMATO_V2: 'off' }), false);
 });
+test('rota lote mensagemPronta formato antigo vira V2', () => {
+  const { aplicarFormatoOferta } = require('../ofertaFormato');
+  const o = aplicarFormatoOferta({ mensagemPronta: '🔥 Fone Bluetooth M10\nLoja Oficial: Shopee\n💰 Por apenas R$ 19,99\n' + SHOPEE + '\nEsta oferta pode acabar a qualquer momento.', link: SHOPEE });
+  assert.doesNotMatch(o.mensagemPronta, /🔥|Loja Oficial|Por apenas/);
+  assert.match(o.mensagemPronta, /Fone Bluetooth M10\n\nPor R\$ 19,99\n\nhttps:/);
+  assert.match(o.mensagemPronta, /#publicidade/);
+});

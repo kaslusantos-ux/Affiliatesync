@@ -13,7 +13,7 @@ function oferta(extra) {
     preco: 'R$ 20,37',
     link: LINK,
     imagem: IMAGEM,
-    texto: ['Kit Colmeia Organizadora 6 Pecas', 'Loja Oficial: Shopee', 'Por apenas R$ 20,37', LINK, 'Esta oferta pode acabar a qualquer momento!'].join('\n')
+    texto: ['Kit Colmeia Organizadora 6 Pecas', 'Por R$ 20,37', LINK, 'Esta oferta pode acabar a qualquer momento!'].join('\n')
   }, extra || {});
 }
 
@@ -29,7 +29,7 @@ test('todas as rotas WhatsApp usam preview foto grande clicavel', function () {
     assert.ok(r.payload.text.includes('R$ 20,37'), rota);
     assert.ok(r.payload.text.includes('pode acabar a qualquer momento'), rota);
     assert.equal(r.payload.linkPreviewInfo.title, 'Kit Colmeia Organizadora 6 Pecas', rota);
-    assert.match(r.payload.linkPreviewInfo.description, /Shopee - R\$ 20,37/, rota);
+    assert.match(r.payload.linkPreviewInfo.description, /Toque para abrir/, rota);
     const token = r.urlOg.split('/oferta/')[1];
     const dados = ofertaPreview.decodificar(token);
     assert.equal(dados.link, LINK, rota);
@@ -47,7 +47,7 @@ test('gerador rapido so com texto e imagem extrai titulo loja e preco do texto',
   const r = aplicarPreviewCompartilhado({ texto: oferta().texto, imagem: IMAGEM }, { rota: 'gerador-rapido', textoPuro: true });
   assert.equal(r.preview, true);
   assert.equal(r.titulo, 'Kit Colmeia Organizadora 6 Pecas');
-  assert.match(r.descricao, /Shopee - R\$ 20,37/);
+  assert.match(r.descricao, /Toque para abrir/);
 });
 
 test('fallback seguro com imagem invalida mantem foto e legenda no lote', function () {

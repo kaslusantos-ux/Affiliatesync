@@ -1,6 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const wa=require('../whatsappAuto');const prev=require('../ofertaPreview');
 const fila={titulo:'Smartphone Motorola Moto G',nome:'Smartphone Motorola Moto G',preco:'1.799,10',precoDe:'R$ 2.499,00',original_price:2499,linkAfiliado:'https://meli.la/motorola',mensagemPronta:'Smartphone Motorola Moto G\nPor apenas R$ 1799,10\nPor apenas R$ 1799,10\nhttps://meli.la/motorola\n_Esta oferta pode acabar a qualquer momento!_'};
-function conferir(t){assert.equal((t.match(/Por apenas/g)||[]).length,1,t);assert.equal((t.match(/1799,10/g)||[]).length,1,t);assert.match(t,/De R\$ 2\.?499,00/);assert.ok(t.indexOf('De R$')<t.indexOf('Por apenas'));assert.equal((t.match(/meli\.la/g)||[]).length,1);}
+function conferir(t){assert.equal((t.match(/Por R\$/g)||[]).length,1,t);assert.equal((t.match(/1799,10/g)||[]).length,1,t);assert.match(t,/De R\$ 2\.?499,00/);assert.ok(t.indexOf('De R$')<t.indexOf('Por R$'));assert.equal((t.match(/meli\.la/g)||[]).length,1);}
 test('fila antiga Motorola payload De real Por uma vez',()=>{const p=wa.montarPayloadOferta(fila);conferir(p.caption||p.text||'');});
 test('preview Motorola original_price De real Por uma vez',()=>{conferir(prev.gerarTextoOferta({nome:'Smartphone Motorola Moto G',preco:1799.1,original_price:2499,linkAfiliado:'https://meli.la/motorola',mensagemPronta:fila.mensagemPronta}));});
 test('normalizar fila antiga se exportado',()=>{if(typeof wa.normalizarTextoOferta==='function')conferir(wa.normalizarTextoOferta(fila.mensagemPronta,fila));});
