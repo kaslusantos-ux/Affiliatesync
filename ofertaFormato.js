@@ -10,7 +10,7 @@ function formatoAtivo(env) {
 function urls(texto) { return String(texto || '').match(/https?:\/\/[^\s)]+/g) || []; }
 function ehIntermediaria(u) { return /\/(oferta|o)\//.test(String(u || '')); }
 function linkOriginalDe(texto, preferido) {
-  if (preferido && /^https?:\/\//.test(preferido) && !ehIntermediaria(preferido)) return preferido;
+  const visivel = urls(texto).find((u) => !ehIntermediaria(u)); if (visivel) return visivel; if (preferido && /^https?:\/\//.test(preferido) && !ehIntermediaria(preferido)) return preferido;
   return urls(texto).find((u) => !ehIntermediaria(u)) || '';
 }
 function formatarMensagemOferta(texto, opcoes) {
