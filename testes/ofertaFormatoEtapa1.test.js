@@ -10,7 +10,7 @@ test('Shopee com cupom preserva cupom e pagamento', () => {
   assert.match(r, /Pix ou 3x/);
   assert.doesNotMatch(r, /#publicidade/);
   assert.ok(r.includes(SHOPEE));
-  assert.match(r, /Air Fryer Mondial\n\nDe R\$ 499,90\nPor R\$ 299,90\n\nhttps:/);
+  assert.match(r, /\*Air Fryer Mondial\*\n\nDe R\$ 499,90\nPor R\$ 299,90\n\nhttps:/);
 });
 test('ML sem cupom nao inventa cupom e mantem link original', () => {
   const r = formatarMensagemOferta('Fone Bluetooth\nPor R$ 129,90\n' + ML);
@@ -50,6 +50,6 @@ test('rota lote mensagemPronta formato antigo vira V2', () => {
   const { aplicarFormatoOferta } = require('../ofertaFormato');
   const o = aplicarFormatoOferta({ mensagemPronta: '🔥 Fone Bluetooth M10\nLoja Oficial: Shopee\n💰 Por apenas R$ 19,99\n' + SHOPEE + '\nEsta oferta pode acabar a qualquer momento.', link: SHOPEE });
   assert.doesNotMatch(o.mensagemPronta, /🔥|Loja Oficial|Por apenas/);
-  assert.match(o.mensagemPronta, /Fone Bluetooth M10\n\nPor R\$ 19,99\n\nhttps:/);
-  assert.match(o.mensagemPronta, /#publicidade/);
+  assert.match(o.mensagemPronta, /\*Fone Bluetooth M10\*\n\nPor R\$ 19,99\n\nhttps:/);
+  assert.doesNotMatch(o.mensagemPronta, /#publicidade/);
 });
