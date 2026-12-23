@@ -66,12 +66,12 @@ grant execute on function public.incrementar_contador_diario(date) to service_ro
 -- No banco vai so o pacote cifrado; a chave fica apenas nas
 -- variaveis do Render (WHATSAPP_SESSION_KEY), nunca aqui.
 create table if not exists public.whatsapp_sessao (
-  id text primary key check (id = 'principal'),
+  id text primary key check (id in ('principal', 'homologacao-principal')),
   pacote jsonb not null,
   atualizado_em timestamptz not null default now()
 );
 alter table public.whatsapp_sessao enable row level security;
-grant select, insert, update, delete on public.whatsapp_sessao to service_role;
+grant select, insert, update, delete on public.whatsapp_sessao to service_role; alter table public.whatsapp_sessao drop constraint if exists whatsapp_sessao_id_check; alter table public.whatsapp_sessao add constraint whatsapp_sessao_id_check check (id in ('principal', 'homologacao-principal'));
 -- Contas-1: contas individuais do painel (senha so como hash).
 create table if not exists public.contas_painel (id text primary key, login text unique not null, nome text not null, papel text not null check (papel in ('admin','operador')), senha_hash text, convite_hash text, convite_expira_em timestamptz, criado_em timestamptz default now());
 alter table public.contas_painel enable row level security;
