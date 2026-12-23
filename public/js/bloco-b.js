@@ -26,11 +26,11 @@
 })();
 /* Item: grupos barra preta discreta, checkbox quadrado direita, multipla escolha, sem caixa branca/radio/botao extra */
 (function(){var anterior=window.__blocoBAplicar;window.__blocoBAplicar=function(){if(anterior)anterior();
-  document.querySelectorAll('label').forEach(function(l){var c=l.querySelector('input[type="checkbox"],input[type="radio"]');if(!c)return;var caixa=l.closest('div,section,fieldset')||l.parentElement;if(!caixa||!/grupo|destino/i.test(caixa.textContent||''))return;
+  document.querySelectorAll('label').forEach(function(l){var c=l.querySelector('input[type="checkbox"],input[type="radio"]');if(!c)return;var escopo=null,caixa=null,pai=l.parentElement,nivel=0;while(pai&&nivel<8){if(!caixa&&(pai.dataset.gruposCaixaPreta==='1'||(function(){var cor=getComputedStyle(pai).backgroundColor||'';var p=cor.slice(cor.indexOf('(')+1).split(',');return p.length>=3&&+p[0]>200&&+p[1]>200&&+p[2]>200;})()))caixa=pai;if(/grupo|destino/i.test(pai.textContent||'')){escopo=pai;break;}pai=pai.parentElement;nivel++;}if(!escopo)return;caixa=caixa||escopo;caixa.dataset.gruposCaixaPreta='1';
     c.type='checkbox';c.style.cssText='order:2;margin-left:auto;width:20px;height:20px;border-radius:4px;accent-color:#22c55e;flex:0 0 auto';
-    l.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between;background:transparent;color:#fff;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.12)';
-    caixa.style.cssText='background:#0b0b12!important;color:#fff!important;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;box-shadow:none';
-    caixa.querySelectorAll('button').forEach(function(b){if(!/enviar|iniciar|pausar|retomar|cancelar/i.test(b.textContent))b.style.display='none';});
+    l.style.cssText='display:flex;align-items:center;gap:10px;justify-content:space-between;width:100%;max-width:100%;box-sizing:border-box;min-width:0;overflow-wrap:anywhere;text-align:left;background:transparent;color:#fff;padding:8px 4px;border-bottom:1px solid rgba(255,255,255,.12)';
+    caixa.style.cssText='background:#0b0b12!important;color:#fff!important;border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 12px;box-shadow:none;max-width:100%;box-sizing:border-box;overflow-x:hidden';
+    /* botoes funcionais preservados */
   });
 };})();
 /* Item: card ML igual Shopee, mesma funcao visual */
