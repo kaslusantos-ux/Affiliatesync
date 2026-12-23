@@ -26,7 +26,7 @@ async function conectar(u) {
   sock.ev.on("connection.update", async (up) => {
     if (up.qr) { try { e.qr = await require("qrcode").toDataURL(up.qr); } catch { e.qr = up.qr; } }
     if (up.connection === "open") { e.conectado = true; e.qr = null; await atualizarGrupos(u); }
-    if (up.connection === "close") { e.conectado = false; e.sock = null; }
+    if (up.connection === "close") { e.conectado = false; e.sock = null; const codigo = up.lastDisconnect && up.lastDisconnect.error && up.lastDisconnect.error.output && up.lastDisconnect.error.output.statusCode; if (codigo !== 401 && registro(u).aceiteRisco) setTimeout(() => conectar(u).catch(() => {}), 3000); }
   });
   return e;
 }
@@ -59,3 +59,8 @@ const jobsLoteMulti = new Map(); function chaveTexto(texto) { let h = 0; const s
   app.post("/api/meu-whatsapp/oficial", async (req, res) => { const u = guard(req, res); if (!u) return; try { res.json(await enviar(u.usuario || u, u.papel, req.body.jid, req.body.texto, true)); } catch (err) { res.status(400).json({ erro: err.message }); } });
 }
 module.exports = { limpar, sessaoId, podeOficial, destinoValido, registro, gravar, estado, conectar, atualizarGrupos, enviar, registrarRotas, salvarDestinos, iniciarLoteMulti, controlarLoteMulti, loteMultiAtual };
+
+
+// Reconexao automatica com sessao salva cifrada (sem QR repetido apos deploy/restart).
+// So reconecta se ja houver credenciais registradas no Supabase; sessao nova continua exigindo aceite + QR.
+(async () => { try { const baileys = await import("@whiskeysockets/baileys"); const usuarios = new Set(["lucas", ...Object.keys(lerRegistros())]); for (const u of usuarios) { try { const auth = await criarAuthStateCriptografado({ baileys, id: sessaoId(u) }); const creds = auth && auth.state && auth.state.creds; const salva = !!(creds && (creds.me || creds.registered)); if (!salva) continue; if (!registro(u).aceiteRisco) gravar(u, { aceiteRisco: true, aceiteRestauradoSessaoSalvaEm: new Date().toISOString() }); estado(u).sessaoSalva = true; await conectar(u); console.log("[meu-whatsapp] reconectando sessao salva", u); } catch (e) { console.error("[meu-whatsapp] reconexao sessao salva falhou", u, e && e.message); } } } catch (e) { console.error("[meu-whatsapp] reconexao automatica falhou", e && e.message); } })();
