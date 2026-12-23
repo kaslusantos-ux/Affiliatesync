@@ -5,7 +5,7 @@ const { criarAuthStateCriptografado } = require("./sessaoCriptografada");
 const estados = new Map();
 const arquivo = path.join(__dirname, "whatsapp-usuario-estado.json");
 function limpar(u) { return String(u || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40); }
-function sessaoId(u) { return "usuario-" + limpar(u); }
+function sessaoId(u) { return (process.env.HOMOLOGACAO === "1" ? "homologacao-usuario-" : "usuario-") + limpar(u); }
 function podeOficial(u, papel) { u = limpar(u); return papel === "admin" || u === "lucas-barbara" || u === "mariana" || u === "rafael"; }
 function destinoValido(grupos, jid) { return /@g\.us$/.test(String(jid || "")) && (grupos || []).some((g) => g.id === jid); }
 function lerRegistros() { try { return JSON.parse(fs.readFileSync(arquivo, "utf8")); } catch { return {}; } }
