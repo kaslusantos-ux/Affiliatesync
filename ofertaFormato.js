@@ -35,7 +35,7 @@ function aplicarFormatoPayload(payload, oferta) {
   const link = linkOriginalDe(base, oferta && (oferta.link || oferta.url || oferta.linkAfiliado));
   if (typeof payload.text === 'string') payload.text = formatarMensagemOferta(payload.text, { linkOriginal: link });
   if (typeof payload.caption === 'string') payload.caption = formatarMensagemOferta(payload.caption, { linkOriginal: link });
-  if (payload.linkPreview && link) { payload.linkPreview.matchedText = link; payload.linkPreview.canonicalUrl = link; payload.linkPreview.title = String(payload.text || base).split(String.fromCharCode(10))[0].replace(/[*_]/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); payload.linkPreview.description = 'Toque para abrir'; }
+  if (payload.linkPreview && link) { payload.linkPreview.matchedText = link; if(payload.linkPreviewInfo){payload.linkPreviewInfo.title=payload.linkPreview.title;payload.linkPreviewInfo.description='Toque para abrir';} payload.linkPreview.title = String(payload.text || base).split(String.fromCharCode(10))[0].replace(/[*_]/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); payload.linkPreview.description = 'Toque para abrir'; if(payload.linkPreviewInfo){payload.linkPreviewInfo.title=payload.linkPreview.title;payload.linkPreviewInfo.description='Toque para abrir';} }
   return payload;
 }
 module.exports = { AVISO, formatoAtivo, linkOriginalDe, formatarMensagemOferta, aplicarFormatoOferta, aplicarFormatoPayload };
