@@ -362,3 +362,43 @@ function aplicarPreviewCompartilhadoLucas3(oferta, opcoes) { oferta = oferta || 
   }
 })();
 
+
+/* Bloco D (issue 123, homologacao): formato Rafael e preview sem pagina intermediaria.
+Mecanismo: o WhatsApp/Baileys usa linkPreviewInfo (matched-text, canonicalUrl, title, description, thumbnail).
+Aqui matched-text e canonicalUrl sao o proprio link de afiliado original (sem /oferta/<token> e sem link alterado),
+title fica vazio (sem titulo automatico repetido) e description e somente o convite para abrir. */
+;(function(){
+function semEmojis(t){return String(t||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu,'').replace(/\s+/g,' ').trim();}
+function precoTxt(v){if(v==null||v==='')return '';var s=String(v).trim();if(/R\$/.test(s))return s.replace(/\s+/g,' ');var n=Number(s.replace(/[^0-9,.-]/g,'').replace(/\.(?=\d{3})/g,'').replace(',','.'));return isFinite(n)&&n>0?'R$ '+n.toFixed(2).replace('.',','):s;}
+function formatarMensagemBlocoD(oferta,textoOriginal){
+ oferta=oferta||{};var texto=String(textoOriginal||oferta.texto||oferta.mensagem||'');
+ var linhas=texto.split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean).filter(function(l){return !/Descontinhos da Babi/i.test(l);});
+ var link=String(oferta.linkAfiliado||oferta.link||oferta.url||'').trim();
+ if(!link){var m=texto.match(/https?:\/\/[^\s"'<>]+/);link=m?m[0]:'';}
+ var titulo=semEmojis(oferta.titulo||oferta.nome||'').replace(/^\*+|\*+$/g,'');
+ if(!titulo){var cand=linhas.find(function(l){return !/https?:\/\//.test(l)&&!/R\$/.test(l)&&!/^(de|por)\b/i.test(l)&&!/loja oficial|vendedor/i.test(l)&&!/pode acabar|corre|aproveita/i.test(l);});titulo=semEmojis(cand||'').replace(/^\*+|\*+$/g,'');}
+ var de=precoTxt(oferta.precoDe!=null?oferta.precoDe:(oferta.precoOriginal!=null?oferta.precoOriginal:oferta.precoAntigo));
+ var por=precoTxt(oferta.precoPor!=null?oferta.precoPor:(oferta.preco!=null?oferta.preco:oferta.price));
+ if(!de||!por){var precos=texto.match(/R\$\s*[0-9.]+,[0-9]{2}/g)||[];if(precos.length>=2){de=de||precos[0];por=por||precos[precos.length-1];}else if(precos.length===1){por=por||precos[0];}}
+ var urgencia=semEmojis(oferta.urgencia||'').replace(/^_+|_+$/g,'');
+ if(!urgencia){var u=linhas.find(function(l){return /pode acabar|corre|aproveita|ultimas|últimas/i.test(l);});urgencia=semEmojis(u||'Esta oferta pode acabar a qualquer momento!').replace(/^_+|_+$/g,'');}
+ var blocos=[];if(titulo)blocos.push('*'+titulo+'*');
+ if(de&&por&&de!==por)blocos.push('~De: '+de+'~ *Por: '+por+'*');else if(por)blocos.push('*Por: '+por+'*');
+ if(link)blocos.push('🔗 '+link);
+ if(urgencia)blocos.push('_'+urgencia+'_');
+ return blocos.join('\n\n');
+}
+function ajustarPayload(payload,oferta){
+ if(!payload||typeof payload!=='object')return payload;
+ var link=String((oferta&&(oferta.linkAfiliado||oferta.link||oferta.url))||'').trim();
+ var textoAtual=payload.text||payload.caption||'';
+ if(!link){var m=String(textoAtual).match(/https?:\/\/[^\s"'<>]+/);link=m?m[0]:'';}
+ var novo=formatarMensagemBlocoD(oferta||{},textoAtual);
+ if(novo){if(typeof payload.text==='string')payload.text=novo;if(typeof payload.caption==='string')payload.caption=novo;}
+ if(link&&payload.linkPreviewInfo){payload.linkPreviewInfo['matched-text']=link;payload.linkPreviewInfo.canonicalUrl=link;payload.linkPreviewInfo.title='';payload.linkPreviewInfo.description='👆 Toque para abrir 👆';}
+ return payload;
+}
+if(typeof aplicarPreviewCompartilhado==='function'){var origPreview=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,opcoes){var r=origPreview(oferta,opcoes);if(r&&typeof r==='object'){ajustarPayload(r.payload,oferta);var link=String((oferta&&(oferta.linkAfiliado||oferta.link||oferta.url))||'');if(link)r.urlOg=link;r.titulo='';r.descricao='👆 Toque para abrir 👆';}return r;};if(module.exports)module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;}
+if(typeof montarPayloadOferta==='function'){var origPayload=montarPayloadOferta;montarPayloadOferta=function(oferta,opcoes){var p=origPayload(oferta,opcoes);return ajustarPayload(p,oferta);};if(module.exports)module.exports.montarPayloadOferta=montarPayloadOferta;}
+if(module.exports){module.exports.formatarMensagemBlocoD=formatarMensagemBlocoD;module.exports.semEmojisBlocoD=semEmojis;}
+})();
