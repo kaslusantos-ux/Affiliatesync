@@ -54,7 +54,7 @@ function descriptografar(pacote, chave) {
 }
 
 
-function criarRepositorioSessao(opcoes) { const id = String((opcoes || {}).id || "principal").replace(/[^a-z0-9_-]/gi, "").slice(0, 60) || "principal";
+function criarRepositorioSessao(opcoes) { const id = String((opcoes || {}).id || (process.env.HOMOLOGACAO === "1" ? "homologacao-principal" : "principal")).replace(/[^a-z0-9_-]/gi, "").slice(0, 60) || "principal";
   const opts = opcoes || {};
   const fonte = opts.env || process.env;
   // Mesma normalizacao do lote: a SUPABASE_URL do Render pode vir com
