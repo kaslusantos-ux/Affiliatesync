@@ -3,3 +3,4 @@ test('Bloco C Lotes toggle alinhado e painel removido',()=>{assert.ok(html.inclu
 test('Bloco C Configuracoes botoes uniformes',()=>{assert.ok(js.includes('bloco-c-acao')&&js.includes('min-height:40px')&&js.includes('bloco-c-acoes')&&js.includes('Salvar credenciais'));});
 test('Bloco C Garimpo tablet topo',()=>{assert.ok(js.includes('max-width:1024px')&&js.includes('busca-topo-btn')&&js.includes('btnNotificacoes')&&js.includes('white-space:nowrap'));});
 test('Bloco C Dashboard sem espaco vazio',()=>{assert.ok(js.includes('blocoCDashboard')&&js.includes("p==='dashboard'")&&js.includes("sb.style.display='none'"));});
+test('Bloco C Garimpo celular sem Buscar topo',()=>{assert.ok(js.includes('blocoCGarimpoCelular')&&js.includes('innerWidth<=640')&&js.includes('Criar fila')&&js.includes("style.gap='8px'"));});
