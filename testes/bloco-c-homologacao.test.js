@@ -5,3 +5,4 @@ test('Bloco C Garimpo tablet topo',()=>{assert.ok(js.includes('max-width:1024px'
 test('Bloco C Dashboard sem espaco vazio',()=>{assert.ok(js.includes('blocoCDashboard')&&js.includes("p==='dashboard'")&&js.includes("sb.style.display='none'"));});
 test('Bloco C Garimpo celular sem Buscar topo',()=>{assert.ok(js.includes('blocoCGarimpoCelular')&&js.includes('innerWidth<=640')&&js.includes('Criar fila')&&js.includes("style.gap='8px'"));});
 test('Bloco C Ofertas sem Buscar topo',()=>{assert.ok(js.includes('blocoCOfertas')&&js.includes("p==='ofertas'"));});
+test('Bloco C Gerador conferido sem espaco',()=>{assert.ok(js.includes('blocoCGerador')&&js.includes('Gerador de Links'));});
