@@ -13,7 +13,7 @@ function oferta(extra) {
     preco: 'R$ 20,37',
     link: LINK,
     imagem: IMAGEM,
-    texto: ['Kit Colmeia Organizadora 6 Pecas', 'Loja Oficial: Shopee', 'Por apenas R$ 20,37', LINK, 'Esta oferta pode acabar a qualquer momento!'].join('\n')
+    texto: ['Kit Colmeia Organizadora 6 Pecas', 'Por R$ 20,37', LINK, 'Esta oferta pode acabar a qualquer momento!'].join('\n')
   }, extra || {});
 }
 
