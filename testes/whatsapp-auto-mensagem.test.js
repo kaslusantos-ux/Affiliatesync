@@ -7,7 +7,7 @@ const oferta={titulo:"Fone",preco:49.9,msg:"Fone Bluetooth\nPor R$ 49,90\nhttps:
 const payload=wa.montarPayloadOferta(oferta);
 assert.deepStrictEqual(payload.image,{url:"https://exemplo.test/foto.jpg"});
 assert.ok(payload.caption.includes("Fone Bluetooth"));
-assert.ok(payload.caption.includes("Descontinhos da Babi"));
+assert.ok(!payload.caption.includes("Descontinhos da Babi"));
 assert.ok(!payload.caption.includes(nomeAntigo));
 assert.ok(!payload.caption.includes("[object Object]"));
 assert.deepStrictEqual(wa.montarPayloadOferta({msg:"Oi"}),{text:"Oi"});
