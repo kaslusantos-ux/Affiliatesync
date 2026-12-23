@@ -34,7 +34,7 @@ function formatarMensagemOferta(texto, opcoes) {
 }
 function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
-  const copia = { ...oferta };
+  const copia = oferta;
   const link = linkOriginalDe(copia.mensagem || copia.texto || copia.caption || '', copia.link || copia.url || copia.linkAfiliado);
   for (const campo of ['mensagem', 'texto', 'caption']) {
     if (typeof copia[campo] === 'string' && copia[campo].trim()) copia[campo] = formatarMensagemOferta(copia[campo], { linkOriginal: link });
@@ -43,13 +43,13 @@ function aplicarFormatoOferta(oferta) {
 }
 function aplicarFormatoPayload(payload, oferta) {
   if (!payload || typeof payload !== 'object' || !formatoAtivo()) return payload;
-  const copia = { ...payload };
+  const copia = payload;
   const base = copia.text || copia.caption || '';
   const link = linkOriginalDe(base, oferta && (oferta.link || oferta.url || oferta.linkAfiliado));
   if (typeof copia.text === 'string') copia.text = formatarMensagemOferta(copia.text, { linkOriginal: link });
   if (typeof copia.caption === 'string') copia.caption = formatarMensagemOferta(copia.caption, { linkOriginal: link });
   if (copia.linkPreview && link) {
-    copia.linkPreview = { ...copia.linkPreview, matchedText: link, canonicalUrl: link };
+    copia.linkPreview.matchedText = link; copia.linkPreview.canonicalUrl = link;
   }
   return copia;
 }
