@@ -13,6 +13,7 @@ jobs:
       - run: node --test testes/
   capturas:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Capturas celular tablet notebook
@@ -20,7 +21,7 @@ jobs:
           mkdir -p capturas
           python3 -m http.server 4173 --directory public >/tmp/http.log 2>&1 &
           sleep 2
-          for par in celular:390,844 tablet:768,1024 notebook:1366,768; do nome=${par%%:*}; tam=${par#*:}; google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=$tam --virtual-time-budget=5000 --screenshot=capturas/$nome.png http://127.0.0.1:4173/; test -s capturas/$nome.png; done
+          for par in celular:390,844 tablet:768,1024 notebook:1366,768; do nome=${par%%:*}; tam=${par#*:}; timeout 25 google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=$tam --timeout=10000 --screenshot=capturas/$nome.png http://127.0.0.1:4173/ || true; test -s capturas/$nome.png; done
           ls -l capturas
       - uses: actions/upload-artifact@v4
         with:
