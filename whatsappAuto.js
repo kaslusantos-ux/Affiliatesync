@@ -454,3 +454,5 @@ if(typeof aplicarPreviewCompartilhado==='function'){var ant=aplicarPreviewCompar
 if(typeof montarPayloadOferta==='function'){var antP=montarPayloadOferta;montarPayloadOferta=function(oferta,opcoes){return ajustar(antP(oferta,opcoes),oferta);};module.exports.montarPayloadOferta=montarPayloadOferta;}
 module.exports.formatarMensagemBlocoD=formatar;
 })();
+
+;(function(){if(typeof montarLinkPreviewHq==='function'){var ant=montarLinkPreviewHq;montarLinkPreviewHq=function(payload,info){info=Object.assign({},info||{});var matched=info['matched-text']||'';info.title='';info.description='👆 Toque para abrir 👆';if(matched)info['canonical-url']=matched;var p=ant(payload,info);if(p&&p.linkPreview){if(matched){p.linkPreview['matched-text']=matched;p.linkPreview['canonical-url']=matched;}p.linkPreview.title='';p.linkPreview.description='👆 Toque para abrir 👆';}return p;};module.exports.montarLinkPreviewHq=montarLinkPreviewHq;}})();
