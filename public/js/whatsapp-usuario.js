@@ -208,3 +208,6 @@
   }
   setInterval(montar, 1000); montar();
 })();
+
+setTimeout(function(){var s=document.getElementById('wa-status');if(s&&/Carregando/i.test(s.textContent||''))s.textContent='Nao foi possivel carregar o status do WhatsApp. Use Conectar meu WhatsApp (QR) ou Atualizar meus grupos.';},8000);
+
