@@ -64,3 +64,4 @@
 }
 
 @media (min-width:641px) and (max-width:1366px) and (pointer:coarse){.sidebar .nav-item{padding:12px 14px;margin:4px 0;line-height:1.35}.sidebar-footer{display:flex;flex-direction:column;gap:12px;padding:16px 12px}.sidebar-footer button{padding:12px 14px;line-height:1.35}}
+@media(min-width:641px)and(max-width:1180px),(min-width:1181px)and(max-width:1366px)and(pointer:coarse){.grupos-multipla-escolha-toggle{width:min(100%,420px)!important;max-width:420px!important}.mw-lista,#whatsappAutoDestinoGrupos,.grupos-caixa-preta{max-width:420px!important}}
