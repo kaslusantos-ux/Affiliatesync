@@ -18,10 +18,10 @@ function formatarMensagemOferta(texto, opcoes) {
   if (!bruto) return bruto;
   const link = linkOriginalDe(bruto, opcoes && opcoes.linkOriginal);
   let titulo = '';
-  const precos = [], extras = [], urgencia = [];
+  const precos = [], extras = [], urgencia = [], vistas = new Set();
   for (const linhaBruta of bruto.split(/\r?\n/)) {
     const linha = linhaBruta.replace(/https?:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' ').trim();
-    if (!linha) continue;
+    if (!linha) continue; const chave = linha.replace(/[_*]/g, '').toLowerCase(); if (vistas.has(chave)) continue; vistas.add(chave);
     if (/#publicidade|link de afiliado/i.test(linha)) continue;
     if (/^(shopee|mercado livre|mercadolivre)$/i.test(linha)) continue;
     if (/R\$\s?[\d.,]+/.test(linha) || /^(de|por)\b/i.test(linha)) { precos.push(linha); continue; }
