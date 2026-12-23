@@ -1,0 +1,2 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const js=fs.readFileSync('public/js/bloco-c.js','utf8');const html=fs.readFileSync('public/index.html','utf8');
+test('Bloco C Lotes toggle alinhado e painel removido',()=>{assert.ok(html.includes('bloco-c.js'));assert.ok(js.includes('waAutoEnabled')&&js.includes('align-items:center')&&js.includes('gap:8px'));assert.ok(js.includes('.fila-auto{display:none!important}'));});
