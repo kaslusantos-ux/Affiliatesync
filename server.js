@@ -29,7 +29,7 @@ if (typeof process.loadEnvFile === 'function' && fs.existsSync(ENV_FILE)) {
   process.loadEnvFile(ENV_FILE);
 }
 
-const app = express(); registrarColetorCookieMl(app, (req, res, next) => { if (sessaoValida(req)) return next(); return res.status(401).json({ erro: 'Sessao expirada. Faca login no painel e baixe de novo.' }); });
+const app = express();app.get('/saude',(req,res)=>{res.set('Cache-Control','no-store');res.json({ok:true,commit:String(process.env.RENDER_GIT_COMMIT||'desconhecido').slice(0,7),branch:process.env.RENDER_GIT_BRANCH||null});}); registrarColetorCookieMl(app, (req, res, next) => { if (sessaoValida(req)) return next(); return res.status(401).json({ erro: 'Sessao expirada. Faca login no painel e baixe de novo.' }); });
 const PORT = process.env.PORT === undefined ? 3000 : Number(process.env.PORT);
 const PUBLIC_DIR = path.resolve(__dirname, 'public');
 const INDEX_FILE = path.join(PUBLIC_DIR, 'index.html');
