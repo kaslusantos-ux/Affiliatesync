@@ -359,3 +359,6 @@ html[data-ambiente="celular"] .main-content .btn-sec,html[data-ambiente="celular
   #topoDireita{position:static!important;}
   main, .main, .content, .main-content{padding-top:16px!important;}
 }
+/* Lucas 23/12/2026: fim sem espaco vazio no celular, todas as paginas. Causa: PRs 140-143 escondiam a busca via JS inline, vencido pelo display:grid/flex !important; respiro inferior somava .main-content + section. */
+@media(max-width:640px){html[data-ambiente="celular"] body .main-content{padding-bottom:calc(80px + env(safe-area-inset-bottom))!important}html[data-ambiente="celular"] body .main-content>section{padding-bottom:0!important;margin-bottom:0!important}html[data-ambiente="celular"] body .main-content>.search-bar{display:none!important}}
+@media(max-width:640px){html body .main-content{padding-bottom:calc(80px + env(safe-area-inset-bottom))!important}html body .main-content>section{padding-bottom:0!important;margin-bottom:0!important}html body .main-content>.search-bar{display:none!important}}
