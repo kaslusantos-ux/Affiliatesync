@@ -29,9 +29,9 @@ const shopee = {
 const ml = {
   titulo: 'Fone Bluetooth TWS',
   preco: 183.76,
-  link: 'https://produto.mercadolivre.com.br/MLB-123-fone-_JM',
+  link: 'https://meli.la/abc123',
   imagem: 'https://http2.mlstatic.com/D_NQ_NP_2X_123-MLB123-F.jpg',
-  texto: 'Fone Bluetooth TWS\nMercado Livre\nPor apenas R$ 183,76\nhttps://produto.mercadolivre.com.br/MLB-123-fone-_JM\nEsta oferta pode acabar a qualquer momento!',
+  texto: 'Fone Bluetooth TWS\nMercado Livre\nPor apenas R$ 183,76\nhttps://meli.la/abc123\nEsta oferta pode acabar a qualquer momento!',
 };
 
 test('formato aprovado Shopee: formatador central preserva cupom', () => {
