@@ -15,7 +15,7 @@ function formatarMensagemOferta(texto, opcoes) {
     if (/#publicidade|link de afiliado/i.test(linha)) continue;
     if (/^(shopee|mercado livre|mercadolivre)$/i.test(linha) || /loja oficial/i.test(linha)) continue;
     if (/R\$\s?[\d.,]+/.test(linha) || /^(de|por)\b/i.test(linha)) { precos.push(linha.replace(/^[^\p{L}\p{N}]+/u, '').replace(/^por apenas/i, 'Por')); continue; }
-    if (/corre|acaba|últimas|ultimas|estoque limitado|🔥|⏰/i.test(linha)) { urgencia.push(linha); continue; }
+    if (/corre|acaba|últimas|ultimas|estoque limitado/i.test(linha)) { urgencia.push(linha); continue; }
     if (!titulo) { titulo = linha.replace(/^[^\p{L}\p{N}*]+/u, ''); continue; }
     extras.push(linha);
   }
