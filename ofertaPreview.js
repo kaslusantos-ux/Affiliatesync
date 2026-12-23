@@ -124,7 +124,7 @@ module.exports = { escaparHtml, validarDados, codificar, decodificar, montarUrlP
         const img=String(urlPropria).replace(/\/$/,'')+'/imagem.jpg';
         if(!/og:image:width/i.test(html))html=html.replace(/(<meta property="og:image"[^>]*>)/i,'$1<meta property="og:image:width" content="1200"><meta property="og:image:height" content="1200">');
       }
-      return html;
+      html = html.replace('max-width:100%', 'width:100%;max-width:900px;height:auto;display:block;margin:0 auto;border-radius:16px').replace('Redirecionando para a oferta...', 'Toque para abrir a oferta').replace(/<script>location\.replace\([^<]*<\/script>/, ''); if (dados.link && !html.includes('Toque para abrir</a>')) html = html.replace('</a></p>', '</a></p><p><a href="' + dados.link + '" style="display:inline-block;background:#ffe600;color:#111;font-weight:bold;font-size:20px;padding:16px 28px;border-radius:999px;text-decoration:none">Toque para abrir</a></p>'); return html; };
     };
     if(module.exports)module.exports.htmlPreviewOferta=htmlPreviewOferta;
   }
