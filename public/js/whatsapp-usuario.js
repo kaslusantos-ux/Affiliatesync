@@ -9,7 +9,7 @@
     if (document.getElementById("meu-whatsapp-estilo")) return;
     const css = [
       ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-risco{color:#cbd5e1;line-height:1.5}",
-      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite{display:flex;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer;color:#e2e8f0}",
+      ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-aceite{display:flex;flex-direction:row;gap:10px;align-items:flex-start;margin:12px 0;cursor:pointer;color:#e2e8f0}",
       ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-acoes{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}",
       ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-status{color:#a5b4fc;font-weight:600;margin:10px 0}",
       ":is(#meu-whatsapp,#meu-whatsapp-lotes) .mw-qr{max-width:240px;width:100%;border-radius:14px;border:1px solid rgba(167,139,250,.55);box-shadow:0 0 24px rgba(124,58,237,.35)}",
@@ -152,7 +152,7 @@
       renderLista();
       renderLog(r.loteMulti);
     }
-    function carregar() { api("/api/meu-whatsapp").then(mostrar).catch(() => {}); }
+    function carregar() { api("/api/meu-whatsapp").then(mostrar).catch(() => { const s = document.getElementById('wa-status'); if (s) s.textContent = 'Nao foi possivel carregar o status do WhatsApp. Use Conectar meu WhatsApp (QR) ou Atualizar meus grupos.'; }); }
     busca.addEventListener("input", renderLista);
     (sec.querySelector("#wa-conecta")||{}).onclick = async () => {
       if (!aceite.checked) { status.textContent = "Marque o aceite de risco para conectar."; return; }
