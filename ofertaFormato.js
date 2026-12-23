@@ -23,10 +23,10 @@ function formatarMensagemOferta(texto, opcoes) {
     const linha = linhaBruta.replace(/https?:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' ').trim();
     if (!linha) continue; const chave = linha.replace(/[_*]/g, '').toLowerCase(); if (vistas.has(chave)) continue; vistas.add(chave); vistas.add(chave); vistas.add(chave);
     if (/#publicidade|link de afiliado/i.test(linha)) continue;
-    if (/^(shopee|mercado livre|mercadolivre)$/i.test(linha)) continue;
-    if (/R\$\s?[\d.,]+/.test(linha) || /^(de|por)\b/i.test(linha)) { precos.push(linha); continue; }
+    if (/^(shopee|mercado livre|mercadolivre)$/i.test(linha) || /loja oficial/i.test(linha)) continue;
+    if (/R\$\s?[\d.,]+/.test(linha) || /^(de|por)\b/i.test(linha)) { precos.push(linha.replace(/^[^\p{L}\p{N}]+/u, '').replace(/^por apenas/i, 'Por')); continue; }
     if (/corre|acaba|últimas|ultimas|estoque limitado|🔥|⏰/i.test(linha)) { urgencia.push(linha); continue; }
-    if (!titulo) { titulo = linha; continue; }
+    if (!titulo) { titulo = linha.replace(/^[^\p{L}\p{N}*]+/u, ''); continue; }
     extras.push(linha);
   }
   if (!link && !precos.length) return bruto; const blocos = [titulo, precos.join('\n'), link, extras.join('\n'), AVISO, urgencia.join('\n')];
@@ -36,7 +36,7 @@ function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
   const copia = oferta;
   const link = linkOriginalDe(copia.mensagem || copia.texto || copia.caption || '', copia.link || copia.url || copia.linkAfiliado);
-  for (const campo of ['mensagem', 'texto', 'caption']) {
+  for (const campo of ['mensagemPronta', 'mensagem', 'texto', 'caption']) {
     if (typeof copia[campo] === 'string' && copia[campo].trim()) copia[campo] = formatarMensagemOferta(copia[campo], { linkOriginal: link });
   }
   return copia;
@@ -49,7 +49,9 @@ function aplicarFormatoPayload(payload, oferta) {
   if (typeof copia.text === 'string') copia.text = formatarMensagemOferta(copia.text, { linkOriginal: link });
   if (typeof copia.caption === 'string') copia.caption = formatarMensagemOferta(copia.caption, { linkOriginal: link });
   if (copia.linkPreview && link) {
-    copia.linkPreview.matchedText = link; copia.linkPreview.canonicalUrl = link;
+    copia.linkPreview.matchedText = link; copia.linkPreview.canonicalUrl = link; copia.linkPreview.title = String(base).split(/
+?
+/)[0].replace(/[*_]/g, '').replace(/^[^\p{L}\p{N}]+/u, '').trim(); copia.linkPreview.description = 'Toque para abrir';
   }
   return copia;
 }
