@@ -402,3 +402,29 @@ if(typeof aplicarPreviewCompartilhado==='function'){var origPreview=aplicarPrevi
 if(typeof montarPayloadOferta==='function'){var origPayload=montarPayloadOferta;montarPayloadOferta=function(oferta,opcoes){var p=origPayload(oferta,opcoes);return ajustarPayload(p,oferta);};if(module.exports)module.exports.montarPayloadOferta=montarPayloadOferta;}
 if(module.exports){module.exports.formatarMensagemBlocoD=formatarMensagemBlocoD;module.exports.semEmojisBlocoD=semEmojis;}
 })();
+
+/* Bloco D ajuste: texto da rota manda em titulo/preco; HQ tambem sem intermediaria. */
+;(function(){
+function semE(t){return String(t||'').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F\u200D]/gu,'').replace(/\s+/g,' ').trim();}
+function formatar(oferta,texto){
+ oferta=oferta||{};texto=String(texto||oferta.texto||oferta.mensagem||'');
+ var linhas=texto.split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean).filter(function(l){return !/Descontinhos da Babi/i.test(l);});
+ var link=String(oferta.linkAfiliado||oferta.link||oferta.url||'').trim();if(!link){var m=texto.match(/https?:\/\/[^\s"'<>]+/);link=m?m[0]:'';}
+ var cand=linhas.find(function(l){return !/https?:\/\//.test(l)&&!/R\$/.test(l)&&!/^(de|por)\b/i.test(l)&&!/loja oficial|vendedor/i.test(l)&&!/pode acabar|corre|aproveita/i.test(l);});
+ var titulo=semE(cand||oferta.titulo||oferta.nome||'').replace(/^\*+|\*+$/g,'');
+ var precos=texto.match(/R\$\s*[0-9.]+,[0-9]{2}/g)||[];var de='',por='';
+ if(precos.length>=2){de=precos[0];por=precos[precos.length-1];}else if(precos.length===1){por=precos[0];}
+ if(!por&&oferta.preco)por=String(oferta.preco);if(!de&&oferta.precoDe)de=String(oferta.precoDe);
+ var u=linhas.find(function(l){return /pode acabar|corre|aproveita/i.test(l);});var urgencia=semE(u||oferta.urgencia||'Esta oferta pode acabar a qualquer momento!').replace(/^_+|_+$/g,'');
+ var b=[];if(titulo)b.push('*'+titulo+'*');if(de&&por&&de!==por)b.push('~De: '+de+'~ *Por: '+por+'*');else if(por)b.push('*Por: '+por+'*');if(link)b.push('🔗 '+link);if(urgencia)b.push('_'+urgencia+'_');return b.join('\n\n');
+}
+function ajustar(p,oferta){if(!p||typeof p!=='object')return p;var novo=formatar(oferta||{},(oferta&&(oferta.texto||oferta.mensagem))||p.text||p.caption||'');if(novo){if(typeof p.text==='string')p.text=novo;if(typeof p.caption==='string')p.caption=novo;}
+ var link=String((oferta&&(oferta.linkAfiliado||oferta.link||oferta.url))||'');if(!link){var m=String(p.text||p.caption||'').match(/https?:\/\/[^\s"'<>]+/);link=m?m[0]:'';}
+ if(link&&p.linkPreviewInfo){p.linkPreviewInfo['matched-text']=link;p.linkPreviewInfo.canonicalUrl=link;p.linkPreviewInfo.title='';p.linkPreviewInfo.description='👆 Toque para abrir 👆';}
+ if(link&&p.linkPreview){p.linkPreview['matched-text']=link;p.linkPreview['canonical-url']=link;p.linkPreview.title='';p.linkPreview.description='👆 Toque para abrir 👆';}return p;}
+if(typeof aplicarPreviewCompartilhado==='function'){var ant=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,opcoes){var r=ant(oferta,opcoes);if(r&&typeof r==='object'){ajustar(r.payload,oferta);var txt=String((oferta&&(oferta.texto||oferta.mensagem))||'');var linhas=txt.split(/\r?\n/).map(function(l){return l.trim();}).filter(Boolean);var cand=linhas.find(function(l){return !/https?:\/\//.test(l)&&!/R\$/.test(l)&&!/loja oficial/i.test(l)&&!/pode acabar/i.test(l);});if(cand)r.titulo=semE(cand).replace(/^\*+|\*+$/g,'');var precos=txt.match(/R\$\s*[0-9.]+,[0-9]{2}/g)||[];var loja=(oferta&&oferta.loja)||'';if(!loja){var lm=txt.match(/Loja Oficial:\s*([^\n]+)/i);loja=lm?semE(lm[1]):'';}if(loja&&precos.length)r.descricao=loja+' - '+precos[precos.length-1];}return r;};module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;}
+if(typeof montarPayloadOferta==='function'){var antP=montarPayloadOferta;montarPayloadOferta=function(oferta,opcoes){return ajustar(antP(oferta,opcoes),oferta);};module.exports.montarPayloadOferta=montarPayloadOferta;}
+if(typeof montarPreviewHq==='function'){var antH=montarPreviewHq;montarPreviewHq=function(payload,info){info=Object.assign({},info||{});var matched=info['matched-text']||info.matchedText||'';info.title='';info.description='👆 Toque para abrir 👆';if(matched)info['canonical-url']=matched;var p=antH(payload,info);if(p&&p.linkPreview){if(matched){p.linkPreview['matched-text']=matched;p.linkPreview['canonical-url']=matched;}p.linkPreview.title='';p.linkPreview.description='👆 Toque para abrir 👆';}return p;};module.exports.montarPreviewHq=montarPreviewHq;}
+if(typeof prepararPreviewHq==='function'){var antPH=prepararPreviewHq;prepararPreviewHq=async function(){var p=await antPH.apply(null,arguments);if(p&&p.linkPreview){var matched=p.linkPreview['matched-text']||'';if(matched)p.linkPreview['canonical-url']=matched;p.linkPreview.title='';p.linkPreview.description='👆 Toque para abrir 👆';}return p;};module.exports.prepararPreviewHq=prepararPreviewHq;}
+module.exports.formatarMensagemBlocoD=formatar;
+})();
