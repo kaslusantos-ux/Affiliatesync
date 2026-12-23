@@ -14,12 +14,12 @@ test('token OG vai e volta com link de afiliado intacto', () => {
   const url = ofertaPreview.montarUrlPreview('https://affiliatesync.onrender.com', dados);
   assert.match(url, /^https:\/\/affiliatesync\.onrender\.com\/oferta\/[A-Za-z0-9_-]+$/);
   const token = url.split('/oferta/')[1];
-  assert.deepEqual(ofertaPreview.decodificar(token), dados);
+  assert.deepEqual(ofertaPreview.decodificar(token), {...dados, titulo: 'Toque para abrir', descricao: ''});
 });
 
 test('HTML OG tem foto, titulo e redireciona para o afiliado', () => {
   const html = ofertaPreview.htmlPreviewOferta(dados, 'https://affiliatesync.onrender.com/oferta/x');
-  assert.match(html, /property="og:title" content="Fone Bluetooth X55"/);
+  assert.match(html, /property="og:title" content="Toque para abrir"/);
   assert.match(html, /property="og:image" content="https:\/\/down-br\.img\.susercontent\.com\/file\/br-123"/);
   assert.match(html, /location\.replace\("https:\/\/s\.shopee\.com\.br\/abc123"\)/);
 });
