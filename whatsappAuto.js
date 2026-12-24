@@ -593,3 +593,10 @@ return sendOrigV18(jid,payload,opts);
 return origV18.apply(this,args);
 };
 if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
+
+/* Homologacao v19: recuperar precoAntigo real do cache ML e inserir De riscado */
+var origV19=enviarOfertaPreview;var ofertaAtualV19=null;
+function normV19(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
+function aplicarDeV19(payload){if(!payload||typeof payload.text!=='string'||!ofertaAtualV19)return;var o=ofertaAtualV19;var preco=Number(o.preco||o.precoAtual||o.price||0)||0;var antigo=Number(o.precoAntigo||o.precoOriginal||o.precoDe||0)||0;var cache=global.__dePorCacheMl||{};if(!(antigo>preco)){var candidatos=[o.link,o.linkAfiliado,o.url,o.urlOriginal,'titulo:'+normV19(o.titulo||o.nome||o.title)];for(var i=0;i<candidatos.length;i++){var v=Number(cache[String(candidatos[i]||'').trim()]||0);if(v>preco){antigo=v;break;}}}var temDe=/De R\$/.test(payload.text);console.log('[de-por-v19] precoAntigo='+antigo+' preco='+preco+' textoTemDe='+(temDe?'sim':'nao'));payload.text=payload.text.replace(/Por apenas:?/g,'Por:');if(antigo>preco&&preco>0&&!temDe){var linha='~De R$ '+antigo.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'~';if(/Por:?\s*\*?R\$/.test(payload.text))payload.text=payload.text.replace(/(Por:?\s*\*?R\$)/,linha+'\n\n$1');else payload.text=payload.text+'\n\n'+linha;console.log('[de-por-v19] inserido '+linha);}}
+enviarOfertaPreview=async function(){var args=Array.prototype.slice.call(arguments);ofertaAtualV19=args.length>=3?args[2]:args[0];var s=(typeof sock!=='undefined')?sock:null;if(s&&typeof s.sendMessage==='function'&&!s.__dePorV19){s.__dePorV19=true;var sendOrigV19=s.sendMessage.bind(s);s.sendMessage=async function(jid,payload,opts){try{aplicarDeV19(payload);}catch(e){console.log('[de-por-v19] erro '+(e&&e.message));}return sendOrigV19(jid,payload,opts);};}return origV19.apply(this,args);};
+if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
