@@ -631,3 +631,37 @@ return origV21.apply(this,args);
 };
 if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
 })();
+
+/* v22 De/Por rota lote/individual via enviarLote, formato 22:09 intacto */
+(function(){
+if(typeof enviarLote!=='function'){console.log('[de-por-v22] enviarLote ausente');return;}
+var origLoteV22=enviarLote;
+async function enriquecerV22(o){
+if(!o||typeof o!=='object')return;
+var titulo=o.titulo||o.nome||o.title||'';
+var preco=Number(o.preco||o.precoAtual||o.price||0)||0;
+var antigo=Number(o.precoAntigo||o.precoOriginal||o.precoDe||0)||0;
+var texto=String(o.mensagem||o.mensagemPreview||o.texto||'');
+var link=String(o.linkAfiliado||o.link||o.urlOriginal||'');
+var ehMl=/meli\.la|mercadolivre|mercadolibre/i.test(link)||/mercadolivre/i.test(String(o.marketplace||o.plataforma||''));
+console.log('[de-por-v22] titulo='+(titulo?'sim':'nao')+' preco='+preco+' antigo='+antigo+' ml='+(ehMl?'sim':'nao'));
+if(ehMl&&titulo&&preco>0&&!(antigo>preco)&&!/De R\$/.test(texto)){
+var ml=require('./mercadolivreApi');
+if(ml&&typeof ml.buscarPrecoAntigoReal==='function'){
+var achado=await ml.buscarPrecoAntigoReal(titulo,preco,o.usuario||'lucas-barbara');
+console.log('[de-por-v22] achado='+achado);
+if(achado>preco){o.precoAntigo=achado;var fmt='R$ '+Number(achado).toFixed(2).replace('.',',');var linhaDe='~De '+fmt+'~';if(o.mensagem&&/Por R\$/.test(o.mensagem)&&!/De R\$/.test(o.mensagem))o.mensagem=o.mensagem.replace(/Por R\$/,linhaDe+'\nPor R$');if(o.mensagemPreview&&/Por R\$/.test(o.mensagemPreview)&&!/De R\$/.test(o.mensagemPreview))o.mensagemPreview=o.mensagemPreview.replace(/Por R\$/,linhaDe+'\nPor R$');if(o.texto&&/Por R\$/.test(o.texto)&&!/De R\$/.test(o.texto))o.texto=o.texto.replace(/Por R\$/,linhaDe+'\nPor R$');}
+}
+}
+}
+enviarLote=async function(){
+var args=Array.prototype.slice.call(arguments);
+try{
+var itens=args[0];
+if(Array.isArray(itens)){for(var i=0;i<itens.length;i++){var it=itens[i];await enriquecerV22(it&&it.oferta?it.oferta:it);}}
+else if(itens&&typeof itens==='object'){await enriquecerV22(itens.oferta||itens);}
+}catch(e){console.log('[de-por-v22] erro='+String(e&&e.message||e).slice(0,120));}
+return origLoteV22.apply(this,args);
+};
+if(typeof module!=='undefined'&&module.exports)module.exports.enviarLote=enviarLote;
+})();
