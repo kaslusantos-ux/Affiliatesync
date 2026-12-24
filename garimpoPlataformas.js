@@ -12,7 +12,7 @@ try{
 const c=await cred.obterAsync(req.usuario||req.user||"lucas-barbara");
 let produtos;
 if(/meli\.la|mercadolivre\.com\.br\/sec\//i.test(termo))produtos=[await ml.produtoPorLinkMl(termo,{cookie:c.mlCookie,etiqueta:c.mlEtiqueta})];
-else produtos=await ml.buscarProdutosMercadoLivre(termo,{cookie:c.mlCookie,etiqueta:c.mlEtiqueta,limite:18});
+else produtos=await ml.buscarProdutosMercadoLivre(termo,c.mlCookie,c.mlEtiqueta);
 const ordenados=garimpoRelevancia.ordenarGarimpo(produtos,termo);
 console.log('[garimpo-ml] precoAntigo0='+((ordenados[0]&&ordenados[0].precoAntigo)||0));
 return res.json({ok:true,produtos:ordenados.map(p=>normComAntigo(p,"mercadolivre"))});
