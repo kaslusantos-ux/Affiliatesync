@@ -835,3 +835,52 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v11: OG da pagina social meli.la */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  function meta(html, prop) {
+    var tags = String(html || '').match(/<meta[^>]+>/gi) || [];
+    for (var i = 0; i < tags.length; i++) {
+      if (tags[i].indexOf(prop) >= 0) {
+        var m = tags[i].match(/content\s*=\s*"([^"]+)"/i);
+        if (m) return m[1].replace(/&amp;/g, '&');
+      }
+    }
+    return null;
+  }
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetch).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var resp = await fetch(link, { redirect: 'follow', headers: { 'user-agent': 'facebookexternalhit/1.1', 'accept-language': 'pt-BR' } }).catch(function () { return null; });
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var titulo = meta(html, 'og:title') || meta(html, 'twitter:title') || '';
+    var descricao = meta(html, 'og:description') || '';
+    var imagem = meta(html, 'og:image') || meta(html, 'twitter:image');
+    var urlDestino = meta(html, 'og:url') || link;
+    titulo = titulo.replace(/\s*\|.*$/, '').trim();
+    var preco = 0;
+    var mp = String(descricao + ' ' + titulo).match(/R\$\s*([0-9.]+,[0-9]{2})/);
+    if (mp) preco = Number(mp[1].replace(/\./g, '').replace(',', '.'));
+    console.log('[catalogo-v11] titulo=' + JSON.stringify(titulo) + ' preco=' + preco + ' imagem=' + (imagem ? 'sim' : 'nao'));
+    if (titulo && typeof buscarHubAfiliadosMl === 'function') {
+      var termos = [titulo, titulo.split(/\s+/).slice(0, 6).join(' ')];
+      for (var i = 0; i < termos.length; i++) {
+        var hub = await buscarHubAfiliadosMl(termos[i], 10, opcoes, fetch).catch(function () { return null; });
+        var itens = hub && Array.isArray(hub.produtos) ? hub.produtos : (Array.isArray(hub) ? hub : []);
+        var escolhido = itens.filter(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })[0];
+        console.log('[catalogo-v11] hub termo' + i + ' candidatos=' + itens.length);
+        if (escolhido) return { produtos: [escolhido], produto: escolhido };
+      }
+    }
+    if (titulo && preco > 0) {
+      var produto = { titulo: titulo, nome: titulo, preco: preco, imagem: imagem, link: urlDestino, urlOriginal: urlDestino, marketplace: 'mercadolivre' };
+      return { produtos: [produto], produto: produto };
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
