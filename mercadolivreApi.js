@@ -1228,3 +1228,35 @@ return resultado;
 };
 if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
 })();
+
+/* De/Por todas rotas: preco anterior real Hub por titulo+preco */
+module.exports.buscarPrecoAntigoReal=async function(titulo,preco,usuario){
+var alvo=String(titulo||'').trim();var precoNum=Number(preco)||0;
+if(!alvo||!(precoNum>0))return 0;
+function norm(s){return String(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();}
+var palavras=norm(alvo).split(' ').filter(function(p){return p.length>2;});
+var cred=null;try{cred=await require('./credenciaisUsuario').obterAsync(usuario||'lucas-barbara');}catch(e){}
+var cookie=(cred&&(cred.mlCookie||cred.mlLinkbuilderCookie))||'';
+var etiqueta=(cred&&(cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta))||'';
+var termos=[alvo,alvo.split(' ').slice(0,6).join(' ')];
+for(var j=0;j<termos.length;j++){
+try{
+var cands=await buscarHubAfiliadosMl(termos[j],18,{cookie:cookie,etiqueta:etiqueta,usuario:usuario||'lucas-barbara'},fetch);
+var arr=Array.isArray(cands)?cands:(cands&&cands.produtos)||[];
+var melhor=null,melhorScore=0;
+arr.forEach(function(p){
+var antigo=Number(p.precoAntigo||p.precoOriginal||0)||0;
+var pp=Number(p.preco)||0;
+if(!(antigo>precoNum)||!(pp>0))return;
+if(Math.abs(pp-precoNum)>Math.max(1,precoNum*0.02))return;
+var tt=norm(p.titulo||p.nome);
+var hits=palavras.filter(function(w){return tt.indexOf(w)>=0;}).length;
+var score=palavras.length?hits/palavras.length:0;
+if(score>melhorScore){melhorScore=score;melhor={antigo:antigo,titulo:p.titulo||p.nome,preco:pp};}
+});
+console.log('[de-por-todas] termo'+j+' candidatos='+arr.length+' score='+melhorScore.toFixed(2)+' antigo='+(melhor?melhor.antigo:0));
+if(melhor&&melhorScore>=0.5)return melhor.antigo;
+}catch(e){console.log('[de-por-todas] erro='+String(e&&e.message||e).slice(0,120));}
+}
+return 0;
+};
