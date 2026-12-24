@@ -1112,3 +1112,59 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Preco catalogo v16: API oficial c/ cookie, Hub termos, OG social */
+(function(){
+var orig=module.exports.produtoPorLinkMl;
+if(typeof orig!=='function')return;
+function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];for(var i=0;i<tags.length;i++){if(tags[i].indexOf(prop)>=0){var m=tags[i].match(/content\s*=\s*"([^"]+)"/i);if(m)return m[1].replace(/&amp;/g,'&');}}return null;}
+function precosJson(txt){var out=[];var re=/"(?:price|amount|value|sale_price|original_price|base_price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/g;var m;while((m=re.exec(String(txt||'')))&&out.length<20){var v=parseFloat(m[1]);if(v>50&&v<100000)out.push(v);}return out;}
+module.exports.produtoPorLinkMl=async function(link,opcoes,fetchFn){
+var resultado=await orig(link,opcoes,fetch).catch(function(){return null;});
+var lista=resultado&&Array.isArray(resultado.produtos)?resultado.produtos:[];
+var prod=lista[0];
+if(!prod||Number(prod.preco)>0)return resultado;
+var resp=await fetch(link,{redirect:'follow',headers:{'user-agent':'facebookexternalhit/1.1'}}).catch(function(){return null;});
+var html=resp&&resp.text?await resp.text().catch(function(){return '';}) :'';
+var destino=meta(html,'og:url')||prod.link||link;
+var texto=destino+' '+html;try{texto=decodeURIComponent(texto);}catch(e){}
+var catalogo=(texto.match(/\/p\/(MLB\d+)/i)||[])[1]||null;
+var item=(texto.match(/[?&#](?:wid|item_id)[:=](MLB\d+)/i)||[])[1]||null;
+var cookie='';try{var cred=require('./credenciaisUsuario');var c=await cred.obterAsync((opcoes&&opcoes.usuario)||'lucas-barbara');cookie=(c&&(c.mlCookie||c.mlLinkbuilderCookie))||'';}catch(e){}
+console.log('[preco-v16] catalogo='+catalogo+' item='+item+' cookie='+(cookie?'sim':'nao'));
+var preco=0,fonte='';
+var apis=[];
+if(catalogo){apis.push('https://api.mercadolibre.com/products/'+catalogo);apis.push('https://api.mercadolibre.com/products/'+catalogo+'/items');apis.push('https://api.mercadolibre.com/sites/MLB/search?catalog_product_id='+catalogo);}
+if(item)apis.push('https://api.mercadolibre.com/items/'+item);
+for(var i=0;i<apis.length&&!(preco>0);i++){
+var r=await fetch(apis[i],{headers:{'user-agent':'Mozilla/5.0','accept':'application/json','cookie':cookie}}).catch(function(){return null;});
+var t=r&&r.text?await r.text().catch(function(){return '';}) :'';
+var ps=precosJson(t);
+console.log('[preco-v16] api'+i+' status='+(r&&r.status)+' bytes='+String(t).length+' precos='+JSON.stringify(ps.slice(0,8))+' inicio='+JSON.stringify(String(t).slice(0,120)));
+if(r&&r.status===200&&ps.length){preco=ps[0];fonte='api-oficial';}
+}
+if(!(preco>0)&&typeof buscarHub==='function'){
+var termos=['iPhone Air 512 GB','iPhone Air','Air 512 GB Dourado'];
+for(var j=0;j<termos.length&&!(preco>0);j++){
+try{var cands=await buscarHub(termos[j],cookie,fetch);var arr=Array.isArray(cands)?cands:(cands&&cands.produtos)||[];
+console.log('[preco-v16] hub termo'+j+' candidatos='+arr.length+' titulos='+JSON.stringify(arr.slice(0,3).map(function(p){return (p.titulo||p.nome)+'|'+p.preco;})));
+var match=arr.find(function(p){var tt=String(p.titulo||p.nome||'');return /iphone\s*air/i.test(tt)&&/512/.test(tt)&&Number(p.preco)>0;});
+if(match){preco=Number(match.preco);fonte='hub';prod.precoAntigo=match.precoAntigo||prod.precoAntigo;}}
+catch(e){console.log('[preco-v16] hub termo'+j+' erro='+String(e&&e.message||e).slice(0,100));}
+}}
+if(!(preco>0)){
+var uas=['WhatsApp/2.0','Twitterbot/1.0','facebookexternalhit/1.1'];
+for(var k=0;k<uas.length&&!(preco>0);k++){
+var r2=await fetch(destino,{redirect:'follow',headers:{'user-agent':uas[k]}}).catch(function(){return null;});
+var h2=r2&&r2.text?await r2.text().catch(function(){return '';}) :'';
+var desc=(meta(h2,'og:description')||'')+' '+(meta(h2,'description')||'');
+var mm=desc.match(/R\$\s*([0-9.]+(?:,[0-9]{2})?)/);
+console.log('[preco-v16] social'+k+' status='+(r2&&r2.status)+' desc='+JSON.stringify(desc.slice(0,160)));
+if(mm){preco=parseFloat(mm[1].replace(/\./g,'').replace(',','.'));fonte='og-social';}
+}}
+console.log('[preco-v16] preco='+preco+' fonte='+fonte);
+if(preco>0){prod.preco=preco;delete prod.aviso;}
+return resultado;
+};
+if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
+})();
