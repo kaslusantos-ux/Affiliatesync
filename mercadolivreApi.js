@@ -611,3 +611,82 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v6: produto direto da pagina + Hub titulo encurtado */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  function tituloDoHtml(html) {
+    var s = String(html || '');
+    var re = /"(?:title|name|titulo)"\s*:\s*"([^"]{12,180})"/g;
+    var m;
+    while ((m = re.exec(s))) {
+      var t = m[1].replace(/\s*\|.*$/, '').trim();
+      if (t.length >= 12 && !/mercado\s*li[bp]re|verifica|conta|entrar/i.test(t) && /[a-zA-Z]{3,}\s+[a-zA-Z]{3,}/.test(t)) return t;
+    }
+    return '';
+  }
+  function precoDoHtml(html) {
+    var s = String(html || '');
+    var padroes = [/"price"\s*:\s*([0-9]+(?:\.[0-9]{1,2})?)/, /"amount"\s*:\s*([0-9]+(?:\.[0-9]{1,2})?)/, /R\$\s*([0-9.]+,[0-9]{2})/];
+    for (var i = 0; i < padroes.length; i++) {
+      var m = s.match(padroes[i]);
+      if (m) {
+        var v = String(m[1]).replace(/\.(?=[0-9]{3})/g, '').replace(',', '.');
+        var n = Number(v);
+        if (n > 0 && n < 100000) return n;
+      }
+    }
+    return 0;
+  }
+  function imagemDoHtml(html) {
+    var m = String(html || '').match(/https:\/\/http2\.mlstatic\.com\/[^"'\\ ]+\.(?:jpg|webp|png)/i);
+    return m ? m[0] : null;
+  }
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetchFn).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var buscar = fetchFn || fetch;
+    var cookie = (opcoes && opcoes.cookie) || '';
+    var headers = typeof headersNavegador === 'function' ? headersNavegador(cookie) : { cookie: cookie };
+    var resp = await buscar(link, { redirect: 'follow', headers: headers }).catch(function () { return null; });
+    var final = resp && resp.url ? resp.url : '';
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var texto = final + ' ' + String(html || '').slice(0, 300000);
+    try { texto = decodeURIComponent(texto); } catch (e) {}
+    var catalogo = (texto.match(/\/p\/(MLB\d+)/i) || [])[1] || null;
+    var urlCatalogo = catalogo ? 'https://www.mercadolivre.com.br/p/' + catalogo : link;
+    if (catalogo) {
+      var r = await buscar(urlCatalogo, { redirect: 'follow', headers: headers }).catch(function () { return null; });
+      var h = r && r.text ? await r.text().catch(function () { return ''; }) : '';
+      if (h && h.length > String(html || '').length) html = h;
+    }
+    var titulo = tituloDoHtml(html);
+    var preco = precoDoHtml(html);
+    console.log('[catalogo-v6] titulo=' + JSON.stringify(titulo) + ' preco=' + preco);
+    if (titulo && typeof buscarHubAfiliadosMl === 'function') {
+      var termos = [titulo, titulo.split(/\s+/).slice(0, 6).join(' '), titulo.split(/\s+/).slice(0, 4).join(' ')];
+      for (var i = 0; i < termos.length; i++) {
+        var hub = await buscarHubAfiliadosMl(termos[i], 10, opcoes, fetchFn).catch(function () { return null; });
+        var itens = hub && Array.isArray(hub.produtos) ? hub.produtos : (Array.isArray(hub) ? hub : []);
+        var escolhido = itens.filter(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })[0];
+        console.log('[catalogo-v6] hub termo' + i + ' candidatos=' + itens.length);
+        if (escolhido) return { produtos: [escolhido], produto: escolhido };
+      }
+    }
+    if (titulo && preco > 0) {
+      var produto = { titulo: titulo, nome: titulo, preco: preco, imagem: imagemDoHtml(html), link: urlCatalogo, urlOriginal: urlCatalogo, marketplace: 'mercadolivre', id: catalogo };
+      if (typeof gerarLinkAfiliadoMl === 'function') {
+        var links = await gerarLinkAfiliadoMl([urlCatalogo], opcoes, fetchFn).catch(function () { return null; });
+        var gerado = links && (links[urlCatalogo] || links[0]);
+        if (gerado) produto.link = gerado;
+        console.log('[catalogo-v6] linkbuilder=' + (gerado ? 'sim' : 'nao'));
+      }
+      return { produtos: [produto], produto: produto };
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
