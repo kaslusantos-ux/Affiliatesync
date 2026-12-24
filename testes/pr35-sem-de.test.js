@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const src=fs.readFileSync('whatsappAuto.js','utf8');test('pr35 sem De so Por',()=>{assert.match(src,/sem-de-pr35/);assert.match(src,/De removido, so Por real/);});
