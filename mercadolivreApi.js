@@ -1260,3 +1260,48 @@ if(melhor&&melhorScore>=0.5)return melhor.antigo;
 }
 return 0;
 };
+
+/* Preco catalogo v19 OAuth oficial */
+(function(){
+var orig=module.exports.produtoPorLinkMl;
+if(typeof orig!=='function')return;
+function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];for(var i=0;i<tags.length;i++){if(tags[i].indexOf(prop)>=0){var m=tags[i].match(/content\s*=\s*"([^"]+)"/i);if(m)return m[1].replace(/&amp;/g,'&');}}return null;}
+function acharPreco(obj,prof){
+if(!obj||typeof obj!=='object'||prof>6)return 0;
+var diretos=['price','sale_price','amount'];
+for(var i=0;i<diretos.length;i++){var v=Number(obj[diretos[i]]);if(v>50&&v<100000)return v;}
+if(obj.buy_box_winner){var b=acharPreco(obj.buy_box_winner,prof+1);if(b)return b;}
+var chaves=Object.keys(obj);
+for(var j=0;j<chaves.length;j++){var val=obj[chaves[j]];if(val&&typeof val==='object'){var r=acharPreco(val,prof+1);if(r)return r;}}
+return 0;
+}
+module.exports.produtoPorLinkMl=async function(link,opcoes,fetchFn){
+var resultado=await orig(link,opcoes,fetch).catch(function(){return null;});
+var lista=resultado&&Array.isArray(resultado.produtos)?resultado.produtos:[];
+var prod=lista[0];
+if(!prod||Number(prod.preco)>0)return resultado;
+var token='';
+try{token=typeof obterToken==='function'?await obterToken(process.env,fetch):(process.env.MERCADOLIVRE_ACCESS_TOKEN||'');}catch(e){console.log('[preco-oauth] token erro='+String(e&&e.message||e).slice(0,100));}
+console.log('[preco-oauth] token='+(token?'sim':'nao'));
+if(!token)return resultado;
+var resp=await fetch(link,{redirect:'follow',headers:{'user-agent':'facebookexternalhit/1.1'}}).catch(function(){return null;});
+var html=resp&&resp.text?await resp.text().catch(function(){return '';}) :'';
+var destino=meta(html,'og:url')||prod.link||link;
+var texto=destino+' '+html;try{texto=decodeURIComponent(texto);}catch(e){}
+var catalogo=(texto.match(/\/p\/(MLB\d+)/i)||[])[1]||null;
+var item=(texto.match(/(?:wid|item_id)[:=](MLB\d+)/i)||[])[1]||null;
+console.log('[preco-oauth] catalogo='+catalogo+' item='+item);
+var apis=[];
+if(catalogo){apis.push('https://api.mercadolibre.com/products/'+catalogo);apis.push('https://api.mercadolibre.com/products/'+catalogo+'/items');apis.push('https://api.mercadolibre.com/sites/MLB/search?catalog_product_id='+catalogo);}
+if(item)apis.push('https://api.mercadolibre.com/items/'+item);
+for(var i=0;i<apis.length;i++){
+var r=await fetch(apis[i],{headers:{'Authorization':'Bearer '+token,'accept':'application/json'}}).catch(function(){return null;});
+var t=r&&r.text?await r.text().catch(function(){return '';}) :'';
+var preco=0;try{preco=acharPreco(JSON.parse(t),0);}catch(e){}
+console.log('[preco-oauth] api'+i+' status='+(r&&r.status)+' preco='+preco);
+if(r&&r.status===200&&preco>0){prod.preco=preco;delete prod.aviso;return resultado;}
+}
+return resultado;
+};
+if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
+})();
