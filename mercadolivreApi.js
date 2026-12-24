@@ -465,3 +465,37 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v3: seguir redirect e passar URL de catalogo ao expansor */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetchFn).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    var ok = lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); });
+    if (ok) return resultado;
+    var buscar = fetchFn || fetch;
+    var cookie = (opcoes && (opcoes.cookie || opcoes.mlCookie)) || '';
+    var headers = { 'user-agent': 'facebookexternalhit/1.1', 'accept-language': 'pt-BR' };
+    if (cookie) headers.cookie = cookie;
+    var resp = await buscar(link, { redirect: 'follow', headers: headers }).catch(function () { return null; });
+    var final = resp && resp.url ? resp.url : '';
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var texto = final + ' ' + String(html || '').slice(0, 200000);
+    try { texto = decodeURIComponent(texto); } catch (e) {}
+    try { texto = decodeURIComponent(texto); } catch (e) {}
+    var catalogo = (texto.match(/\/p\/(MLB\d+)/i) || [])[1] || null;
+    var item = (texto.match(/[?&#](?:wid|item_id)[:=](MLB\d+)/i) || [])[1] || null;
+    console.log('[catalogo-v3] final=' + (final ? 'sim' : 'nao') + ' catalogo=' + (catalogo || '-') + ' item=' + (item || '-'));
+    if (catalogo) {
+      var urlCatalogo = 'https://www.mercadolivre.com.br/p/' + catalogo + (item ? '?wid=' + item : '');
+      var r2 = await orig(urlCatalogo, opcoes, fetchFn).catch(function () { return null; });
+      var lista2 = r2 && Array.isArray(r2.produtos) ? r2.produtos : [];
+      if (lista2.some(function (p) { return Number(p.preco || 0) > 0; })) return r2;
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
