@@ -776,3 +776,32 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v9: extrair destino da pagina intermediaria meli.la */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetch).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var cookie = (opcoes && opcoes.cookie) || '';
+    var headers = typeof headersNavegador === 'function' ? headersNavegador(cookie) : { cookie: cookie };
+    var resp = await fetch(link, { redirect: 'follow', headers: headers }).catch(function () { return null; });
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var texto = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+    var urls = texto.match(/https?:\/\/[^"'\\ <>]+/g) || [];
+    console.log('[catalogo-v9] status=' + (resp && resp.status) + ' final=' + (resp && resp.url ? resp.url.slice(0, 160) : '-') + ' urls=' + JSON.stringify(urls.slice(0, 8)).slice(0, 800));
+    for (var i = 0; i < urls.length; i++) {
+      var u = urls[i];
+      if (!/mercadolivre|meli\.la/i.test(u) || u === link) continue;
+      var r = await orig(u, opcoes, fetch).catch(function () { return null; });
+      var itens = r && Array.isArray(r.produtos) ? r.produtos : [];
+      console.log('[catalogo-v9] tentativa' + i + ' produtos=' + itens.length);
+      if (itens.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return r;
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
