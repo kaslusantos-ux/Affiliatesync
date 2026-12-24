@@ -884,3 +884,70 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v12: preco real da pagina catalogo/lista/item */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  function meta(html, prop) {
+    var tags = String(html || '').match(/<meta[^>]+>/gi) || [];
+    for (var i = 0; i < tags.length; i++) {
+      if (tags[i].indexOf(prop) >= 0) {
+        var m = tags[i].match(/content\s*=\s*"([^"]+)"/i);
+        if (m) return m[1].replace(/&amp;/g, '&');
+      }
+    }
+    return null;
+  }
+  function precosDoHtml(html) {
+    var s = String(html || '');
+    var achados = [];
+    var re = /"(?:price|amount|value)"\s*:\s*([0-9]{3,}(?:\.[0-9]{1,2})?)/g;
+    var m;
+    while ((m = re.exec(s)) && achados.length < 40) achados.push(Number(m[1]));
+    var re2 = /R\$\s*([0-9.]+,[0-9]{2})/g;
+    while ((m = re2.exec(s)) && achados.length < 60) achados.push(Number(m[1].replace(/\./g, '').replace(',', '.')));
+    return achados.filter(function (n) { return n > 10 && n < 100000; });
+  }
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetch).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var resp = await fetch(link, { redirect: 'follow', headers: { 'user-agent': 'facebookexternalhit/1.1' } }).catch(function () { return null; });
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var titulo = (meta(html, 'og:title') || '').replace(/\s*\|.*$/, '').trim();
+    var imagem = meta(html, 'og:image');
+    var destino = meta(html, 'og:url') || '';
+    var texto = destino + ' ' + String(html || '');
+    try { texto = decodeURIComponent(texto); } catch (e) {}
+    var catalogo = (texto.match(/\/p\/(MLB\d+)/i) || [])[1] || null;
+    var item = (texto.match(/[?&#](?:wid|item_id)[:=](MLB\d+)/i) || [])[1] || null;
+    var cookie = (opcoes && opcoes.cookie) || '';
+    var headers = typeof headersNavegador === 'function' ? headersNavegador(cookie) : { cookie: cookie };
+    var urls = [];
+    if (catalogo) urls.push('https://www.mercadolivre.com.br/p/' + catalogo + (item ? '?wid=' + item : ''));
+    if (catalogo) urls.push('https://lista.mercadolivre.com.br/' + catalogo);
+    if (item) urls.push('https://produto.mercadolivre.com.br/' + item.replace(/^MLB/, 'MLB-') + '-_JM');
+    var preco = 0;
+    for (var i = 0; i < urls.length && !(preco > 0); i++) {
+      var r = await fetch(urls[i], { redirect: 'follow', headers: headers }).catch(function () { return null; });
+      var h = r && r.text ? await r.text().catch(function () { return ''; }) : '';
+      var precos = precosDoHtml(h);
+      console.log('[catalogo-v12] url' + i + ' bytes=' + String(h || '').length + ' precos=' + JSON.stringify(precos.slice(0, 12)));
+      if (precos.length) preco = Math.min.apply(null, precos);
+      if (!imagem) {
+        var mi = String(h || '').match(/https:\/\/http2\.mlstatic\.com\/[^"'\\ ]+\.(?:jpg|webp|png)/i);
+        if (mi) imagem = mi[0];
+      }
+    }
+    console.log('[catalogo-v12] titulo=' + JSON.stringify(titulo) + ' preco=' + preco);
+    if (titulo && preco > 0) {
+      var urlCatalogo = catalogo ? 'https://www.mercadolivre.com.br/p/' + catalogo + (item ? '?wid=' + item : '') : (destino || link);
+      var produto = { titulo: titulo, nome: titulo, preco: preco, imagem: imagem, link: urlCatalogo, urlOriginal: urlCatalogo, marketplace: 'mercadolivre', id: item || catalogo };
+      return { produtos: [produto], produto: produto };
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
