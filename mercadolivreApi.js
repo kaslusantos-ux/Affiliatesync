@@ -1078,3 +1078,37 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v15: devolver titulo/foto/link mesmo sem preco (sem inventar) */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  function meta(html, prop) {
+    var tags = String(html || '').match(/<meta[^>]+>/gi) || [];
+    for (var i = 0; i < tags.length; i++) {
+      if (tags[i].indexOf(prop) >= 0) {
+        var m = tags[i].match(/content\s*=\s*"([^"]+)"/i);
+        if (m) return m[1].replace(/&amp;/g, '&');
+      }
+    }
+    return null;
+  }
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetch).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return p.titulo || p.nome; })) return resultado;
+    var resp = await fetch(link, { redirect: 'follow', headers: { 'user-agent': 'facebookexternalhit/1.1' } }).catch(function () { return null; });
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var titulo = (meta(html, 'og:title') || '').replace(/\s*\|.*$/, '').trim();
+    var imagem = meta(html, 'og:image');
+    var destino = meta(html, 'og:url') || link;
+    console.log('[catalogo-v15] titulo=' + JSON.stringify(titulo) + ' imagem=' + (imagem ? 'sim' : 'nao'));
+    if (titulo) {
+      var produto = { titulo: titulo, nome: titulo, preco: null, imagem: imagem, link: destino, urlOriginal: destino, marketplace: 'mercadolivre', aviso: 'Preco nao retornado pelo Mercado Livre para este link de catalogo; conferir no Hub.' };
+      return { produtos: [produto], produto: produto };
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
