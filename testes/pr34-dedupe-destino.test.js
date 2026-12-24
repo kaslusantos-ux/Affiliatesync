@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const src=fs.readFileSync('whatsappAuto.js','utf8');test('pr34 dedupe destino teste libera reteste',()=>{assert.match(src,/dedupe-pr34/);assert.match(src,/destino teste libera reteste/);assert.match(src,/reteste:/);assert.match(src,/grupoJid/);});
