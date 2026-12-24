@@ -1198,3 +1198,33 @@ return resultado;
 };
 if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
 })();
+
+/* Preco catalogo v18: lista direta polycards */
+(function(){
+var orig=module.exports.produtoPorLinkMl;
+if(typeof orig!=='function')return;
+module.exports.produtoPorLinkMl=async function(link,opcoes,fetchFn){
+var resultado=await orig(link,opcoes,fetch).catch(function(){return null;});
+var lista=resultado&&Array.isArray(resultado.produtos)?resultado.produtos:[];
+var prod=lista[0];
+if(!prod||Number(prod.preco)>0)return resultado;
+var titulo=String(prod.titulo||prod.nome||'');
+var cred=null;try{cred=await require('./credenciaisUsuario').obterAsync((opcoes&&opcoes.usuario)||'lucas-barbara');}catch(e){}
+var cookie=(cred&&(cred.mlCookie||cred.mlLinkbuilderCookie))||'';
+console.log('[preco-v18] headers='+(typeof headersAfiliadosMl)+' extrair='+(typeof extrairPolycardsMl));
+var slugs=['iphone-air-512-gb','iphone-air','apple-iphone-air-512-gb'];
+for(var j=0;j<slugs.length;j++){
+var url='https://lista.mercadolivre.com.br/'+slugs[j];
+var headers=typeof headersAfiliadosMl==='function'?headersAfiliadosMl(cookie):{'user-agent':'Mozilla/5.0','cookie':cookie};
+var r=await fetch(url,{headers:headers,redirect:'follow'}).catch(function(){return null;});
+var html=r&&r.text?await r.text().catch(function(){return '';}) :'';
+var cards=[];try{cards=typeof extrairPolycardsMl==='function'?extrairPolycardsMl(html):[];}catch(e){console.log('[preco-v18] extrair erro='+String(e&&e.message||e).slice(0,100));}
+console.log('[preco-v18] slug'+j+' status='+(r&&r.status)+' bytes='+String(html).length+' cards='+cards.length+' amostra='+JSON.stringify(cards.slice(0,5).map(function(p){return (p.titulo||p.nome)+'|'+p.preco;})));
+var match=cards.find(function(p){var tt=String(p.titulo||p.nome||'');return /iphone\s*air/i.test(tt)&&/512/.test(tt)&&Number(p.preco)>0;});
+if(match){prod.preco=Number(match.preco);if(match.precoAntigo)prod.precoAntigo=match.precoAntigo;delete prod.aviso;console.log('[preco-v18] preco='+prod.preco+' fonte=lista');return resultado;}
+}
+console.log('[preco-v18] sem preco lista');
+return resultado;
+};
+if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
+})();
