@@ -707,3 +707,34 @@ return payload;
 };
 if(typeof module!=='undefined'&&module.exports)module.exports.montarPayloadOferta=montarPayloadOferta;
 })();
+
+/* v25 trava final sendMessage De/Por uma vez, linhas separadas */
+(function(){
+function limparFinal(t){
+if(typeof t!=='string'||!t)return t;
+var antes=t;
+t=t.replace(/~De:\s*(R\$\s*[0-9.]+(?:,[0-9]{2})?)~\s*\*Por:\s*(R\$\s*[0-9.]+(?:,[0-9]{2})?)\*/g,'~De $1~\nPor $2');
+var deVisto=0,porVisto=0;
+t=t.replace(/~?\*?De:?\s+R\$\s*[0-9.]+(?:,[0-9]{2})?~?\*?/g,function(m){deVisto++;return deVisto===1?m:'';});
+t=t.replace(/\*?Por:?\s*\*?R\$\s*[0-9.]+(?:,[0-9]{2})?!?\*?/g,function(m){porVisto++;return porVisto===1?m:'';});
+t=t.replace(/(~[^~\n]*De[^~\n]*~)[ \t]+(\*?Por)/g,'$1\n$2');
+t=t.replace(/[ \t]+\n/g,'\n').replace(/\n{3,}/g,'\n\n').replace(/[ \t]{2,}/g,' ');
+console.log('[de-por-v25] de='+deVisto+' por='+porVisto+' mudou='+(t!==antes?'sim':'nao'));
+return t;
+}
+function instalar(){
+try{
+if(typeof sock==='undefined'||!sock||typeof sock.sendMessage!=='function')return;
+if(sock.__dedupeV25)return;
+var origSend=sock.sendMessage.bind(sock);
+sock.sendMessage=async function(jid,conteudo,opcoes){
+try{if(conteudo&&typeof conteudo.text==='string')conteudo.text=limparFinal(conteudo.text);if(conteudo&&typeof conteudo.caption==='string')conteudo.caption=limparFinal(conteudo.caption);}catch(e){console.log('[de-por-v25] erro='+String(e&&e.message||e).slice(0,100));}
+return origSend(jid,conteudo,opcoes);
+};
+sock.__dedupeV25=true;
+console.log('[de-por-v25] trava final instalada');
+}catch(e){}
+}
+instalar();
+var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unref();
+})();
