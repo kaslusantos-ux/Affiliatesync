@@ -1305,3 +1305,6 @@ return resultado;
 };
 if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
 })();
+
+/* OAuth aliases CLIENTE_ID/SECRET Render */
+configuracao=function(env){env=env||process.env;return{clientId:env.MERCADOLIVRE_CLIENT_ID||env.MERCADOLIVRE_CLIENTE_ID||'',clientSecret:env.MERCADOLIVRE_CLIENT_SECRET||env.MERCADOLIVRE_CLIENTE_SECRET||'',accessToken:env.MERCADOLIVRE_ACCESS_TOKEN||'',refreshToken:env.MERCADOLIVRE_REFRESH_TOKEN||'',siteId:env.MERCADOLIVRE_SITE_ID||'MLB'};};
