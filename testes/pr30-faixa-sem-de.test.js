@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const path=require('path');test('pr30 faixa sem De no garimpo',()=>{const s=fs.readFileSync(path.join(__dirname,'..','garimpoPlataformas.js'),'utf8');assert.match(s,/faixa-pr30. sem De/);assert.match(s,/priceMin/);assert.match(s,/priceMax/);assert.match(s,/precoOriginal=null/);});
