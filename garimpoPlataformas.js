@@ -9,10 +9,10 @@ const plat=String((req.body&&req.body.plataforma)||"").toLowerCase();
 const termo=String((req.body&&req.body.termo)||"").trim();
 if(plat!=="mercadolivre")return next();
 try{
-const c=await cred.obterCredenciais(req,"mercadolivre");
+const c=await cred.obterAsync(req.usuario||req.user||"lucas-barbara");
 let produtos;
-if(/meli\.la|mercadolivre\.com\.br\/sec\//i.test(termo))produtos=[await ml.produtoPorLinkMl(termo,{cookie:c.cookie,etiqueta:c.etiqueta})];
-else produtos=await ml.buscarProdutos(termo,{cookie:c.cookie,etiqueta:c.etiqueta,limite:18});
+if(/meli\.la|mercadolivre\.com\.br\/sec\//i.test(termo))produtos=[await ml.produtoPorLinkMl(termo,{cookie:c.mlCookie,etiqueta:c.mlEtiqueta})];
+else produtos=await ml.buscarProdutos(termo,{cookie:c.mlCookie,etiqueta:c.mlEtiqueta,limite:18});
 const ordenados=garimpoRelevancia.ordenarGarimpo(produtos,termo);
 console.log('[garimpo-ml] precoAntigo0='+((ordenados[0]&&ordenados[0].precoAntigo)||0));
 return res.json({ok:true,produtos:ordenados.map(p=>normComAntigo(p,"mercadolivre"))});
