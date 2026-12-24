@@ -805,3 +805,33 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v10: meli.la com UA social sem cookie */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetch).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var uas = ['facebookexternalhit/1.1', 'WhatsApp/2.0', 'Twitterbot/1.0', 'Mozilla/5.0 (compatible; Googlebot/2.1)'];
+    for (var i = 0; i < uas.length; i++) {
+      var resp = await fetch(link, { redirect: 'follow', headers: { 'user-agent': uas[i], 'accept-language': 'pt-BR' } }).catch(function () { return null; });
+      var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+      var texto = String(html || '').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+      var urls = texto.match(/https?:\/\/[^"'\\ <>]+/g) || [];
+      console.log('[catalogo-v10] ua' + i + ' status=' + (resp && resp.status) + ' final=' + (resp && resp.url ? resp.url.slice(0, 160) : '-') + ' bytes=' + String(html || '').length + ' urls=' + JSON.stringify(urls.slice(0, 6)).slice(0, 700));
+      var candidatos = [];
+      if (resp && resp.url && resp.url !== link) candidatos.push(resp.url);
+      urls.forEach(function (u) { if (/mercadolivre/i.test(u)) candidatos.push(u); });
+      for (var j = 0; j < candidatos.length; j++) {
+        var r = await orig(candidatos[j], opcoes, fetch).catch(function () { return null; });
+        var itens = r && Array.isArray(r.produtos) ? r.produtos : [];
+        if (itens.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return r;
+      }
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
