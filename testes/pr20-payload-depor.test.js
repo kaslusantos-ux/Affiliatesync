@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');test('PR20 payload final De/Por',()=>{const w=fs.readFileSync('whatsappAuto.js','utf8');const h=fs.readFileSync('public/index.html','utf8');assert.match(w,/payload-depor-pr20/);assert.match(w,/__corrigirDePorPr20/);assert.match(h,/pr20-envio-campos-automaticos/)});
