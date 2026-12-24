@@ -499,3 +499,57 @@ function meta(html,prop){var tags=String(html||'').match(/<meta[^>]+>/gi)||[];fo
   };
   if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
 })();
+
+/* Catalogo v4: titulo/preco do HTML/JSON da pagina quando OG vem generico */
+(function () {
+  var orig = module.exports.produtoPorLinkMl;
+  if (typeof orig !== 'function') return;
+  function limparTitulo(t) {
+    t = String(t || '').replace(/\\u002F/g, '/').replace(/\s*\|.*$/, '').trim();
+    if (t.length < 12 || t.length > 180) return '';
+    if (/mercado\s*li[bp]re|verifica|conta|entrar|cookie|privacidade/i.test(t)) return '';
+    if (!/[a-zA-Z]{3,}\s+[a-zA-Z]{3,}/.test(t)) return '';
+    return t;
+  }
+  function tituloDoHtml(html) {
+    var s = String(html || '');
+    var candidatos = [];
+    var re = /"(?:title|name|titulo|product_name|item_title)"\s*:\s*"([^"]{12,180})"/g;
+    var m;
+    while ((m = re.exec(s)) && candidatos.length < 80) candidatos.push(m[1]);
+    var mt = s.match(/<title[^>]*>([^<]{12,180})<\/title>/i);
+    if (mt) candidatos.unshift(mt[1]);
+    for (var i = 0; i < candidatos.length; i++) {
+      var t = limparTitulo(candidatos[i]);
+      if (t) return t;
+    }
+    return '';
+  }
+  module.exports.produtoPorLinkMl = async function (link, opcoes, fetchFn) {
+    var resultado = await orig(link, opcoes, fetchFn).catch(function () { return null; });
+    var lista = resultado && Array.isArray(resultado.produtos) ? resultado.produtos : [];
+    if (lista.some(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })) return resultado;
+    var buscar = fetchFn || fetch;
+    var cookie = (opcoes && (opcoes.cookie || opcoes.mlCookie)) || '';
+    var headers = { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36', 'accept-language': 'pt-BR' };
+    if (cookie) headers.cookie = cookie;
+    var resp = await buscar(link, { redirect: 'follow', headers: headers }).catch(function () { return null; });
+    var final = resp && resp.url ? resp.url : '';
+    var html = resp && resp.text ? await resp.text().catch(function () { return ''; }) : '';
+    var texto = final + ' ' + String(html || '').slice(0, 300000);
+    try { texto = decodeURIComponent(texto); } catch (e) {}
+    var catalogo = (texto.match(/\/p\/(MLB\d+)/i) || [])[1] || null;
+    var titulo = tituloDoHtml(html);
+    console.log('[catalogo-v4] bytes=' + String(html || '').length + ' catalogo=' + (catalogo || '-') + ' titulo=' + (titulo ? 'sim' : 'nao'));
+    if (titulo && typeof buscarHubAfiliadosMl === 'function') {
+      var hub = await buscarHubAfiliadosMl(titulo, 10, opcoes, fetchFn).catch(function () { return null; });
+      var itens = hub && Array.isArray(hub.produtos) ? hub.produtos : (Array.isArray(hub) ? hub : []);
+      var escolhido = itens.filter(function (p) { return Number(p.preco || 0) > 0 && (p.titulo || p.nome); })[0];
+      console.log('[catalogo-v4] hub candidatos=' + itens.length);
+      if (escolhido) return { produtos: [escolhido], produto: escolhido };
+    }
+    if (resultado) return resultado;
+    throw new Error('Nao foi possivel expandir o link do Mercado Livre agora.');
+  };
+  if (typeof produtoPorLinkMl !== 'undefined') produtoPorLinkMl = module.exports.produtoPorLinkMl;
+})();
