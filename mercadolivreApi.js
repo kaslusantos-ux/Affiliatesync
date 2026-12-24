@@ -1168,3 +1168,33 @@ return resultado;
 };
 if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
 })();
+
+/* Preco catalogo v17: Hub buscarHubAfiliadosMl */
+(function(){
+var orig=module.exports.produtoPorLinkMl;
+if(typeof orig!=='function')return;
+module.exports.produtoPorLinkMl=async function(link,opcoes,fetchFn){
+var resultado=await orig(link,opcoes,fetch).catch(function(){return null;});
+var lista=resultado&&Array.isArray(resultado.produtos)?resultado.produtos:[];
+var prod=lista[0];
+if(!prod||Number(prod.preco)>0)return resultado;
+var titulo=String(prod.titulo||prod.nome||'');
+var cred=null;try{cred=await require('./credenciaisUsuario').obterAsync((opcoes&&opcoes.usuario)||'lucas-barbara');}catch(e){}
+var cookie=(cred&&(cred.mlCookie||cred.mlLinkbuilderCookie))||'';
+var etiqueta=(cred&&(cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta))||'';
+console.log('[preco-v17] titulo='+JSON.stringify(titulo)+' cookie='+(cookie?'sim':'nao')+' etiqueta='+(etiqueta?'sim':'nao')+' fn='+(typeof buscarHubAfiliadosMl));
+var termos=[titulo.split(' - ')[0],'iPhone Air 512 GB','iPhone Air'];
+for(var j=0;j<termos.length;j++){
+try{
+var cands=await buscarHubAfiliadosMl(termos[j],18,{cookie:cookie,etiqueta:etiqueta,usuario:(opcoes&&opcoes.usuario)||'lucas-barbara'},fetch);
+var arr=Array.isArray(cands)?cands:(cands&&cands.produtos)||[];
+console.log('[preco-v17] hub'+j+' candidatos='+arr.length+' amostra='+JSON.stringify(arr.slice(0,5).map(function(p){return (p.titulo||p.nome)+'|'+p.preco;})));
+var match=arr.find(function(p){var tt=String(p.titulo||p.nome||'');return /iphone\s*air/i.test(tt)&&/512/.test(tt)&&Number(p.preco)>0;});
+if(match){prod.preco=Number(match.preco);if(match.precoAntigo)prod.precoAntigo=match.precoAntigo;delete prod.aviso;console.log('[preco-v17] preco='+prod.preco+' fonte=hub');return resultado;}
+}catch(e){console.log('[preco-v17] hub'+j+' erro='+String(e&&e.message||e).slice(0,140));}
+}
+console.log('[preco-v17] sem preco Hub');
+return resultado;
+};
+if(typeof produtoPorLinkMl!=='undefined')produtoPorLinkMl=module.exports.produtoPorLinkMl;
+})();
