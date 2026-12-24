@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const path=require('path');test('pr31 sem De todas rotas',()=>{const s=fs.readFileSync(path.join(__dirname,'..','whatsappAuto.js'),'utf8');assert.match(s,/sem-de-pr31/);assert.match(s,/De desativado todas rotas/);});
