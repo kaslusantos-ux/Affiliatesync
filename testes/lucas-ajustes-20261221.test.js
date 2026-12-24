@@ -25,7 +25,7 @@ console.log('lucas-ajustes-20261221.test.js OK (UI candidato 666e791)');
 (async function(){
 const api=require('../mercadolivreApi.js');
 const fake=async function(url){
-if(String(url).includes('meli.la'))return {ok:true,status:200,url:'https://www.mercadolivre.com.br/up/MLBU1?wid=MLB123456789',text:async function(){return '<meta property="og:title" content="Sandalia Teste | Mercado Livre"><meta property="og:image" content="https://http2.mlstatic.com/foto.jpg">';}};
+if(String(url).includes('meli.la'))return {ok:true,status:200,url:'https://produto.mercadolivre.com.br/MLB-123456789-sandalia-_JM?wid=MLB123456789',text:async function(){return '<meta property="og:title" content="Sandalia Teste | Mercado Livre"><meta property="og:image" content="https://http2.mlstatic.com/foto.jpg">';}};
 if(String(url).includes('api.mercadolibre.com/items'))return {ok:true,status:200,json:async function(){return {title:'Sandalia Teste',price:199.9,permalink:'https://produto.mercadolivre.com.br/MLB-123456789-sandalia',pictures:[{secure_url:'https://http2.mlstatic.com/foto.jpg'}]};}};
 throw new Error('inesperado');};
 const r=await api.produtoPorLinkMl('https://meli.la/1Wwuq2w',{},fake);

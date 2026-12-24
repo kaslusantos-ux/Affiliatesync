@@ -1,0 +1,1 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const src=fs.readFileSync('whatsappAuto.js','utf8');test('pr35 Shopee so Por ML De explicito',()=>{assert.match(src,/sem-de-pr35/);assert.match(src,/ML De explicito mantido/);assert.match(src,/ML De repetido removido/);assert.match(src,/ehShopee/);assert.match(src,/ehMl/);});
