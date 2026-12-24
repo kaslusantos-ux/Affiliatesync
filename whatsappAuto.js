@@ -600,3 +600,34 @@ function normV19(s){return String(s||'').toLowerCase().normalize('NFD').replace(
 function aplicarDeV19(payload){if(!payload||typeof payload.text!=='string'||!ofertaAtualV19)return;var o=ofertaAtualV19;var preco=Number(o.preco||o.precoAtual||o.price||0)||0;var antigo=Number(o.precoAntigo||o.precoOriginal||o.precoDe||0)||0;var cache=global.__dePorCacheMl||{};if(!(antigo>preco)){var candidatos=[o.link,o.linkAfiliado,o.url,o.urlOriginal,'titulo:'+normV19(o.titulo||o.nome||o.title)];for(var i=0;i<candidatos.length;i++){var v=Number(cache[String(candidatos[i]||'').trim()]||0);if(v>preco){antigo=v;break;}}}var temDe=/De R\$/.test(payload.text);console.log('[de-por-v19] precoAntigo='+antigo+' preco='+preco+' textoTemDe='+(temDe?'sim':'nao'));payload.text=payload.text.replace(/Por apenas:?/g,'Por:');if(antigo>preco&&preco>0&&!temDe){var linha='~De R$ '+antigo.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})+'~';if(/Por:?\s*\*?R\$/.test(payload.text))payload.text=payload.text.replace(/(Por:?\s*\*?R\$)/,linha+'\n\n$1');else payload.text=payload.text+'\n\n'+linha;console.log('[de-por-v19] inserido '+linha);}}
 enviarOfertaPreview=async function(){var args=Array.prototype.slice.call(arguments);ofertaAtualV19=args.length>=3?args[2]:args[0];var s=(typeof sock!=='undefined')?sock:null;if(s&&typeof s.sendMessage==='function'&&!s.__dePorV19){s.__dePorV19=true;var sendOrigV19=s.sendMessage.bind(s);s.sendMessage=async function(jid,payload,opts){try{aplicarDeV19(payload);}catch(e){console.log('[de-por-v19] erro '+(e&&e.message));}return sendOrigV19(jid,payload,opts);};}return origV19.apply(this,args);};
 if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
+
+/* v21 De/Por todas rotas ML: busca ativa preco anterior real antes do envio, formato 22:09 intacto */
+(function(){
+var origV21=enviarOfertaPreview;
+if(typeof origV21!=='function')return;
+enviarOfertaPreview=async function(){
+var args=Array.prototype.slice.call(arguments);
+try{
+var o=args.length>=3?args[2]:args[0];
+if(o&&typeof o==='object'){
+var titulo=o.titulo||o.nome||o.title||'';
+var preco=Number(o.preco||o.precoAtual||o.price||0)||0;
+var antigo=Number(o.precoAntigo||o.precoOriginal||o.precoDe||0)||0;
+var texto=String(o.mensagem||o.mensagemPreview||o.texto||'');
+var link=String(o.linkAfiliado||o.link||o.urlOriginal||'');
+var ehMl=/meli\.la|mercadolivre|mercadolibre/i.test(link)||/mercadolivre/i.test(String(o.marketplace||o.plataforma||''));
+console.log('[de-por-v21] titulo='+(titulo?'sim':'nao')+' preco='+preco+' antigo='+antigo+' ml='+(ehMl?'sim':'nao')+' textoTemDe='+( /De R\$/.test(texto)?'sim':'nao'));
+if(ehMl&&titulo&&preco>0&&!(antigo>preco)&&!/De R\$/.test(texto)){
+var ml=require('./mercadolivreApi');
+if(ml&&typeof ml.buscarPrecoAntigoReal==='function'){
+var achado=await ml.buscarPrecoAntigoReal(titulo,preco,o.usuario||'lucas-barbara');
+console.log('[de-por-v21] achado='+achado);
+if(achado>preco)o.precoAntigo=achado;
+}
+}
+}
+}catch(e){console.log('[de-por-v21] erro='+String(e&&e.message||e).slice(0,120));}
+return origV21.apply(this,args);
+};
+if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
+})();
