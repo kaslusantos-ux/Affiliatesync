@@ -558,3 +558,38 @@ return sendOrig(jid,payload,opts);
 return orig.apply(this,args);
 };
 if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
+
+/* Homologacao v18: De riscado precoAntigo real, Por normal, sem inventar */
+var origV18=enviarOfertaPreview;
+var ofertaAtualV18=null;
+function fmtMoedaV18(v){return 'R$ '+Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function aplicarDePorV18(payload){
+if(!payload||typeof payload.text!=='string'||!ofertaAtualV18)return;
+var o=ofertaAtualV18;
+var preco=Number(o.preco||o.precoAtual||0)||0;
+var antigo=Number(o.precoAntigo||o.precoOriginal||o.precoDe||0)||0;
+var temDe=/De R\$/.test(payload.text);
+console.log('[de-por-v18] precoAntigo='+antigo+' preco='+preco+' textoTemDe='+(temDe?'sim':'nao'));
+payload.text=payload.text.replace(/Por apenas /g,'Por ');
+if(antigo>preco&&preco>0&&!temDe){
+var linhaDe='~De '+fmtMoedaV18(antigo)+'~';
+if(/Por R\$/.test(payload.text))payload.text=payload.text.replace(/Por R\$/,linhaDe+'\nPor R$');
+else payload.text=payload.text+'\n'+linhaDe+'\nPor '+fmtMoedaV18(preco);
+console.log('[de-por-v18] inserido '+linhaDe);
+}
+}
+enviarOfertaPreview=async function(){
+var args=Array.prototype.slice.call(arguments);
+ofertaAtualV18=args.length>=3?args[2]:args[0];
+var s=(typeof sock!=='undefined')?sock:null;
+if(s&&typeof s.sendMessage==='function'&&!s.__dePorV18){
+s.__dePorV18=true;
+var sendOrigV18=s.sendMessage.bind(s);
+s.sendMessage=async function(jid,payload,opts){
+try{aplicarDePorV18(payload);}catch(e){console.log('[de-por-v18] erro '+(e&&e.message));}
+return sendOrigV18(jid,payload,opts);
+};
+}
+return origV18.apply(this,args);
+};
+if(typeof module!=='undefined'&&module.exports)module.exports.enviarOfertaPreview=enviarOfertaPreview;
