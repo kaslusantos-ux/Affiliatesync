@@ -1,7 +1,7 @@
 /* Testes Fase 1: preco, selos, filtros, ordenacao, CTA local, alerta. */
 const assert = require('assert');
 const R = require('../public/js/fase1-regras.js');
-assert.strictEqual(R.precoAntigo(80, 20), 100);
+assert.strictEqual(R.precoAntigo(80, 20), 0); // De nunca calculado do % OFF (Shopee so Por)
 assert.strictEqual(R.descontoPct(100, 80), 20);
 assert.strictEqual(R.economia(100, 80), 20);
 assert.strictEqual(R.seloPreco(90, []).estado, 'sem-historico');

@@ -20,9 +20,8 @@
     return { loja: 'Outra loja', oficial: false, manual: true };
   }
   function precoAntigo(preco, descontoPct) {
-    preco = numero(preco); descontoPct = numero(descontoPct);
-    if (preco <= 0 || descontoPct <= 0 || descontoPct >= 100) return 0;
-    return Math.round((preco / (1 - descontoPct / 100)) * 100) / 100;
+    /* Shopee: so Por real. De nunca calculado a partir do % OFF. */
+    return 0;
   }
   function descontoPct(antigo, atual) {
     antigo = numero(antigo); atual = numero(atual);
