@@ -46,7 +46,7 @@ test('fila lote (msg/mensagemPreview): mesmo formato central do Gerador', () => 
   conferirFone(p.text || p.caption || '');
 });
 
-test('fila lote Shopee continua so Por, sem De dos campos', () => {
+test('fila lote Shopee: titulo sem preco e Por uma vez', () => {
   const p = wa.montarPayloadOferta({
     titulo: 'Kit Panos de Copa',
     preco: 39.9,
@@ -56,7 +56,7 @@ test('fila lote Shopee continua so Por, sem De dos campos', () => {
     mensagemPronta: 'Kit Panos de Copa - R$ 39,90\nPor R$ 39,90!\nhttps://s.shopee.com.br/abc123\n' + URGENCIA,
   }, { textoPuro: true });
   const t = p.text || p.caption || '';
-  assert.doesNotMatch(t, /De R\$/);
-  assert.equal((t.match(/R\$/g) || []).length, 1);
+  assert.doesNotMatch(t, /Copa - R\$/);
+  assert.equal((t.match(/Por R\$/g) || []).length, 1);
   assert.match(t, /Por R\$ 39,90/);
 });

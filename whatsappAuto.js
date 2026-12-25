@@ -511,3 +511,39 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
 ;/*pr34 dedupe por destino: teste libera reteste, oficial mantem*/(function(){try{var __origChave=chaveDedupe;chaveDedupe=function(modo,grupoJid,oferta){try{var cfg=lerConfig();var nomes=[];if(cfg.grupoJid===grupoJid&&cfg.grupoNome)nomes.push(cfg.grupoNome);var idx=(cfg.gruposJids||[]).indexOf(grupoJid);if(idx>=0&&cfg.gruposNomes&&cfg.gruposNomes[idx])nomes.push(cfg.gruposNomes[idx]);try{(cacheGrupos.grupos||[]).forEach(function(g){if(g&&(g.id===grupoJid||g.jid===grupoJid)&&(g.nome||g.name))nomes.push(g.nome||g.name);});}catch(e){}var ehTeste=nomes.some(function(n){return /teste/i.test(String(n));});if(ehTeste){console.log('[dedupe-pr34] destino teste libera reteste nome='+nomes.join(','));return __origChave(modo,grupoJid,oferta)+':reteste:'+Date.now()+':'+Math.random().toString(36).slice(2,8);}}catch(e){console.log('[dedupe-pr34] erro='+(e&&e.message));}return __origChave(modo,grupoJid,oferta);};}catch(e){}})();
 
 ;/*pr35 decisao Lucas: cancelar De, so Por real*/(function(){function semDe35(t){var antes=t;var txt=String(t||'');var ehMl=/meli\.la|mercadolivre/i.test(txt);var ehShopee=/shopee/i.test(txt);if(ehMl&&!ehShopee){var mDe=txt.match(/De\s+R\$\s*([\d.,]+)/);var mLink=txt.match(/https?:\/\/\S+/);var chaveDe=mDe?mDe[1]:'';var linkDe=mLink?mLink[0]:'';global.__deMlPr35=global.__deMlPr35||{};if(chaveDe&&global.__deMlPr35[chaveDe]&&global.__deMlPr35[chaveDe]!==linkDe){console.log('[sem-de-pr35] ML De repetido removido de='+chaveDe);}else{if(chaveDe)global.__deMlPr35[chaveDe]=linkDe;console.log('[sem-de-pr35] ML De explicito mantido');return t;}}var out=String(t||'').split('\n').filter(function(l){return !/^\s*~?\*?De\s+R\$/.test(l);}).join('\n').replace(/\n{3,}/g,'\n\n');if(out!==antes)console.log('[sem-de-pr35] De removido, so Por real');return out;}function instalar35(){try{if(!sock||!sock.sendMessage||sock.__semDePr35Instalado)return;var orig=sock.sendMessage.bind(sock);var meu=async function(jid,content,opts){try{if(content&&typeof content.text==='string')content=Object.assign({},content,{text:semDe35(content.text)});if(content&&typeof content.caption==='string')content=Object.assign({},content,{caption:semDe35(content.caption)});}catch(e){}return orig(jid,content,opts);};sock.__semDePr35Instalado=true;sock.sendMessage=meu;}catch(e){}}var timer35=setInterval(instalar35,300);if(timer35.unref)timer35.unref();instalar35();})();
+
+/* Fila/lote formato central final (2026-12-25): camadas antigas depois do
+   formatador tiravam o riscado do De e o titulo voltava com preco na fila.
+   Ultima palavra e do ofertaFormato, igual ao Gerador. Sem enviar nada aqui. */
+;(function () {
+  var F = ofertaFormato;
+  function fmtOferta(o) {
+    if (Array.isArray(o)) { o.forEach(fmtOferta); return o; }
+    if (o && typeof o === 'object') {
+      F.aplicarFormatoOferta(o);
+      ['ofertas', 'itens', 'fila', 'pendentes', 'lote'].forEach(function (k) { if (Array.isArray(o[k])) o[k].forEach(fmtOferta); });
+      if (o.oferta && typeof o.oferta === 'object') fmtOferta(o.oferta);
+    }
+    return o;
+  }
+  var montarBase = module.exports.montarPayloadOferta;
+  if (typeof montarBase === 'function') module.exports.montarPayloadOferta = function (oferta, opcoes) {
+    fmtOferta(oferta);
+    return F.aplicarFormatoPayload(montarBase(oferta, opcoes), oferta);
+  };
+  var aplicarBase = module.exports.aplicarPreviewCompartilhado;
+  if (typeof aplicarBase === 'function') module.exports.aplicarPreviewCompartilhado = function (oferta, opcoes) {
+    fmtOferta(oferta);
+    var r = aplicarBase(oferta, opcoes);
+    if (r && r.payload) r.payload = F.aplicarFormatoPayload(r.payload, oferta);
+    return r;
+  };
+  ['enviarLote', 'enviarOfertaPreview'].forEach(function (nome) {
+    var orig = module.exports[nome];
+    if (typeof orig !== 'function') return;
+    module.exports[nome] = function () {
+      Array.prototype.slice.call(arguments).forEach(fmtOferta);
+      return orig.apply(this, arguments);
+    };
+  });
+})();

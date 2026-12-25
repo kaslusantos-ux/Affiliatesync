@@ -66,6 +66,7 @@ function formatarMensagemOferta(texto, opcoes) {
   const precoAtual = por ? por.valor : (solto ? solto.valor : 0);
   if (!de && op.ehMl && precoAtual > 0 && op.precoAntigo > precoAtual) de = { valor: op.precoAntigo, riscado: true };
   if (de && precoAtual > 0 && !(de.valor > precoAtual)) de = null;
+  if (de && (op.ehMl || /meli\.la|mercadolivre/i.test(link || ''))) de.riscado = true;
   const precos = [];
   const fmtTexto = (item) => item.texto ? 'R$ ' + (item.texto.indexOf(',') >= 0 ? item.texto : item.texto + ',00') : fmtPreco(item.valor);
   if (de) precos.push(de.riscado ? '~De ' + fmtTexto(de) + '~' : 'De ' + fmtTexto(de));
