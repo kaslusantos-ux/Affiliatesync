@@ -168,6 +168,7 @@ function criarServico(opcoes) {
       configurado: Boolean(cfg.clientId && cfg.clientSecret),
       faltaSecretProducao: !cfg.clientSecret,
       conectado: Boolean(bundle && (bundle.accessToken || bundle.refreshToken)),
+      escopos: bundle && bundle.scope ? String(bundle.scope) : "",
       expiraEm: bundle && bundle.expiraEm ? new Date(bundle.expiraEm).toISOString() : null,
       atualizadoEm: bundle && bundle.atualizadoEm ? bundle.atualizadoEm : null,
       mensagem: !cfg.clientSecret
@@ -192,16 +193,31 @@ function criarServico(opcoes) {
     const id = String(itemId || "").trim().toUpperCase();
     if (!/^MLB\d{6,}$/.test(id)) throw new Error("Código do anúncio Mercado Livre inválido.");
     let token = await accessToken(usuario, false);
-    let r = await fetchFn(API + "/items/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + token, accept: "application/json" } });
+    const ler = async (caminho) => {
+      const r = await fetchFn(API + caminho, { headers: { Authorization: "Bearer " + token, accept: "application/json" } });
+      const dados = await r.json().catch(() => ({}));
+      return { r, dados };
+    };
+    let { r, dados: item } = await ler("/items/" + encodeURIComponent(id));
     if (r.status === 401 || r.status === 403) {
       token = await accessToken(usuario, true);
-      r = await fetchFn(API + "/items/" + encodeURIComponent(id), { headers: { Authorization: "Bearer " + token, accept: "application/json" } });
+      ({ r, dados: item } = await ler("/items/" + encodeURIComponent(id)));
     }
-    const item = await r.json().catch(() => ({}));
     if (!r.ok) {
-      const e = new Error("Não consegui ler este anúncio exato pela API oficial do Mercado Livre agora.");
-      e.codigo = "ML_OAUTH_ITEM_RECUSADO"; e.status = 502; throw e;
+      // Alguns anúncios de terceiros só respondem na consulta em lote.
+      // Continua sendo o mesmo MLB exato; nunca aceita semelhante.
+      const lote = await ler("/items?ids=" + encodeURIComponent(id));
+      const entrada = Array.isArray(lote.dados) ? lote.dados.find((x) => x && x.body && String(x.body.id || "").toUpperCase() === id) : null;
+      if (lote.r.ok && entrada && Number(entrada.code || 200) < 300) {
+        r = lote.r; item = entrada.body;
+      } else {
+        const apiCodigo = String((item && (item.error || item.code)) || "").slice(0, 80);
+        console.log("[ml-oauth-item] id=" + id + " http=" + r.status + " loteHttp=" + lote.r.status + " apiCodigo=" + (apiCodigo || "-"));
+        const e = new Error("Não consegui ler este anúncio exato pela API oficial do Mercado Livre agora.");
+        e.codigo = "ML_OAUTH_ITEM_RECUSADO"; e.status = 502; e.httpStatus = r.status; e.apiCodigo = apiCodigo; throw e;
+      }
     }
+    console.log("[ml-oauth-item] id=" + id + " http=" + r.status + " preco=" + (Number(item.price) || 0));
     if (String(item.id || "").toUpperCase() !== id) throw new Error("A API retornou outro anúncio. Nada foi usado.");
     const preco = Number(item.price) || 0;
     const titulo = String(item.title || "").trim();

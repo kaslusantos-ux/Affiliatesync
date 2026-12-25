@@ -444,9 +444,9 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
                 produto.linkAfiliado = link; produto.link = link;
                 return {produtos:[produto],produto:produto,total:1,itemId:ids[i]};
               }
-            } catch(e) {}
+            } catch(e) { console.log('[ml-oauth-fallback] id='+ids[i]+' codigo='+((e&&e.codigo)||'-')+' http='+((e&&e.httpStatus)||'-')); }
           }
-        }
+        } else { console.log('[ml-oauth-fallback] sem usuario OAuth para link ML'); }
       } catch(e) {}
       throw erro;
     }
