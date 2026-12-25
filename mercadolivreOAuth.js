@@ -216,10 +216,10 @@ function criarServico(opcoes) {
     };
     const produtoDeItem = (item, fonte) => {
       if (!item || String(item.id || item.item_id || "").toUpperCase() !== id) return null;
-      const preco = Number(item.price != null ? item.price : item.amount) || 0;
+      const preco = Number(item.price != null ? item.price : (item.sale_price && item.sale_price.amount != null ? item.sale_price.amount : item.amount)) || 0;
       const titulo = String(item.title || item.name || "").trim();
       if (!titulo || !(preco > 0)) return null;
-      const antigo = Number(item.original_price || item.regular_amount) || 0;
+      const antigo = Number(item.original_price || item.regular_amount || (item.sale_price && item.sale_price.regular_amount)) || 0;
       const foto = (Array.isArray(item.pictures) && item.pictures[0] && (item.pictures[0].secure_url || item.pictures[0].url)) || item.thumbnail || item.image || "";
       return { id, itemId: id, catalogoId: catalogoId || item.catalog_product_id || undefined, titulo, nome: titulo, preco, precoAtual: preco,
         precoAntigo: antigo > preco ? antigo : undefined, precoOriginal: antigo > preco ? antigo : undefined,
@@ -245,9 +245,9 @@ function criarServico(opcoes) {
     produto = produtoDeItem(resultados.find((x) => String((x && x.id) || "").toUpperCase() === id), "oauth-ml-busca-item-exato");
     if (produto) return produto;
 
-    // Catálogo oficial (MLBU do redirect): título/foto do produto e preço
+    // Catálogo oficial (MLB curto de /p/ ou MLBU de /up/): título/foto e preço
     // somente da oferta com o mesmo MLB. Buy box de outro vendedor é rejeitado.
-    if (/^MLBU\d{6,}$/.test(catalogoId)) {
+    if (/^MLBU?\d{6,}$/.test(catalogoId) && catalogoId !== id) {
       for (const tipo of ["usuario", "app"]) {
         let token = tokenUsuario;
         if (tipo === "app") { try { token = await tokenAplicativo(); } catch (e) { tentativas.push("token-app:erro"); continue; } }
@@ -261,8 +261,8 @@ function criarServico(opcoes) {
         const ofertas = await ler("/products/" + encodeURIComponent(catalogoId) + "/items?limit=50", token, "catalogo-ofertas-" + tipo);
         const lista = ofertas.dados && Array.isArray(ofertas.dados.results) ? ofertas.dados.results : (Array.isArray(ofertas.dados) ? ofertas.dados : []);
         const oferta = lista.find((x) => String((x && (x.item_id || x.id)) || "").toUpperCase() === id);
-        if (oferta && dadosCatalogo) {
-          produto = produtoDeItem(Object.assign({}, oferta, { id, title: oferta.title || dadosCatalogo.name, pictures: oferta.pictures || dadosCatalogo.pictures }), "oauth-ml-catalogo-oferta-exata");
+        if (oferta) {
+          produto = produtoDeItem(Object.assign({}, oferta, { id, title: oferta.title || (dadosCatalogo && dadosCatalogo.name), pictures: oferta.pictures || (dadosCatalogo && dadosCatalogo.pictures) }), "oauth-ml-catalogo-oferta-exata");
           if (produto) return produto;
         }
       }

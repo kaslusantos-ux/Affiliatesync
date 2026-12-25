@@ -116,3 +116,26 @@ test('catalogo MLBU aceita somente oferta do mesmo MLB', async () => {
   const p=await svc.buscarItemExato('lucas-barbara','MLB8150797590',{catalogoId:'MLBU6333669670'});
   assert.equal(p.preco,89.9);assert.equal(p.precoAntigo,129.9);assert.equal(p.imagem,'https://img/kit.jpg');
 });
+
+test('catalogo curto /p/ aceita somente oferta do mesmo item (forno)', async () => {
+  const cred = credenciaisFake(); const caminhos=[];
+  const fetchFake = async (url) => {
+    const u=String(url); caminhos.push(u);
+    if (u.includes('/oauth/token')) return respostaJson(200,{access_token:'a',refresh_token:'r',expires_in:21600,scope:'read offline_access'});
+    if (u.includes('/products/MLB28529446/items')) return respostaJson(200,{results:[{item_id:'MLB9999999999',price:1},{item_id:'MLB3545061637',sale_price:{amount:443.8,regular_amount:529}}]});
+    if (u.includes('/products/MLB28529446')) return respostaJson(200,{id:'MLB28529446',name:'Forno Eletrico Philco 50L',pictures:[{secure_url:'https://img/forno.jpg'}],buy_box_winner:{item_id:'MLB9999999999',price:1}});
+    return respostaJson(403,{error:'forbidden',blocked_by:'PolicyAgent'});
+  };
+  const svc=oauth.criarServico({env,fetch:fetchFake,credenciais:cred});
+  await svc.trocarCodigo('lucas-barbara','code','https://affiliatesync.onrender.com/');
+  const p=await svc.buscarItemExato('lucas-barbara','MLB3545061637',{catalogoId:'MLB28529446'});
+  assert.equal(p.preco,443.8);assert.equal(p.precoAntigo,529);assert.equal(p.imagem,'https://img/forno.jpg');
+  assert.ok(caminhos.some(u=>u.includes('/products/MLB28529446/items')));
+});
+
+test('redirect /p/ e /up/ separa catalogo do item em pdp_filters/wid', () => {
+  const api=require('../mercadolivreApi');
+  assert.deepEqual(api.__analisarRedirectMlParaTeste('https://www.mercadolivre.com.br/p/MLB28529446?attributes=VOLTAGE%3AMLB28529446&pdp_filters=item_id%3AMLB3545061637#wid=MLB3545061637'),{itemIds:['MLB3545061637'],catalogoId:'MLB28529446'});
+  assert.deepEqual(api.__analisarRedirectMlParaTeste('https://www.mercadolivre.com.br/p/MLB72198894?attributes=COLOR%3AMLB86475593%2CVOLUME_CAPACITY%3AMLB72198894&pdp_filters=item_id%3AMLB7021317370#wid=MLB7021317370'),{itemIds:['MLB7021317370'],catalogoId:'MLB72198894'});
+  assert.deepEqual(api.__analisarRedirectMlParaTeste('https://www.mercadolivre.com.br/up/MLBU6333669670?pdp_filters=item_id%3AMLB8150797590#wid=MLB8150797590'),{itemIds:['MLB8150797590'],catalogoId:'MLBU6333669670'});
+});

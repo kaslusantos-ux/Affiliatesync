@@ -421,7 +421,8 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
   var anteriorOAuth = module.exports.produtoPorLinkMl;
   if (typeof anteriorOAuth !== 'function' || anteriorOAuth.__oauthItemExato) return;
   function idsMlb(texto){var out=[],m,re=/\bMLB(U)?-?(\d{6,})\b/gi;var s=String(texto||'');try{s=decodeURIComponent(s);}catch(e){}while((m=re.exec(s))){var id='MLB'+(m[1]?'U':'')+m[2];if(out.indexOf(id)<0)out.push(id);}return out;}
-  async function idsRedirect(link,fetchFn){var ids=idsMlb(link),atual=String(link||'');for(var i=0;i<5&&atual;i++){var r;try{r=await fetchFn(atual,{redirect:'manual',headers:{'user-agent':'Mozilla/5.0'}});}catch(e){break;}var destino=r&&r.headers&&r.headers.get?r.headers.get('location')||'':'';if(!destino)break;try{destino=new URL(destino,atual).href;}catch(e){}idsMlb(destino).forEach(function(id){if(ids.indexOf(id)<0)ids.push(id);});if(destino===atual)break;atual=destino;}return ids;}
+  function analisarRedirectMl(texto){var s=String(texto||'');try{s=decodeURIComponent(s);}catch(e){}var catalogo=(s.match(/\/(?:p|up)\/(MLBU?\d{6,})/i)||[])[1]||'';catalogo=catalogo.toUpperCase();var item=(s.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,})/i)||s.match(/[?&#]wid=(MLB\d{6,})/i)||s.match(/[?&#]item_id=(MLB\d{6,})/i)||[])[1]||'';item=item.toUpperCase();var itens=item?[item]:idsMlb(s).filter(function(id){return id!==catalogo&&id.indexOf('MLBU')!==0;});return {itemIds:itens,catalogoId:catalogo};}
+  async function idsRedirect(link,fetchFn){var info=analisarRedirectMl(link),atual=String(link||'');for(var i=0;i<5&&atual;i++){var r;try{r=await fetchFn(atual,{redirect:'manual',headers:{'user-agent':'Mozilla/5.0'}});}catch(e){break;}var destino=r&&r.headers&&r.headers.get?r.headers.get('location')||'':'';if(!destino)break;try{destino=new URL(destino,atual).href;}catch(e){}var parte=analisarRedirectMl(destino);if(parte.catalogoId)info.catalogoId=parte.catalogoId;if(parte.itemIds.length)info.itemIds=parte.itemIds;if(destino===atual)break;atual=destino;}info.itemIds=info.itemIds.filter(function(id){return id!==info.catalogoId;});return info;}
   var corrigida = async function(link,opcoes,fetchArg){
     opcoes = opcoes || {};
     try { return await anteriorOAuth(link,opcoes,fetchArg); }
@@ -436,12 +437,12 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
         }
         if (buscar) {
           var fetchFn = opcoes.fetch || fetchArg || fetch;
-          var ids = await idsRedirect(link,fetchFn);
-          ids=ids.filter(function(x){return x.indexOf('MLBU')!==0;}).concat(ids.filter(function(x){return x.indexOf('MLBU')===0;}));
+          var infoRedirect = await idsRedirect(link,fetchFn);
+          var ids = infoRedirect.itemIds;
+          console.log('[ml-oauth-fallback] item='+(ids[0]||'-')+' catalogo='+(infoRedirect.catalogoId||'-'));
           for (var i=0;i<ids.length;i++) {
-            if(ids[i].indexOf('MLBU')===0) continue;
             try {
-              var produto = await buscar(ids[i],ids.filter(function(x){return x.indexOf('MLBU')===0;})[0]||'');
+              var produto = await buscar(ids[i],infoRedirect.catalogoId||'');
               if (produto && String(produto.id||produto.itemId).toUpperCase()===ids[i] && produto.titulo && Number(produto.preco)>0) {
                 produto.linkAfiliado = link; produto.link = link;
                 return {produtos:[produto],produto:produto,total:1,itemId:ids[i]};
@@ -454,6 +455,7 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
     }
   };
   corrigida.__oauthItemExato = true;
+  module.exports.__analisarRedirectMlParaTeste = analisarRedirectMl;
   module.exports.produtoPorLinkMl = corrigida;
   try { produtoPorLinkMl = corrigida; } catch(e) {}
 })();
