@@ -44,13 +44,14 @@ function formatarMensagemOferta(texto, opcoes) {
     if (/cupom|pix|boleto|parcela|cartão|cartao|frete|economize|sem juros/i.test(linha) && !/^[~*_]*\s*(de|por)\b/i.test(linha)) { extras.push(linha); continue; }
     if (/R\$\s?[\d.,]+/.test(linha) || /^[~*_]*\s*(de|por)\b/i.test(linha)) {
       const limpa = linha.replace(/[*_]/g, '').trim();
-      const mDe = limpa.match(/(~?)\s*de:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);
+      const mDe = limpa.match(/(~?)\s*de:?\s*(~?)R\$\s*([\d.]+(?:,\d{2})?)/i);
       const mPor = limpa.match(/por(?:\s+apenas)?:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);
-      if (mDe && !de && valorPreco(mDe[2]) > 0) de = { valor: valorPreco(mDe[2]), riscado: mDe[1] === '~' };
-      if (mPor && !por && valorPreco(mPor[1]) > 0) por = { valor: valorPreco(mPor[1]) };
+      if (mDe && !de && valorPreco(mDe[3]) > 0) de = { valor: valorPreco(mDe[3]), riscado: mDe[1] === '~' || mDe[2] === '~', texto: mDe[3] };
+      if (mPor && !por && valorPreco(mPor[1]) > 0) por = { valor: valorPreco(mPor[1]), texto: mPor[1] };
       if (!mDe && !mPor && !por) {
-        const valor = valorPreco((limpa.match(/R\$\s*([\d.]+(?:,\d{2})?)/) || [])[1]);
-        if (valor > 0) por = { valor }; // preco solto vira o unico Por
+        const brutoPreco = (limpa.match(/R\$\s*([\d.]+(?:,\d{2})?)/) || [])[1];
+        const valor = valorPreco(brutoPreco);
+        if (valor > 0) por = { valor, texto: brutoPreco }; // preco solto vira o unico Por
       }
       continue;
     }
@@ -65,8 +66,9 @@ function formatarMensagemOferta(texto, opcoes) {
   if (!de && op.ehMl && por && op.precoAntigo > por.valor) de = { valor: op.precoAntigo, riscado: true };
   if (de && por && !(de.valor > por.valor)) de = null;
   const precos = [];
-  if (de) precos.push(de.riscado ? '~De ' + fmtPreco(de.valor) + '~' : 'De ' + fmtPreco(de.valor));
-  if (por) precos.push('Por ' + fmtPreco(por.valor));
+  const fmtTexto = (item) => item.texto ? 'R$ ' + (item.texto.indexOf(',') >= 0 ? item.texto : item.texto + ',00') : fmtPreco(item.valor);
+  if (de) precos.push(de.riscado ? '~De ' + fmtTexto(de) + '~' : 'De ' + fmtTexto(de));
+  if (por) precos.push('Por ' + fmtTexto(por));
   if (!link && !precos.length) return bruto;
   const nl = String.fromCharCode(10);
   return [titulo, precos.join(nl), link, extras.join(nl), AVISO, urgencia.join(nl)].filter(Boolean).join(nl + nl);
