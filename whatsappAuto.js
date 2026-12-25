@@ -445,7 +445,7 @@ var montarFinal=module.exports.montarPayloadOferta;if(typeof montarFinal==='func
 
 ;(function(){var orig=module.exports.aplicarPreviewCompartilhado;if(typeof orig==='function')module.exports.aplicarPreviewCompartilhado=function(){var r=orig.apply(this,arguments);try{Object.defineProperty(r,'descricao',{value:'Toque para abrir',configurable:true,writable:true,enumerable:true});}catch(e){try{r.descricao='Toque para abrir';}catch(_){}}try{if(r.payload&&r.payload.linkPreviewInfo)r.payload.linkPreviewInfo.description='Toque para abrir';if(r.linkPreviewInfo)r.linkPreviewInfo.description='Toque para abrir';}catch(e){}return r;};})();
 
-;(function(){try{var f=require('./ofertaFormato');function fmtPayload(p,oferta){try{if(p&&typeof p==='object'){f.aplicarFormatoPayload(p,oferta);var titulo=String(p.text||p.caption||'').split('\n').filter(Boolean)[0]||'';titulo=titulo.replace(/[*_]/g,'').trim();if(p.linkPreview){p.linkPreview.title=titulo;p.linkPreview.description='Toque para abrir';}if(p.linkPreviewInfo){p.linkPreviewInfo.title=titulo;p.linkPreviewInfo.description='Toque para abrir';}}}catch(e){}return p;}try{var origAplicar=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,opcoes){var r=origAplicar(oferta,opcoes);try{if(r&&r.payload)fmtPayload(r.payload,oferta);if(r)Object.defineProperty(r,'descricao',{value:'Toque para abrir',configurable:true,writable:true,enumerable:true});}catch(e){}return r;};}catch(e){}try{var origMontar=montarPayloadOferta;montarPayloadOferta=function(oferta){var p=origMontar(oferta);return fmtPayload(p,oferta);};}catch(e){}try{var origPrep=prepararPreviewHq;prepararPreviewHq=async function(payload,info){var r=await origPrep(payload,info);return fmtPayload(r,info);};}catch(e){}try{var origEnviar=enviarLote;enviarLote=async function(ofertas){try{(ofertas||[]).forEach(function(o){try{f.aplicarFormatoOferta(o);}catch(e){}});}catch(e){}return origEnviar(ofertas);};module.exports.enviarLote=enviarLote;}catch(e){}}catch(e){}})();
+;(function(){try{var f=require('./ofertaFormato');function fmtPayload(p,oferta){try{if(p&&typeof p==='object'){f.aplicarFormatoPayload(p,oferta);var titulo=String(p.text||p.caption||'').split('\n').filter(Boolean)[0]||'';titulo=titulo.replace(/[*_]/g,'').trim();if(p.linkPreview){p.linkPreview.title=titulo;p.linkPreview.description='Toque para abrir';}if(p.linkPreviewInfo){p.linkPreviewInfo.title=titulo;p.linkPreviewInfo.description='Toque para abrir';}}}catch(e){}return p;}try{var origAplicar=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,opcoes){var r=origAplicar(oferta,opcoes);try{if(r&&r.payload)fmtPayload(r.payload,oferta);if(r)Object.defineProperty(r,'descricao',{value:'Toque para abrir',configurable:true,writable:true,enumerable:true});}catch(e){}return r;};}catch(e){}try{var origMontar=montarPayloadOferta;montarPayloadOferta=function(oferta){var p=origMontar(oferta);return fmtPayload(p,oferta);};}catch(e){}try{var origPrep=prepararPreviewHq;prepararPreviewHq=async function(payload,info){var r=await origPrep(payload,info);return fmtPayload(r,info);};}catch(e){}try{var origEnviar=enviarLote;enviarLote=async function(ofertas){try{(ofertas||[]).forEach(function(o){try{f.aplicarFormatoOferta(o);}catch(e){}});}catch(e){}return origEnviar.apply(this,arguments);};module.exports.enviarLote=enviarLote;}catch(e){}}catch(e){}})();
 
 ;(function(){try{var f=require('./ofertaFormato');function limpo(p){try{if(p&&typeof p==='object'){if(p.text)p.text=f.formatarMensagemOferta(p.text,{});if(p.caption)p.caption=f.formatarMensagemOferta(p.caption,{});if(p.linkPreview){p.linkPreview.title='Toque para abrir';p.linkPreview.description='';}if(p.linkPreviewInfo){p.linkPreviewInfo.title='Toque para abrir';p.linkPreviewInfo.description='';}}}catch(e){}return p;}try{var o1=aplicarPreviewCompartilhado;aplicarPreviewCompartilhado=function(oferta,opcoes){var r=o1(oferta,opcoes);try{if(r&&r.payload)limpo(r.payload);if(r){Object.defineProperty(r,'titulo',{value:'Toque para abrir',configurable:true,writable:true,enumerable:true});Object.defineProperty(r,'descricao',{value:'',configurable:true,writable:true,enumerable:true});}}catch(e){}return r;};module.exports.aplicarPreviewCompartilhado=aplicarPreviewCompartilhado;}catch(e){}try{var o2=montarPayloadOferta;montarPayloadOferta=function(oferta){return limpo(o2(oferta));};module.exports.montarPayloadOferta=montarPayloadOferta;}catch(e){}try{var o3=prepararPreviewHq;prepararPreviewHq=async function(payload,info){return limpo(await o3(payload,info));};}catch(e){}}catch(e){}})();
 
@@ -569,7 +569,7 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
       return !/^(De|Por)( apenas)?:?\s+R\$/i.test(limpa);
     }).join('\n').replace(/\n{3,}/g,'\n\n');
   }
-  async function reconfirmar(o, buscar){
+  async function reconfirmar(o, buscar, usuarioOpcoes){
     var link=linkMl(o);
     if(!link) return o;
     var produto=null;
@@ -578,11 +578,11 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
       else{
         var ml=require('./mercadolivreApi');
         var cred={};
-        try{ cred=await require('./credenciaisUsuario').obterAsync(o.usuario||o._usuario||'lucas-barbara')||{}; }catch(e){}
+        try{ cred=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
         var r=await ml.produtoPorLinkMl(link,{
           cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
           etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
-          usuario:o.usuario||o._usuario||'lucas-barbara'
+          usuario:usuarioOpcoes||o.usuario||o._usuario
         },fetch);
         produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
       }
@@ -595,7 +595,9 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     o.preco=por; o.precoAtual=por; o.precoPor=por;
     if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
     else{ o.precoAntigo=null; o.precoOriginal=null; }
-    var reconstruida=[String(o.titulo||o.nome||'').trim(),link,'Esta oferta pode acabar a qualquer momento!'].filter(Boolean).join('\n\n');
+    var cupom=String(o.cupom||o.codigoCupom||o.coupon||'').trim();
+    if(!cupom){var mc=String(o.mensagemPronta||o.mensagem||o.mensagemPreview||o.texto||'').match(/cupom:?\s*([A-Za-z0-9_-]+)/i);if(mc)cupom=mc[1];}
+    var reconstruida=[String(o.titulo||o.nome||'').trim(),cupom?('Cupom: '+cupom):'',link,'Esta oferta pode acabar a qualquer momento!'].filter(Boolean).join('\n\n');
     ['mensagemPronta','mensagem','mensagemPreview','texto','msg'].forEach(function(k){
       if(typeof o[k]==='string'&&o[k]) o[k]=reconstruida;
     });
@@ -608,11 +610,37 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     if(typeof orig!=='function'||orig.__valoresExatos) return;
     var fn=async function(){
       var args=Array.prototype.slice.call(arguments);
-      var ofertas=Array.isArray(args[0])?args[0]:[args[0]];
-      for(var i=0;i<ofertas.length;i++){
-        if(ofertas[i]&&typeof ofertas[i]==='object') await reconfirmar(ofertas[i]);
+      var usuarioOpcoes=args[1]&&args[1].usuario;
+      if(nome!=='enviarLote'||!Array.isArray(args[0])){
+        if(args[0]&&typeof args[0]==='object') await reconfirmar(args[0],null,usuarioOpcoes);
+        return orig.apply(this,args);
       }
-      return orig.apply(this,args);
+      var puladas=[],restantes=[];
+      for(var i=0;i<args[0].length;i++){
+        var oferta=args[0][i];
+        if(usuarioOpcoes&&oferta&&typeof oferta==='object') oferta.usuario=usuarioOpcoes;
+        try{
+          if(oferta&&typeof oferta==='object') await reconfirmar(oferta,null,usuarioOpcoes);
+          restantes.push(oferta);
+        }catch(e){
+          puladas.push({titulo:(oferta&&(oferta.titulo||oferta.nome))||'',status:'preco_nao_confirmado',pulada:true,motivo:'preco_nao_confirmado'});
+        }
+      }
+      if(!puladas.length) return orig.apply(this,args);
+      var resultado;
+      if(restantes.length){
+        args[0]=restantes;
+        resultado=await orig.apply(this,args);
+      }else{
+        resultado={ok:true,resultados:[],resumo:{selecionadas:0,enviadas:0,puladas:0,erros:0}};
+      }
+      resultado.resultados=puladas.concat(resultado.resultados||[]);
+      resultado.resumo=resultado.resumo||{};
+      resultado.resumo.selecionadas=(resultado.resumo.selecionadas||restantes.length)+puladas.length;
+      resultado.resumo.puladas=(resultado.resumo.puladas||0)+puladas.length;
+      resultado.mensagem='Lote concluido: '+(resultado.resumo.enviadas||0)+' enviada(s), '+resultado.resumo.puladas+' pulada(s) e '+(resultado.resumo.erros||0)+' erro(s), de '+resultado.resumo.selecionadas+' selecionada(s).';
+      if(resultado.resumo.mensagem) resultado.resumo.mensagem=resultado.mensagem;
+      return resultado;
     };
     fn.__valoresExatos=true;
     module.exports[nome]=fn;
