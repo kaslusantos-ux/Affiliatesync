@@ -86,3 +86,18 @@ test('sem secret status aponta Render producao', async () => {
   assert.equal(st.faltaSecretProducao, true);
   assert.match(st.mensagem, /Render de produção/);
 });
+
+test('item de terceiro recusado individual usa multiget do mesmo MLB', async () => {
+  const cred = credenciaisFake(); const caminhos=[];
+  const fetchFake = async (url) => {
+    const u=String(url); caminhos.push(u);
+    if (u.includes('/oauth/token')) return respostaJson(200,{access_token:'a1',refresh_token:'r1',expires_in:21600,scope:'read offline_access'});
+    if (u.includes('/items?ids=MLB7021317370')) return respostaJson(200,[{code:200,body:{id:'MLB7021317370',title:'Lixeira exata',price:129.9,original_price:179.9,pictures:[{secure_url:'https://img/lixeira.jpg'}]}}]);
+    return respostaJson(403,{error:'forbidden'});
+  };
+  const svc=oauth.criarServico({env,fetch:fetchFake,credenciais:cred});
+  await svc.trocarCodigo('lucas-barbara','code','https://affiliatesync.onrender.com/');
+  const p=await svc.buscarItemExato('lucas-barbara','MLB7021317370');
+  assert.equal(p.titulo,'Lixeira exata');assert.equal(p.preco,129.9);assert.equal(p.precoAntigo,179.9);
+  assert.equal((await svc.status('lucas-barbara')).escopos,'read offline_access');
+});
