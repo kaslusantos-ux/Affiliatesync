@@ -19,7 +19,7 @@ function tituloSemPreco(linha) {
 function opcoesDaOferta(oferta, link) {
   const o = oferta || {};
   const preco = valorPreco(o.preco != null ? o.preco : (o.precoAtual != null ? o.precoAtual : (o.precoPromocional != null ? o.precoPromocional : o.price)));
-  const antigo = valorPreco(o.precoAntigo != null ? o.precoAntigo : (o.precoOriginal != null ? o.precoOriginal : (o.precoDe != null ? o.precoDe : (o.originalPrice != null ? o.originalPrice : (o.priceOriginal != null ? o.priceOriginal : o.precoCheio)))));
+  const antigo = valorPreco(o.precoAntigo != null ? o.precoAntigo : (o.precoOriginal != null ? o.precoOriginal : (o.precoDe != null ? o.precoDe : (o.originalPrice != null ? o.originalPrice : (o.priceOriginal != null ? o.priceOriginal : (o.precoCheio != null ? o.precoCheio : (o.original_price != null ? o.original_price : (o.previous_price != null ? o.previous_price : (o.list_price != null ? o.list_price : (o.regular_amount != null ? o.regular_amount : o.previous_amount))))))))));
   const plataforma = String(o.plataforma || o.marketplace || o.loja || '');
   const ehMl = /meli\.la|mercadolivre/i.test(String(link || '')) || /mercado\s*livre/i.test(plataforma);
   return { linkOriginal: link, preco, precoAntigo: antigo, ehMl };
@@ -66,6 +66,7 @@ function formatarMensagemOferta(texto, opcoes) {
   const precoAtual = por ? por.valor : (solto ? solto.valor : 0);
   if (!de && op.ehMl && precoAtual > 0 && op.precoAntigo > precoAtual) de = { valor: op.precoAntigo, riscado: true };
   if (de && precoAtual > 0 && !(de.valor > precoAtual)) de = null;
+  if (de && (op.ehMl || /meli\.la|mercadolivre/i.test(link || ''))) de.riscado = true;
   const precos = [];
   const fmtTexto = (item) => item.texto ? 'R$ ' + (item.texto.indexOf(',') >= 0 ? item.texto : item.texto + ',00') : fmtPreco(item.valor);
   if (de) precos.push(de.riscado ? '~De ' + fmtTexto(de) + '~' : 'De ' + fmtTexto(de));
@@ -77,9 +78,11 @@ function formatarMensagemOferta(texto, opcoes) {
 }
 function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
-  const link = linkOriginalDe(oferta.mensagemPronta || oferta.mensagem || oferta.texto || oferta.caption || '', oferta.link || oferta.url || oferta.linkAfiliado);
+  const link = linkOriginalDe(oferta.msg || oferta.mensagemPronta || oferta.mensagemPreview || oferta.mensagem || oferta.texto || oferta.caption || '', oferta.link || oferta.url || oferta.linkAfiliado);
   for (const campo of ['titulo', 'nome']) { const semPreco = typeof oferta[campo] === 'string' ? tituloSemPreco(oferta[campo]) : null; if (semPreco) oferta[campo] = semPreco.titulo; }
-  for (const campo of ['mensagemPronta', 'mensagem', 'texto', 'caption']) { if (typeof oferta[campo] === 'string' && oferta[campo].trim()) oferta[campo] = formatarMensagemOferta(oferta[campo], opcoesDaOferta(oferta, link)); }
+  // Fila do lote guarda o texto em msg/mensagemPreview/mensagemPronta: todos
+  // passam pelo formatador central, igual ao Gerador (2026-12-25).
+  for (const campo of ['msg', 'mensagemPronta', 'mensagemPreview', 'mensagem', 'texto', 'caption']) { if (typeof oferta[campo] === 'string' && oferta[campo].trim()) oferta[campo] = formatarMensagemOferta(oferta[campo], opcoesDaOferta(oferta, link)); }
   return oferta;
 }
 function aplicarFormatoPayload(payload, oferta) {

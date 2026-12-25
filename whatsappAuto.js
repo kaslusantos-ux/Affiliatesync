@@ -9,6 +9,7 @@ const OfertasRegras = require('./public/js/ofertas-regras.js');
 const supabaseHistorico = require('./supabaseHistorico');
 const loteEstado = require('./loteEstado'); const filaUsuario = require('./filaUsuario');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const sessaoCriptografada = require('./sessaoCriptografada');
+const ofertaFormato = require('./ofertaFormato');
 const alertasAcesso = require('./alertasAcesso');
 
 const DIR = path.join(__dirname, '.whatsapp-auto');
@@ -76,7 +77,12 @@ function normalizarTextoUmLinkShopee(textoBruto, linkBruto) { const link = Strin
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
   const rota = String((opcoes && opcoes.rota) || (opcoes && opcoes.textoPuro ? 'texto-puro' : 'whatsapp')).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'whatsapp'; const imagem = imagemOferta(oferta); let motivoPreview = 'link-ou-imagem-invalido'; const dados = (oferta && typeof oferta === 'object') ? oferta : {}; const link = String(dados.linkAfiliado || dados.link || dados.url || dados.offerLink || dados.affiliateLink || ((texto.match(/https:\/\/[^\s]+/gi) || []).find(function (u) { return /(shopee|meli\.la|mercadolivre)/i.test(u); }) || '')).trim(); const titulo = String(dados.titulo || dados.nome || dados.productName || dados.title || '').trim() || (texto.split(String.fromCharCode(10)).map(function (l) { return l.replace(/^[^A-Za-z0-9À-ÿ]+/, '').replace(/\*+$/, '').trim(); }).find(function (l) { return l.length >= 8 && !/https?:/i.test(l) && !/^R[^0-9]{0,2}\d/i.test(l) && !/^(loja|cupom|esta oferta|corre|aproveita|por apenas|de:|por:)/i.test(l); }) || ''); const precoBruto = dados.precoAtual || dados.preco || dados.precoPor || dados.price; const preco = (typeof precoBruto === 'number' && isFinite(precoBruto) ? 'R' + String.fromCharCode(36) + ' ' + precoBruto.toFixed(2).replace('.', ',') : String(precoBruto || '').trim()) || ((texto.match(/R[^0-9]{0,2}\d{1,3}(?:\.\d{3})*,\d{2}/) || [''])[0]); const loja = String(dados.loja || dados.mercado || dados.marketplace || dados.lojaNome || dados.store || '').trim() || ((texto.match(/Loja(?: Oficial)?:[ ]*([A-Za-z0-9À-ÿ .&-]+)/i) || [])[1] || '').trim() || (/meli\.la|mercadolivre/i.test(link) ? 'Mercado Livre' : (/shopee/i.test(link) ? 'Shopee' : '')); const urgencia = String(dados.urgencia || dados.urgency || '').trim(); let descricao = [loja, preco, urgencia].filter(Boolean).join(' - '); if (!link) motivoPreview = 'sem-link'; else if (!imagem) motivoPreview = 'sem-imagem'; else if (!titulo) motivoPreview = 'sem-titulo'; else if (!descricao) descricao = 'Oferta ' + (loja || 'Mercado Livre') + ' - toque para ver'; const urlOg = (!link || !imagem || !titulo || !descricao) ? null : ofertaPreview.montarUrlPreview('https://affiliatesync.onrender.com', { titulo, descricao, destino: link, link, imagem }); if (urlOg) { const textoFinal = normalizarTextoUmLinkShopee(texto, link); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim motivo=ok'); return { payload: { text: textoFinal, linkPreviewInfo: { 'canonical-url': urlOg, 'matched-text': link, title: titulo, description: descricao, previewType: 0, jpegThumbnail: Buffer.isBuffer(dados.thumbnailBuffer) ? dados.thumbnailBuffer : undefined } }, preview: true, motivo: 'ok', urlOg, link, titulo, descricao }; } console.log('[preview-compartilhado] rota=' + rota + ' aplicado=nao motivo=' + motivoPreview); if (opcoes && opcoes.textoPuro) return { payload: { text: normalizarTextoUmLinkShopee(texto, link) }, preview: false, motivo: motivoPreview }; 
-  const textoUmLink = normalizarTextoUmLinkShopee(texto, link); return { payload: imagem ? { image: { url: imagem }, caption: textoUmLink } : { text: textoUmLink }, preview: false, motivo: motivoPreview }; } function montarPayloadOferta(oferta, opcoes) { return aplicarPreviewCompartilhado(oferta, opcoes).payload;
+  const textoUmLink = normalizarTextoUmLinkShopee(texto, link); return { payload: imagem ? { image: { url: imagem }, caption: textoUmLink } : { text: textoUmLink }, preview: false, motivo: motivoPreview }; } function montarPayloadOferta(oferta, opcoes) {
+  // Fila/lote chama esta funcao LOCAL, nao a exportada com wrappers: sem o
+  // formatador central aqui, o lote mandava titulo com preco e sem o De real
+  // enquanto o Gerador (rota exportada) saia correto (2026-12-25).
+  if (oferta && typeof oferta === 'object') ofertaFormato.aplicarFormatoOferta(oferta);
+  return ofertaFormato.aplicarFormatoPayload(aplicarPreviewCompartilhado(oferta, opcoes).payload, oferta);
 }
 
 function status() {
@@ -505,3 +511,39 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
 ;/*pr34 dedupe por destino: teste libera reteste, oficial mantem*/(function(){try{var __origChave=chaveDedupe;chaveDedupe=function(modo,grupoJid,oferta){try{var cfg=lerConfig();var nomes=[];if(cfg.grupoJid===grupoJid&&cfg.grupoNome)nomes.push(cfg.grupoNome);var idx=(cfg.gruposJids||[]).indexOf(grupoJid);if(idx>=0&&cfg.gruposNomes&&cfg.gruposNomes[idx])nomes.push(cfg.gruposNomes[idx]);try{(cacheGrupos.grupos||[]).forEach(function(g){if(g&&(g.id===grupoJid||g.jid===grupoJid)&&(g.nome||g.name))nomes.push(g.nome||g.name);});}catch(e){}var ehTeste=nomes.some(function(n){return /teste/i.test(String(n));});if(ehTeste){console.log('[dedupe-pr34] destino teste libera reteste nome='+nomes.join(','));return __origChave(modo,grupoJid,oferta)+':reteste:'+Date.now()+':'+Math.random().toString(36).slice(2,8);}}catch(e){console.log('[dedupe-pr34] erro='+(e&&e.message));}return __origChave(modo,grupoJid,oferta);};}catch(e){}})();
 
 ;/*pr35 decisao Lucas: cancelar De, so Por real*/(function(){function semDe35(t){var antes=t;var txt=String(t||'');var ehMl=/meli\.la|mercadolivre/i.test(txt);var ehShopee=/shopee/i.test(txt);if(ehMl&&!ehShopee){var mDe=txt.match(/De\s+R\$\s*([\d.,]+)/);var mLink=txt.match(/https?:\/\/\S+/);var chaveDe=mDe?mDe[1]:'';var linkDe=mLink?mLink[0]:'';global.__deMlPr35=global.__deMlPr35||{};if(chaveDe&&global.__deMlPr35[chaveDe]&&global.__deMlPr35[chaveDe]!==linkDe){console.log('[sem-de-pr35] ML De repetido removido de='+chaveDe);}else{if(chaveDe)global.__deMlPr35[chaveDe]=linkDe;console.log('[sem-de-pr35] ML De explicito mantido');return t;}}var out=String(t||'').split('\n').filter(function(l){return !/^\s*~?\*?De\s+R\$/.test(l);}).join('\n').replace(/\n{3,}/g,'\n\n');if(out!==antes)console.log('[sem-de-pr35] De removido, so Por real');return out;}function instalar35(){try{if(!sock||!sock.sendMessage||sock.__semDePr35Instalado)return;var orig=sock.sendMessage.bind(sock);var meu=async function(jid,content,opts){try{if(content&&typeof content.text==='string')content=Object.assign({},content,{text:semDe35(content.text)});if(content&&typeof content.caption==='string')content=Object.assign({},content,{caption:semDe35(content.caption)});}catch(e){}return orig(jid,content,opts);};sock.__semDePr35Instalado=true;sock.sendMessage=meu;}catch(e){}}var timer35=setInterval(instalar35,300);if(timer35.unref)timer35.unref();instalar35();})();
+
+/* Fila/lote formato central final (2026-12-25): camadas antigas depois do
+   formatador tiravam o riscado do De e o titulo voltava com preco na fila.
+   Ultima palavra e do ofertaFormato, igual ao Gerador. Sem enviar nada aqui. */
+;(function () {
+  var F = ofertaFormato;
+  function fmtOferta(o) {
+    if (Array.isArray(o)) { o.forEach(fmtOferta); return o; }
+    if (o && typeof o === 'object') {
+      F.aplicarFormatoOferta(o);
+      ['ofertas', 'itens', 'fila', 'pendentes', 'lote'].forEach(function (k) { if (Array.isArray(o[k])) o[k].forEach(fmtOferta); });
+      if (o.oferta && typeof o.oferta === 'object') fmtOferta(o.oferta);
+    }
+    return o;
+  }
+  var montarBase = module.exports.montarPayloadOferta;
+  if (typeof montarBase === 'function') module.exports.montarPayloadOferta = function (oferta, opcoes) {
+    fmtOferta(oferta);
+    return F.aplicarFormatoPayload(montarBase(oferta, opcoes), oferta);
+  };
+  var aplicarBase = module.exports.aplicarPreviewCompartilhado;
+  if (typeof aplicarBase === 'function') module.exports.aplicarPreviewCompartilhado = function (oferta, opcoes) {
+    fmtOferta(oferta);
+    var r = aplicarBase(oferta, opcoes);
+    if (r && r.payload) r.payload = F.aplicarFormatoPayload(r.payload, oferta);
+    return r;
+  };
+  ['enviarLote', 'enviarOfertaPreview'].forEach(function (nome) {
+    var orig = module.exports[nome];
+    if (typeof orig !== 'function') return;
+    module.exports[nome] = function () {
+      Array.prototype.slice.call(arguments).forEach(fmtOferta);
+      return orig.apply(this, arguments);
+    };
+  });
+})();
