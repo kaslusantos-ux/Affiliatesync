@@ -6,7 +6,7 @@ function ehIntermediaria(u) { return /\/(oferta|o)\//.test(String(u || '')); }
 function linkOriginalDe(texto, preferido) { const visivel = urls(texto).find((u) => !ehIntermediaria(u)); if (visivel) return visivel; if (preferido && /^https?:\/\//.test(preferido) && !ehIntermediaria(preferido)) return preferido; return ''; }
 // Formato ML aprovado (2026-12-25): titulo sem preco, De real (so maior que o
 // Por, nunca inventado/repetido) e Por uma unica vez.
-function valorPreco(v) { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[^0-9,.-]/g, ''); if (!s) return 0; return Number(s.indexOf(',') >= 0 ? s.replace(/\./g, '').replace(',', '.') : s) || 0; }
+function valorPreco(v) { if (typeof v === 'number') return v; const s = String(v == null ? '' : v).replace(/[^0-9,.-]/g, ''); if (!s) return 0; if (s.indexOf(',') >= 0) return Number(s.replace(/\./g, '').replace(',', '.')) || 0; if (/^\d{1,3}(\.\d{3})+$/.test(s)) return Number(s.replace(/\./g, '')) || 0; return Number(s) || 0; }
 function fmtPreco(v) { return 'R$ ' + Number(v).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
 function tituloSemPreco(linha) {
   const limpa = String(linha || '').replace(/[*_]/g, '').trim();
@@ -41,7 +41,7 @@ function formatarMensagemOferta(texto, opcoes) {
       const semPreco = tituloSemPreco(linha);
       if (semPreco) { titulo = semPreco.titulo; precoTitulo = semPreco.preco; continue; }
     }
-    if (/cupom|pix|boleto|parcela|cartão|cartao/i.test(linha) && !/^[~*_]*\s*(de|por)\b/i.test(linha)) { extras.push(linha); continue; }
+    if (/cupom|pix|boleto|parcela|cartão|cartao|frete|economize|sem juros/i.test(linha) && !/^[~*_]*\s*(de|por)\b/i.test(linha)) { extras.push(linha); continue; }
     if (/R\$\s?[\d.,]+/.test(linha) || /^[~*_]*\s*(de|por)\b/i.test(linha)) {
       const limpa = linha.replace(/[*_]/g, '').trim();
       const mDe = limpa.match(/(~?)\s*de:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);

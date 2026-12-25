@@ -64,6 +64,12 @@ test('Por duplicado e preco solto nao repetem', () => {
   assert.match(t, /Por R\$ 10,00/);
 });
 
+test('preco so no titulo sem centavos vira Por com milhar certo', () => {
+  const t = fmt.formatarMensagemOferta('Climatizador Midea AKAF1 - R$ 1.129\n' + ML + '\n' + URGENCIA);
+  assert.match(t, /Por R\$ 1\.129,00/);
+  assert.equal((t.match(/R\$/g) || []).length, 1);
+});
+
 test('idempotente no formato aprovado', () => {
   const uma = fmt.formatarMensagemOferta('Produto ML - R$ 10\n~De R$ 20,00~\nPor R$ 10,00!\n' + ML + '\n' + URGENCIA);
   assert.equal(fmt.formatarMensagemOferta(uma), uma);
