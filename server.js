@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
 const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
+const mercadolivreOAuth = require('./mercadolivreOAuth');
 const separacaoUsuario=require('./separacaoUsuario');const contasPainel = require('./contas');
 const { paginaContas } = require('./contas-pagina');
 const shopeeConta = require('./shopee-conta');
@@ -90,6 +91,7 @@ function ehAdmin(req) {
 }
 
 function loginAtual(req) { sessaoValida(req); return req.conta ? req.conta.login : "lucas-barbara"; }
+mercadolivreOAuth.registrarRotas(app,{sessaoValida,loginAtual,ehAdmin});
 async function credenciaisShopee(req) {
   const login = loginAtual(req);
   const ambiente = process.env.SHOPEE_APP_ID && process.env.SHOPEE_APP_SECRET ? { appId: process.env.SHOPEE_APP_ID, secret: process.env.SHOPEE_APP_SECRET } : null;

@@ -414,3 +414,44 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
 })();
 /* repassa fetch do 3o argumento (testes/servidor) */
 ;(function(){var ant=module.exports.produtoPorLinkMl;module.exports.produtoPorLinkMl=async function(link,opcoes,fetchArg){opcoes=Object.assign({},opcoes||{});if(fetchArg&&!opcoes.fetch)opcoes.fetch=fetchArg;return ant(link,opcoes,fetchArg);};})();
+
+/* OAuth ML: se Hub/pagina nao lerem o link, consulta o item exato pela API oficial.
+   So aceita MLB do redirect e resposta com o mesmo id, titulo e preco > 0. */
+;(function(){
+  var anteriorOAuth = module.exports.produtoPorLinkMl;
+  if (typeof anteriorOAuth !== 'function' || anteriorOAuth.__oauthItemExato) return;
+  function idsMlb(texto){var out=[],m,re=/\bMLB-?(\d{6,})\b/gi;var s=String(texto||'');try{s=decodeURIComponent(s);}catch(e){}while((m=re.exec(s))){var id='MLB'+m[1];if(out.indexOf(id)<0)out.push(id);}return out;}
+  async function idsRedirect(link,fetchFn){var ids=idsMlb(link),atual=String(link||'');for(var i=0;i<5&&atual;i++){var r;try{r=await fetchFn(atual,{redirect:'manual',headers:{'user-agent':'Mozilla/5.0'}});}catch(e){break;}var destino=r&&r.headers&&r.headers.get?r.headers.get('location')||'':'';if(!destino)break;try{destino=new URL(destino,atual).href;}catch(e){}idsMlb(destino).forEach(function(id){if(ids.indexOf(id)<0)ids.push(id);});if(destino===atual)break;atual=destino;}return ids;}
+  var corrigida = async function(link,opcoes,fetchArg){
+    opcoes = opcoes || {};
+    try { return await anteriorOAuth(link,opcoes,fetchArg); }
+    catch (erro) {
+      try {
+        var usuario = opcoes.oauthUsuario || opcoes.usuario;
+        var buscar = opcoes.buscarItemOAuth || null;
+        if (!buscar && usuario) {
+          var oauth = require('./mercadolivreOAuth');
+          var servico = oauth.criarServico({fetch: opcoes.fetch || fetchArg || fetch});
+          buscar = function(id){ return servico.buscarItemExato(usuario,id); };
+        }
+        if (buscar) {
+          var fetchFn = opcoes.fetch || fetchArg || fetch;
+          var ids = await idsRedirect(link,fetchFn);
+          for (var i=0;i<ids.length;i++) {
+            try {
+              var produto = await buscar(ids[i]);
+              if (produto && String(produto.id||produto.itemId).toUpperCase()===ids[i] && produto.titulo && Number(produto.preco)>0) {
+                produto.linkAfiliado = link; produto.link = link;
+                return {produtos:[produto],produto:produto,total:1,itemId:ids[i]};
+              }
+            } catch(e) {}
+          }
+        }
+      } catch(e) {}
+      throw erro;
+    }
+  };
+  corrigida.__oauthItemExato = true;
+  module.exports.produtoPorLinkMl = corrigida;
+  try { produtoPorLinkMl = corrigida; } catch(e) {}
+})();
