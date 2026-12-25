@@ -547,3 +547,74 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     };
   });
 })();
+
+/* Valores exatos ML 2026-12-25 (Lucas): reconfirmar pelo link exato antes
+   de enviar lote/individual; De so do mesmo anuncio, centavos preservados.
+   Sem confirmacao, bloqueia com aviso claro em vez de enviar valor antigo,
+   arredondado ou de semelhante. */
+;(function(){
+  function num(v){var n=Number(v);return isFinite(n)&&n>0?Math.round(n*100)/100:0;}
+  function linkMl(o){
+    var msg=String((o&&(o.mensagemPronta||o.mensagem||o.mensagemPreview||o.texto))||'');
+    var link=String((o&&(o.linkAfiliado||o.link||o.url))||'');
+    if(!/meli\.la|mercadolivre/i.test(link)){
+      var m=msg.match(/https?:\/\/(?:meli\.la|www\.mercadolivre\.com\.br)\/\S+/i);
+      link=m?m[0].replace(/[),.]+$/,''):'';
+    }
+    return /meli\.la|mercadolivre/i.test(link)?link:'';
+  }
+  function limparPrecosTexto(t){
+    return String(t||'').split('\n').filter(function(l){
+      var limpa=l.replace(/[*_~]/g,'').trim();
+      return !/^(De|Por)( apenas)?:?\s+R\$/i.test(limpa);
+    }).join('\n').replace(/\n{3,}/g,'\n\n');
+  }
+  async function reconfirmar(o, buscar){
+    var link=linkMl(o);
+    if(!link) return o;
+    var produto=null;
+    try{
+      if(buscar){ produto=await buscar(link,o); }
+      else{
+        var ml=require('./mercadolivreApi');
+        var cred={};
+        try{ cred=await require('./credenciaisUsuario').obterAsync(o.usuario||o._usuario||'lucas-barbara')||{}; }catch(e){}
+        var r=await ml.produtoPorLinkMl(link,{
+          cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
+          etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
+          usuario:o.usuario||o._usuario||'lucas-barbara'
+        },fetch);
+        produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
+      }
+    }catch(e){ produto=null; }
+    var por=num(produto&&(produto.preco!=null?produto.preco:produto.precoAtual));
+    if(!por){
+      throw new Error('Preço do Mercado Livre não confirmado agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');
+    }
+    var de=num(produto&&(produto.precoAntigo||produto.precoOriginal));
+    o.preco=por; o.precoAtual=por; o.precoPor=por;
+    if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
+    else{ o.precoAntigo=null; o.precoOriginal=null; }
+    var reconstruida=[String(o.titulo||o.nome||'').trim(),link,'Esta oferta pode acabar a qualquer momento!'].filter(Boolean).join('\n\n');
+    ['mensagemPronta','mensagem','mensagemPreview','texto','msg'].forEach(function(k){
+      if(typeof o[k]==='string'&&o[k]) o[k]=reconstruida;
+    });
+    console.log('[ml-valores-exatos] reconfirmado de='+(de>por?de:0)+' por='+por);
+    return o;
+  }
+  module.exports.__reconfirmarMlParaTeste=reconfirmar;
+  ['enviarLote','enviarOfertaPreview'].forEach(function(nome){
+    var orig=module.exports[nome];
+    if(typeof orig!=='function'||orig.__valoresExatos) return;
+    var fn=async function(){
+      var args=Array.prototype.slice.call(arguments);
+      var ofertas=Array.isArray(args[0])?args[0]:[args[0]];
+      for(var i=0;i<ofertas.length;i++){
+        if(ofertas[i]&&typeof ofertas[i]==='object') await reconfirmar(ofertas[i]);
+      }
+      return orig.apply(this,args);
+    };
+    fn.__valoresExatos=true;
+    module.exports[nome]=fn;
+  });
+})();

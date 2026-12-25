@@ -68,7 +68,7 @@ function formatarMensagemOferta(texto, opcoes) {
   if (de && precoAtual > 0 && !(de.valor > precoAtual)) de = null;
   if (de && (op.ehMl || /meli\.la|mercadolivre/i.test(link || ''))) de.riscado = true;
   const precos = [];
-  const fmtTexto = (item) => item.texto ? 'R$ ' + (item.texto.indexOf(',') >= 0 ? item.texto : item.texto + ',00') : fmtPreco(item.valor);
+  const fmtTexto = (item) => fmtPreco(item.valor); // centavos e milhar sempre (3.725,90)
   if (de) precos.push(de.riscado ? '~De ' + fmtTexto(de) + '~' : 'De ' + fmtTexto(de));
   if (por) precos.push('Por ' + fmtTexto(por));
   if (solto && (!por || solto.valor !== por.valor) && (!de || solto.valor !== de.valor)) precos.push(fmtTexto(solto));
