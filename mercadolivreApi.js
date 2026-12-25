@@ -549,3 +549,140 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
   module.exports.produtoPorLinkMl=corrigida;
   try{produtoPorLinkMl=corrigida;}catch(e){}
 })();
+
+/* Hub por titulo exato: buscar no Hub por item/catalogo/URL retorna 0 ou
+   400 para alguns anuncios, e a API oficial recusa preco de terceiro.
+   Ultima fonte: titulo exato do catalogo oficial (/products/{catalogo},
+   que responde 200 com name/pictures) ou do og:title da pagina final,
+   busca no Hub de afiliados por esse titulo e aceita SOMENTE candidato
+   com o mesmo MLB do redirect. Semelhante nunca, manual nunca. */
+;(function(){
+  var anteriorTitulo = module.exports.produtoPorLinkMl;
+  if (typeof anteriorTitulo !== 'function' || anteriorTitulo.__hubTituloExato) return;
+  function limparTitulo(t){
+    var s = String(t||'').replace(/&amp;/g,'&').replace(/&quot;/g,'"').replace(/&#39;/g,"'")
+      .replace(/\s*[|\-–]\s*Mercado Livre.*$/i,'').replace(/\s+/g,' ').trim();
+    if (s.length < 8) return '';
+    if (/^(mercado livre|verifica|account|login|bloqueado)/i.test(s)) return '';
+    return s;
+  }
+  function tituloOg(html){
+    var s = String(html||'');
+    var m = s.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i)
+      || s.match(/content=["']([^"']+)["'][^>]*property=["']og:title["']/i)
+      || s.match(/name=["']twitter:title["'][^>]*content=["']([^"']+)["']/i)
+      || s.match(/<title[^>]*>([^<]+)<\/title>/i);
+    return limparTitulo(m && m[1]);
+  }
+  async function redirectInfo(link, fetchFn){
+    var info = { itemId:'', catalogoId:'', urlFinal:String(link||'') };
+    function absorver(url){
+      var s = String(url||''); try { s = decodeURIComponent(s); } catch(e){}
+      var cat = (s.match(/\/(?:p|up)\/(MLBU?\d{6,})/i)||[])[1]||'';
+      if (cat) info.catalogoId = cat.toUpperCase();
+      var item = (s.match(/pdp_filters=[^&#]*item_id[:=](MLB\d{6,})/i)
+        || s.match(/[?&#]wid=(MLB\d{6,})/i)
+        || s.match(/[?&#]item_id=(MLB\d{6,})/i)||[])[1]||'';
+      if (item) info.itemId = item.toUpperCase();
+      if (s) info.urlFinal = s;
+    }
+    absorver(link);
+    var atual = String(link||'');
+    for (var i=0;i<5&&atual;i++){
+      var r; try { r = await fetchFn(atual,{redirect:'manual',headers:{'user-agent':'Mozilla/5.0'}}); } catch(e){ break; }
+      var destino = r && r.headers && r.headers.get ? r.headers.get('location')||'' : '';
+      if (!destino) break;
+      try { destino = new URL(destino, atual).href; } catch(e){}
+      absorver(destino);
+      if (destino === atual) break;
+      atual = destino;
+    }
+    if (info.itemId === info.catalogoId) info.itemId = '';
+    return info;
+  }
+  async function tituloCatalogo(info, opcoes, fetchFn){
+    if (!info.catalogoId) return null;
+    try {
+      var headers = { accept:'application/json', 'user-agent':'Mozilla/5.0' };
+      if (opcoes.cookie) headers.cookie = opcoes.cookie;
+      var r = await fetchFn('https://api.mercadolibre.com/products/'+info.catalogoId, { headers:headers });
+      if (!r || (r.ok === false) || r.status >= 400) return null;
+      var j = r.json ? await r.json().catch(function(){return{};}) : {};
+      var titulo = limparTitulo(j.name || j.title);
+      if (!titulo) return null;
+      var foto = '';
+      var pics = j.pictures || j.images || [];
+      if (pics[0]) foto = pics[0].secure_url || pics[0].url || '';
+      return { titulo:titulo, imagem:foto, fonte:'catalogo' };
+    } catch(e){ return null; }
+  }
+  async function tituloPagina(info, opcoes, fetchFn){
+    if (!info.urlFinal || /account-verification|\/gz\//.test(info.urlFinal)) return null;
+    try {
+      var headers = { accept:'text/html,application/xhtml+xml', 'accept-language':'pt-BR,pt;q=0.9', 'user-agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126 Safari/537.36' };
+      if (opcoes.cookie) headers.cookie = opcoes.cookie;
+      var r = await fetchFn(info.urlFinal, { headers:headers, redirect:'follow' });
+      var html = r && r.text ? await r.text().catch(function(){return '';}) : '';
+      var titulo = tituloOg(html);
+      if (!titulo) return null;
+      var img = (html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i)||[])[1]||'';
+      return { titulo:titulo, imagem:img.replace(/&amp;/g,'&'), fonte:'og' };
+    } catch(e){ return null; }
+  }
+  function candidatoTituloExato(lista, info, tituloBuscado){
+    var arr = Array.isArray(lista) ? lista : ((lista && lista.produtos) || []);
+    if (!info.itemId) return null;
+    for (var i=0;i<arr.length;i++){
+      var c = arr[i] || {}, texto = '';
+      try { texto = JSON.stringify(c).toUpperCase().replace(/-/g,''); } catch(e){}
+      if (texto.indexOf(info.itemId) < 0) continue;
+      var titulo = String(c.titulo||c.title||c.nome||c.name||tituloBuscado||'').trim();
+      var preco = Number(c.preco != null ? c.preco : c.price) || 0;
+      if (!titulo || !(preco > 0)) continue;
+      var antigo = Number(c.precoAntigo||c.precoOriginal||c.original_price)||0;
+      return Object.assign({}, c, {
+        id: info.itemId, itemId: info.itemId, catalogoId: info.catalogoId||c.catalogoId||'',
+        titulo: titulo, nome: titulo, preco: preco, precoAtual: preco,
+        precoAntigo: antigo > preco ? antigo : null,
+        precoOriginal: antigo > preco ? antigo : undefined,
+        imagem: c.imagem||c.image||c.thumbnail||'',
+        fonte: 'hub-ml-titulo-exato'
+      });
+    }
+    return null;
+  }
+  var corrigida = async function(link, opcoes, fetchArg){
+    opcoes = opcoes || {};
+    try { return await anteriorTitulo(link, opcoes, fetchArg); }
+    catch (erro) {
+      var fetchFn = opcoes.fetch || fetchArg || opcoes.fetchFn || (typeof fetch!=='undefined' ? fetch : null);
+      var hubFn = opcoes.buscarHub || (typeof buscarHubAfiliadosMl==='function' ? buscarHubAfiliadosMl : null);
+      if (!fetchFn || !hubFn || !(opcoes.cookie || opcoes.etiqueta)) throw erro;
+      var info = await redirectInfo(link, fetchFn);
+      if (!info.itemId) throw erro;
+      var fontes = [];
+      var doCatalogo = await tituloCatalogo(info, opcoes, fetchFn);
+      if (doCatalogo) fontes.push(doCatalogo);
+      var daPagina = await tituloPagina(info, opcoes, fetchFn);
+      if (daPagina && !fontes.some(function(f){return f.titulo===daPagina.titulo;})) fontes.push(daPagina);
+      for (var i=0;i<fontes.length;i++){
+        var achados = null;
+        try { achados = await hubFn(fontes[i].titulo, 20, opcoes, fetchFn); } catch(e){ continue; }
+        var produto = candidatoTituloExato(achados, info, fontes[i].titulo);
+        console.log('[ml-hub-titulo] item='+info.itemId+' catalogo='+(info.catalogoId||'-')
+          +' fonte='+fontes[i].fonte+' achou='+(produto?'sim':'nao'));
+        if (produto){
+          if (!produto.imagem && fontes[i].imagem) produto.imagem = fontes[i].imagem;
+          if (/meli\.la/i.test(String(link||''))){ produto.link = link; produto.linkAfiliado = link; }
+          return { produtos:[produto], produto:produto, total:1, itemId:info.itemId, catalogoId:info.catalogoId||'' };
+        }
+      }
+      throw erro;
+    }
+  };
+  corrigida.__hubTituloExato = true;
+  module.exports.__candidatoHubTituloMlParaTeste = candidatoTituloExato;
+  module.exports.__tituloOgMlParaTeste = tituloOg;
+  module.exports.produtoPorLinkMl = corrigida;
+  try { produtoPorLinkMl = corrigida; } catch(e){}
+})();
