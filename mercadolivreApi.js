@@ -420,7 +420,7 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
 ;(function(){
   var anteriorOAuth = module.exports.produtoPorLinkMl;
   if (typeof anteriorOAuth !== 'function' || anteriorOAuth.__oauthItemExato) return;
-  function idsMlb(texto){var out=[],m,re=/\bMLB-?(\d{6,})\b/gi;var s=String(texto||'');try{s=decodeURIComponent(s);}catch(e){}while((m=re.exec(s))){var id='MLB'+m[1];if(out.indexOf(id)<0)out.push(id);}return out;}
+  function idsMlb(texto){var out=[],m,re=/\bMLB(U)?-?(\d{6,})\b/gi;var s=String(texto||'');try{s=decodeURIComponent(s);}catch(e){}while((m=re.exec(s))){var id='MLB'+(m[1]?'U':'')+m[2];if(out.indexOf(id)<0)out.push(id);}return out;}
   async function idsRedirect(link,fetchFn){var ids=idsMlb(link),atual=String(link||'');for(var i=0;i<5&&atual;i++){var r;try{r=await fetchFn(atual,{redirect:'manual',headers:{'user-agent':'Mozilla/5.0'}});}catch(e){break;}var destino=r&&r.headers&&r.headers.get?r.headers.get('location')||'':'';if(!destino)break;try{destino=new URL(destino,atual).href;}catch(e){}idsMlb(destino).forEach(function(id){if(ids.indexOf(id)<0)ids.push(id);});if(destino===atual)break;atual=destino;}return ids;}
   var corrigida = async function(link,opcoes,fetchArg){
     opcoes = opcoes || {};
@@ -432,14 +432,16 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
         if (!buscar && usuario) {
           var oauth = require('./mercadolivreOAuth');
           var servico = oauth.criarServico({fetch: opcoes.fetch || fetchArg || fetch});
-          buscar = function(id){ return servico.buscarItemExato(usuario,id); };
+          buscar = function(id,catalogoId){ return servico.buscarItemExato(usuario,id,{catalogoId:catalogoId}); };
         }
         if (buscar) {
           var fetchFn = opcoes.fetch || fetchArg || fetch;
           var ids = await idsRedirect(link,fetchFn);
+          ids=ids.filter(function(x){return x.indexOf('MLBU')!==0;}).concat(ids.filter(function(x){return x.indexOf('MLBU')===0;}));
           for (var i=0;i<ids.length;i++) {
+            if(ids[i].indexOf('MLBU')===0) continue;
             try {
-              var produto = await buscar(ids[i]);
+              var produto = await buscar(ids[i],ids.filter(function(x){return x.indexOf('MLBU')===0;})[0]||'');
               if (produto && String(produto.id||produto.itemId).toUpperCase()===ids[i] && produto.titulo && Number(produto.preco)>0) {
                 produto.linkAfiliado = link; produto.link = link;
                 return {produtos:[produto],produto:produto,total:1,itemId:ids[i]};

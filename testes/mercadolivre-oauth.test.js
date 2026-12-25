@@ -76,7 +76,7 @@ test('item diferente ou sem preco e rejeitado', async () => {
     : respostaJson(200, { id: 'MLB7021317370', title: 'Lixeira', price: 0 });
   const svc = oauth.criarServico({ env, fetch: fetchFake, credenciais: cred });
   await svc.trocarCodigo('lucas-barbara', 'code', 'https://affiliatesync.onrender.com/');
-  await assert.rejects(() => svc.buscarItemExato('lucas-barbara', 'MLB7021317370'), /sem título ou preço/);
+  await assert.rejects(() => svc.buscarItemExato('lucas-barbara', 'MLB7021317370'), /Não consegui ler este anúncio exato/);
   await assert.rejects(() => svc.buscarItemExato('lucas-barbara', 'MLBU6333669670'), /inválido/);
 });
 
