@@ -69,7 +69,8 @@ async function chamarShopeeGraphQL(query, credenciais) {
     } catch (causa) {
         const erro = new Error(`A Shopee retornou uma resposta inválida (HTTP ${resposta.status}).`);
         erro.code = 'SHOPEE_RESPOSTA_INVALIDA';
-        erro.cause = causa;
+        erro.httpStatus = resposta.status;
+        erro.etapa = 'marketplace';
         throw erro;
     }
 
@@ -80,6 +81,40 @@ function validarInteiro(nome, valor) {
     if (!Number.isInteger(valor)) {
         throw new TypeError(`${nome} deve ser um número inteiro.`);
     }
+}
+
+
+function sanitizarCodigoTecnicoShopee(valor) {
+    return String(valor || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64);
+}
+
+// Erro GraphQL/HTTP da Shopee sem expor resposta bruta: so etapa,
+// codigo tecnico sanitizado e HTTP. Autenticacao recusada vira
+// CREDENCIAIS_INVALIDAS; na etapa do link curto, falha propria.
+function erroDaRespostaShopee(resultado, etapa) {
+    const dados = resultado && resultado.dados;
+    const erros = dados && Array.isArray(dados.errors) ? dados.errors : [];
+    const http = Number(resultado && resultado.httpStatus) || 0;
+    if (!erros.length && http < 400) return null;
+    const texto = erros.map((e) => String((e && (e.message || (e.extensions && e.extensions.code))) || '')).join(' ');
+    const tecnico = sanitizarCodigoTecnicoShopee(erros[0] && erros[0].extensions && erros[0].extensions.code);
+    const autenticacao = http === 401 || http === 403 ||
+        /assinatura|signature|credential|unauthorized|forbidden|invalid.*(app|secret|token)/i.test(texto);
+    let erro;
+    if (autenticacao) {
+        erro = new Error('Credenciais Shopee recusadas pela Shopee.');
+        erro.codigo = 'CREDENCIAIS_INVALIDAS'; erro.etapa = 'autenticacao';
+    } else if (etapa === 'link_curto') {
+        erro = new Error('A Shopee nao gerou o link curto.');
+        erro.codigo = 'SHOPEE_LINK_INVALIDO'; erro.etapa = 'link_curto';
+    } else {
+        erro = new Error('Shopee indisponivel agora.');
+        erro.codigo = 'SHOPEE_INDISPONIVEL'; erro.etapa = etapa || 'marketplace';
+    }
+    erro.httpStatus = http;
+    erro.codigoTecnico = tecnico;
+    console.log('[shopee] etapa=' + erro.etapa + ' codigo=' + erro.codigo + ' http=' + http + ' tecnico=' + (tecnico || 'sem-codigo'));
+    return erro;
 }
 
 async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId = null,
@@ -143,13 +178,15 @@ async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
       }
     `;
     const resultado = await chamarShopeeGraphQL(query, credenciais);
+    const erroResposta = erroDaRespostaShopee(resultado, 'link_curto');
+    if (erroResposta) throw erroResposta;
     const link = resultado.dados?.data?.generateShortLink;
 
-    if (!link || typeof link.shortLink !== 'string' || typeof link.longLink !== 'string') {
+    if (!link || typeof link.shortLink !== 'string' || !link.shortLink || typeof link.longLink !== 'string') {
         const erro = new Error('A resposta da Shopee não contém shortLink e longLink.');
-        erro.code = 'SHOPEE_LINK_INVALIDO';
+        erro.codigo = 'SHOPEE_LINK_INVALIDO';
+        erro.etapa = 'link_curto';
         erro.httpStatus = resultado.httpStatus;
-        erro.dados = resultado.dados;
         throw erro;
     }
 
@@ -195,22 +232,40 @@ validarInteiro('limit', limit);
 async function testarCredenciaisShopee(credenciais) {
   try {
     const busca = await buscarOfertasShopee({ keyword: "oferta", limit: 1, credenciais });
+    const erroBusca = erroDaRespostaShopee(busca, 'autenticacao');
+    if (erroBusca) throw erroBusca;
     const nodes = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
     const url = nodes[0] && (nodes[0].offerLink || nodes[0].productLink) ? nodes[0].offerLink || nodes[0].productLink : "https://shopee.com.br";
     const curto = await gerarLinkCurtoShopee(url, [], credenciais);
     const link = curto && curto.dados && curto.dados.shortLink ? curto.dados.shortLink : "";
-    if (!link) throw new Error("sem link");
+    if (!link) {
+      const erro = new Error("A Shopee nao gerou o link curto.");
+      erro.codigo = "SHOPEE_LINK_INVALIDO"; erro.etapa = "link_curto";
+      throw erro;
+    }
     return { ok: true };
   } catch (e) {
-    // OS-001A: diferenciar sem credenciais / invalidas / indisponivel.
-    if (e && (e.code === 'SHOPEE_SEM_CREDENCIAIS' || e.codigo === 'SHOPEE_SEM_CREDENCIAIS')) throw e;
-    if (e && (e.code === 'SHOPEE_RESPOSTA_INVALIDA' || /fetch|timeout|abort|network|ECONN|ENOTFOUND/i.test(String(e.message || e)))) {
+    const codigo = e && (e.codigo || e.code);
+    // Preserva categorias ja diferenciadas (sem credenciais, invalidas,
+    // link curto, indisponivel), com etapa/HTTP/codigo tecnico.
+    if (['SHOPEE_SEM_CREDENCIAIS', 'CREDENCIAIS_INVALIDAS', 'SHOPEE_LINK_INVALIDO', 'SHOPEE_INDISPONIVEL'].includes(codigo)) {
+      if (!e.codigo) e.codigo = codigo;
+      throw e;
+    }
+    if (codigo === 'SHOPEE_RESPOSTA_INVALIDA' || /fetch|timeout|timed out|abort|network|ECONN|ENOTFOUND|ETIMEDOUT/i.test(String((e && (e.name + ' ' + e.message)) || e))) {
       const erro = new Error('Shopee indisponível agora.');
       erro.codigo = 'SHOPEE_INDISPONIVEL';
+      erro.etapa = 'marketplace';
+      erro.httpStatus = Number(e && e.httpStatus) || 0;
+      erro.codigoTecnico = sanitizarCodigoTecnicoShopee(codigo);
+      console.log('[shopee] etapa=marketplace codigo=SHOPEE_INDISPONIVEL http=' + erro.httpStatus + ' tecnico=' + (erro.codigoTecnico || 'rede'));
       throw erro;
     }
     const erro = new Error("Nao conseguimos confirmar sua Shopee. Confira se copiou o App ID e o Secret completos, sem espacos, e tente de novo.");
     erro.codigo = "CREDENCIAIS_INVALIDAS";
+    erro.etapa = "autenticacao";
+    erro.httpStatus = Number(e && e.httpStatus) || 0;
+    erro.codigoTecnico = sanitizarCodigoTecnicoShopee(codigo);
     throw erro;
   }
 }
@@ -221,6 +276,7 @@ module.exports = {
     chamarShopeeGraphQL,
     buscarOfertasShopee,
     gerarLinkCurtoShopee,
-  testarCredenciaisShopee
+  testarCredenciaisShopee,
+  erroDaRespostaShopee
 };
 module.exports.buscarLojasShopee = buscarLojasShopee;

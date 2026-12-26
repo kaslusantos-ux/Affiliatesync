@@ -111,19 +111,34 @@ async function simularLote(usuario) {
     mensagem: 'Simulação concluída: ' + simuladas + ' oferta(s) simulada(s) com sucesso e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
 }
 
+function sanitizarCodigoTecnico(valor) {
+  const limpo = String(valor || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64);
+  return limpo || '';
+}
+
 function classificarErroMarketplace(plataforma, erro) {
   const nome = plataforma === 'mercadolivre' ? 'Mercado Livre' : plataforma === 'amazon' ? 'Amazon' : 'Shopee';
   const codigoBruto = String((erro && (erro.codigo || erro.code)) || '');
   const msg = String((erro && erro.message) || erro || '');
-  const http = Number(erro && (erro.httpStatus || erro.status)) || 0;
-  let codigo, mensagem, httpStatus;
-  if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
+  const httpOriginal = Number(erro && (erro.httpStatus || erro.status)) || 0;
+  const codigoTecnico = sanitizarCodigoTecnico(erro && (erro.codigoTecnico || erro.codigoOriginal));
+  let codigo, mensagem, httpStatus, etapa = sanitizarCodigoTecnico(erro && erro.etapa) || 'marketplace';
+  if (/SEM_CHAVE|SEM_SUPABASE|CONFIGURACAO_AMBIENTE|CONFIGURACAO_INCOMPLETA/i.test(codigoBruto)) {
+    codigo = 'configuracao_ambiente'; httpStatus = 500; etapa = 'configuracao';
+    mensagem = 'Configuração deste ambiente incompleta para guardar as credenciais da ' + nome + '. Não é falha da ' + nome + '; avise o Lucas para completar a configuração do ambiente. Nada foi inventado.';
+  } else if (/ARMAZENAMENTO|FALHA_ARMAZENAMENTO/i.test(codigoBruto)) {
+    codigo = 'falha_armazenamento'; httpStatus = 500; etapa = 'armazenamento';
+    mensagem = 'As credenciais foram conferidas, mas não foi possível guardá-las com segurança neste ambiente agora. Não é falha da ' + nome + '; avise o Lucas. Nada foi inventado.';
+  } else if (/LINK_INVALIDO|FALHA_LINK_CURTO/i.test(codigoBruto)) {
+    codigo = 'falha_link_curto'; httpStatus = 502; etapa = 'link_curto';
+    mensagem = 'A ' + nome + ' respondeu, mas não gerou o link curto de afiliado agora. Tente de novo em alguns minutos. Nada foi inventado.';
+  } else if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
       /cole (etiqueta|a tag)|credenciais .*incompletas|ainda nao salvo|ainda não salvo|nao conectada|não conectada|defina shopee_app/i.test(msg)) {
-    codigo = 'sem_credenciais'; httpStatus = 403;
+    codigo = 'sem_credenciais'; httpStatus = 403; etapa = 'credenciais';
     mensagem = nome + ' sem credenciais neste ambiente. Cadastre as credenciais em Configurações > Minhas credenciais (neste ambiente) e tente de novo. Nada foi inventado.';
-  } else if (/CREDENCIAIS_INVALIDAS|expirado/i.test(codigoBruto) || http === 401 || http === 403 ||
+  } else if (/CREDENCIAIS_INVALIDAS|expirado/i.test(codigoBruto) || httpOriginal === 401 || httpOriginal === 403 ||
       /expirad|recusad|assinatura|unauthorized|forbidden|invalid.*(credential|signature|token)|credenciais invalidas|credenciais inválidas/i.test(msg)) {
-    codigo = 'credenciais_invalidas'; httpStatus = 401;
+    codigo = 'credenciais_invalidas'; httpStatus = 401; etapa = etapa === 'marketplace' ? 'autenticacao' : etapa;
     mensagem = 'Credenciais da ' + nome + ' inválidas ou expiradas neste ambiente. Confira e cadastre novamente em Configurações > Minhas credenciais. Nada foi inventado.';
     if (nome === 'Mercado Livre') mensagem = 'Credenciais do Mercado Livre inválidas ou expiradas neste ambiente. Atualize etiqueta e cookie em Configurações > Minhas credenciais. Nada foi inventado.';
   } else {
@@ -131,8 +146,12 @@ function classificarErroMarketplace(plataforma, erro) {
     mensagem = nome + ' indisponível agora. Tente de novo em alguns minutos. Nada foi inventado.';
     if (nome === 'Mercado Livre') mensagem = 'Mercado Livre indisponível agora. Tente de novo em alguns minutos. Nada foi inventado.';
   }
-  console.log('[marketplace] plataforma=' + plataforma + ' codigo=' + codigo);
-  return { codigo, mensagem, httpStatus };
+  // Log sanitizado: etapa, codigos e HTTP originais; nunca segredo,
+  // cookie, token, assinatura ou resposta bruta.
+  console.log('[marketplace] plataforma=' + plataforma + ' codigo=' + codigo +
+    ' etapa=' + etapa + ' origem=' + (sanitizarCodigoTecnico(codigoBruto) || 'sem-codigo') +
+    ' http=' + (httpOriginal || 0) + ' tecnico=' + (codigoTecnico || 'sem-codigo'));
+  return { codigo, mensagem, httpStatus, etapa, codigoOriginal: sanitizarCodigoTecnico(codigoBruto), codigoTecnico, httpOriginal };
 }
 
 module.exports = {
@@ -142,5 +161,6 @@ module.exports = {
   ehOfertaSimulada,
   ofertasSimuladas,
   simularLote,
-  classificarErroMarketplace
+  classificarErroMarketplace,
+  sanitizarCodigoTecnico
 };
