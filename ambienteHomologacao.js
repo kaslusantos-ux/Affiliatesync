@@ -187,32 +187,17 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       if (snapPre.marketplace && !titularidadeOk) {
         return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada pela geracao/registro do servidor nesta conta; oferta bloqueada e exige nova aprovacao.' };
       }
-      if (item.oferta.precoSnapshot && item.oferta.mensagemAprovada) {
-        const v = envioSeguro.validarAprovacao(item.oferta);
-        if (!v.ok) return { ok: false, codigo: v.codigo, motivo: v.motivo };
-      }
-      if (typeof verificar === 'function') {
-        try {
-          const r = await verificar(item.oferta);
-          if (r && typeof r === 'object' && r.ok === true) {
-            const atual = r.snapshotAtual || r.ofertaAtual || r.atual;
-            if (!atual) return { ok: false, codigo: 'reconfirmacao_sem_evidencia', motivo: 'Reconfirmacao sem dados comparaveis; oferta pulada.' };
-            if (atual && item.oferta.precoSnapshot) {
-              const cmp = require('./precoMotor').compararAprovado(item.oferta.precoSnapshot, atual);
-              if (!cmp.ok) return { ok: false, codigo: 'exige_nova_aprovacao', motivo: 'Dados reconfirmados divergem do aprovado (' + cmp.divergencias.join(', ') + '); exige nova aprovacao.' };
-            }
-            return { ok: true };
-          }
-          return { ok: false, codigo: (r && r.codigo) || 'preco_nao_confirmado', motivo: (r && r.motivo) || 'Preço não confirmado; oferta pulada sem interromper o lote.' };
-        } catch (e) {
-          return { ok: false, codigo: 'verificacao_falhou', motivo: 'Reconfirmação falhou; oferta pulada sem interromper o lote.' };
-        }
-      }
-      const snap = require('./precoMotor').normalizarOferta(item.oferta);
-      if (snap.erroPreco) return { ok: false, codigo: snap.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
-      return snap.precoCentavos != null
-        ? { ok: true }
-        : { ok: false, codigo: 'sem_preco_confirmado', motivo: 'Oferta sem preço confirmado; pulada sem interromper o lote.' };
+      // Mesmas regras do envio real, so muda o transporte: aprovacao
+      // explicita registrada, titularidade e reconfirmacao comparavel.
+      const aut = await envioSeguro.autorizarEnvio({
+        usuario, oferta: item.oferta, simulacao: true,
+        verificar: typeof verificar === 'function' ? verificar : null,
+        registro: opcoesSimulacao && opcoesSimulacao.registroLink,
+        arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
+      });
+      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
+      item.oferta.__mensagemAutorizada = aut.mensagem;
+      return { ok: true };
     },
     enviar: async (item) => {
       const copia = Object.assign({}, item.oferta);

@@ -9,6 +9,22 @@ const fs = require('node:fs');
 const motor = require('../precoMotor');
 const fmt = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
+// Saneamento: simulacao exige aprovacao explicita; testes aprovam antes.
+const __simOrig = ambiente.simularFilaSelecionada;
+ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
+  for (const it of (Array.isArray(fila) ? fila : [])) {
+    if (!it || it.selecionada !== true) continue;
+    const p = it.p || it.oferta || it;
+    if (p.simuladaHomologacao || it.simuladaHomologacao || p.aprovacaoId) continue;
+    try {
+      const ap = await require('../envioSeguro').registrarAprovacaoServidor(Object.assign({}, p, { _usuario: u }), u);
+      Object.assign(p, ap); it.precoSnapshot = ap.precoSnapshot;
+      it.mensagemAprovada = ap.mensagemAprovada; it.aprovacaoId = ap.aprovacaoId;
+    } catch (e) { /* sem aprovacao: simulacao deve pular */ }
+  }
+  return __simOrig(u, fila, verificar, op);
+};
+
 
 async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://meli.la/a', 'lucas-barbara', 'mercadolivre', 'MLB1'], ['https://s.shopee.com.br/p9', 'lucas-barbara', 'shopee', '9', '8'], ['https://s.shopee.com.br/b', 'mariana', 'shopee', '2'], ['https://s.shopee.com.br/a', 'mariana', 'shopee', '1']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor' }); } }
 const loteAtual = require('../loteAtual');
@@ -115,7 +131,7 @@ test('formatador central: emoji fora, cupom sem emoji, Por em negrito', () => {
   assert.match(msg, /Cupom: FONE10/);
 });
 
-test('mensagem aprovada = disparo, byte a byte, com snapshot', () => {
+test('mensagem proposta = disparo, byte a byte, com snapshot (formatar nao aprova)', () => {
   const oferta = {
     marketplace: 'mercadolivre', itemId: 'MLB67951', titulo: 'Fone Rosa',
     preco: 44.4, precoAntigo: 49.9, link: 'https://meli.la/1ZVdoGH',
@@ -125,8 +141,8 @@ test('mensagem aprovada = disparo, byte a byte, com snapshot', () => {
   assert.equal(oferta.precoSnapshot.precoCentavos, 4440);
   assert.equal(oferta.precoSnapshot.anuncioId, 'MLB67951');
   const payload = fmt.aplicarFormatoPayload({ text: oferta.msg }, oferta);
-  assert.equal(payload.text, oferta.mensagemAprovada);
-  assert.equal(fmt.formatarMensagemOferta(oferta.mensagemAprovada, oferta), oferta.mensagemAprovada);
+  assert.equal(oferta.mensagemAprovada, undefined); assert.equal(payload.text, oferta.mensagemProposta);
+  assert.equal(fmt.formatarMensagemOferta(oferta.mensagemProposta, oferta), oferta.mensagemProposta);
 });
 
 test('contadores Lotes: total presente, nunca undefined', () => {
@@ -152,7 +168,7 @@ test('simulacao da fila selecionada: valida pula, invalida nao para', async () =
     { p: { marketplace: 'shopee', titulo: 'Sem preco', preco: 0, link: 'https://s.shopee.com.br/x' }, selecionada: true },
     { p: { marketplace: 'shopee', itemId: '9', shopId: '8', titulo: 'Fone P9', preco: 24.87, link: 'https://s.shopee.com.br/p9' }, selecionada: true }
   ];
-  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', fila));
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', fila, async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) })));
   assert.equal(r.simuladas, 2);
   assert.equal(r.puladas, 1);
   assert.match(r.resultados[0].payload.text, /~De R\$ 49,90~\n\nPor \*R\$ 44,40\* \(11% OFF\)/);

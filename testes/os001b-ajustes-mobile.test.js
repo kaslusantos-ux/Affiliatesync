@@ -11,6 +11,22 @@ const path = require('node:path');
 const motor = require('../precoMotor');
 const formato = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
+// Saneamento: simulacao exige aprovacao explicita; testes aprovam antes.
+const __simOrig = ambiente.simularFilaSelecionada;
+ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
+  for (const it of (Array.isArray(fila) ? fila : [])) {
+    if (!it || it.selecionada !== true) continue;
+    const p = it.p || it.oferta || it;
+    if (p.simuladaHomologacao || it.simuladaHomologacao || p.aprovacaoId) continue;
+    try {
+      const ap = await require('../envioSeguro').registrarAprovacaoServidor(Object.assign({}, p, { _usuario: u }), u);
+      Object.assign(p, ap); it.precoSnapshot = ap.precoSnapshot;
+      it.mensagemAprovada = ap.mensagemAprovada; it.aprovacaoId = ap.aprovacaoId;
+    } catch (e) { /* sem aprovacao: simulacao deve pular */ }
+  }
+  return __simOrig(u, fila, verificar, op);
+};
+
 
 async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', '111', '222'], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890'], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', 'MLB1']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor' }); } }
 const garimpo = require('../garimpoPlataformas');

@@ -1,3 +1,7 @@
-const test=require('node:test');const assert=require('node:assert');const fs=require('fs');const src=fs.readFileSync('whatsappAuto.js','utf8');
-// 2026-12-25: sem regra de De repetido; ML mantem De explicito, Shopee so Por.
-test('pr35 Shopee so Por ML De explicito',()=>{assert.match(src,/sem-de-pr35/);assert.match(src,/ML De explicito mantido/);assert.doesNotMatch(src,/ML De repetido removido/);assert.match(src,/ehShopee/);assert.match(src,/ehMl/);});
+'use strict';
+// OS-001C saneamento: comportamento no motor central, sem travas legadas.
+
+const test=require('node:test');const assert=require('node:assert/strict');const fs=require('fs');
+test('Shopee so Por sem De comprovado; ML De explicito',()=>{const w=fs.readFileSync('whatsappAuto.js','utf8');
+assert.doesNotMatch(w,/payload-depor-pr20|revalidar-pr21|de-pr33|sem-de-pr31|dedupe-pr34|sem-de-pr35|__corrigirDePorPr20|__atualizarTextoPr27/);
+assert.match(w,/autorizarEnvioOferta/);assert.match(w,/aplicarFormatoOferta/);});

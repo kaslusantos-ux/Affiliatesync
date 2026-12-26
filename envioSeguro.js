@@ -342,7 +342,7 @@ async function autorizarEnvio(opcoes) {
   // Aprovacao precisa existir no registro do servidor, identica ao
   // snapshot/mensagem apresentados. Frontend nao comprova aprovacao.
   let registroAprovacao = null;
-  if (op.exigirAprovacaoServidor !== false) {
+  { // aprovacao registrada sempre exigida (sem flag de bypass)
     if (!oferta.aprovacaoId) {
       return { ok: false, codigo: 'aprovacao_nao_registrada', motivo: 'Aprovacao nao registrada no servidor; aprove explicitamente pelo painel antes de enviar.' };
     }
@@ -358,7 +358,7 @@ async function autorizarEnvio(opcoes) {
   if (snap.usuario && String(snap.usuario).toLowerCase() !== usuario) {
     return { ok: false, codigo: 'isolamento_usuario', motivo: 'Snapshot aprovado pertence a outra conta; envio bloqueado.' };
   }
-  if (op.exigirTitularidadeLink !== false) {
+  { // titularidade sempre exigida (sem flag de bypass)
     let comprovada = false;
     try {
       comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario, snap.marketplace, {
@@ -407,23 +407,15 @@ async function autorizarEnvio(opcoes) {
   // Idempotencia: mesma aprovacao+destino ja enviada/incerta nao repete.
   const chaveIdempotencia = op.chaveIdempotencia ||
     (oferta.aprovacaoId ? oferta.aprovacaoId + '|' + String(op.destinoJid || '') : null);
-  if (op.simulacao !== true && chaveIdempotencia && op.verificarDuplicidade !== false) {
+  if (op.simulacao !== true && chaveIdempotencia) {
     try {
-      if (op.reservar === true) {
-        // Reserva atomica: so um concorrente consegue; os demais
+      { // Reserva atomica sempre: so um concorrente consegue; os demais
         // bloqueiam aqui, antes de qualquer transporte.
         const reserva = await registroOperacional.reservarEnvio(
           { usuario, aprovacaoId: oferta.aprovacaoId || null, destino: op.destinoJid || null, chaveIdempotencia }, op);
         if (!reserva.reservado) {
           return { ok: false, codigo: reserva.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
             motivo: 'Envio ja reservado/registrado como ' + (reserva.estado || 'enviando') + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
-        }
-      } else {
-        const anteriores = await registroOperacional.buscarAuditoriaPorChave(chaveIdempotencia, op);
-        const impeditivo = anteriores.find((e) => ['enviada', 'enviando', 'duvidosa'].includes(e.estado));
-        if (impeditivo) {
-          return { ok: false, codigo: impeditivo.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
-            motivo: 'Envio ja registrado como ' + impeditivo.estado + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
         }
       }
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }

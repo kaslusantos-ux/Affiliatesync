@@ -21565,6 +21565,22 @@ function loteVerificarAgendamento(){
  }
 }
 setInterval(loteVerificarAgendamento,20000);setTimeout(loteVerificarAgendamento,4000);
+
+async function aprovarSelecionadasExplicito(){
+  var fila=window.garimpoFila||[];var sel=fila.filter(function(it){return it&&it.selecionada===true&&it.estado!=='enviada';});
+  if(!sel.length){avisoCaixinha('Selecione pelo menos uma oferta para aprovar.');return;}
+  var ok=0,falhas=[];
+  for(var i=0;i<sel.length;i++){var it=sel[i];var p=it.p||it.oferta||it;
+    try{var r=await fetch('/api/ofertas/aprovar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({oferta:p})});
+      var j=await r.json();if(!r.ok||!j.ok)throw new Error(j.erro||'Aprovacao recusada.');
+      Object.assign(p,j.oferta);it.precoSnapshot=j.oferta.precoSnapshot;it.mensagemAprovada=j.oferta.mensagemAprovada;it.aprovacaoId=j.oferta.aprovacaoId;it.msg=j.oferta.mensagemAprovada;it.mensagem=j.oferta.mensagemAprovada;it.exigeNovaAprovacao=false;ok++;
+    }catch(e){falhas.push((p.titulo||p.nome||'Oferta')+': '+e.message);}
+  }
+  filaAprovadasSalvar(fila);
+  avisoCaixinha(ok+' oferta(s) aprovada(s) explicitamente.'+(falhas.length?' Falhas: '+falhas.join(' | '):''));
+  if(typeof renderFilaAprovadas==='function')renderFilaAprovadas();
+}
+
 async function loteIniciarEnvio(){
  loteSalvarIntervalo();
  var fila=filaAprovadasLer();
@@ -21792,7 +21808,7 @@ function renderFilaAprovadas(confirmacao){
   +(ag.horario?'<button type="button" class="btn-sec" onclick="loteCancelarAgendamento()">Cancelar agendamento</button>':'')
   +'<label>Intervalo sugerido entre ofertas (segundos)<br><input type="number" id="loteIntervalo" min="0" max="300" value="'+loteIntervaloSegundos()+'" onchange="loteSalvarIntervalo()" style="padding:10px;border-radius:10px;width:110px"></label>'
   +'</div><p>'+statusAg+' Intervalo sugerido para não parecer robô; nada é enviado sem o toque dela em cada oferta.</p>'
-  +'<div class="fila-controles" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="btn-oficial-grande" onclick="loteIniciarEnvio()">▶ Enviar lote agora</button>'
+  +'<div class="fila-controles" style="display:flex;flex-wrap:wrap;gap:8px;margin:10px 0"><button type="button" class="btn-oficial-grande" onclick="aprovarSelecionadasExplicito()">✓ Aprovar selecionadas</button><button type="button" class="btn-oficial-grande" onclick="loteIniciarEnvio()">▶ Enviar lote agora</button>'
   +'<button type="button" class="btn-sec" id="misturarCategoriasFila">Misturar categorias</button><button type="button" class="btn-sec" id="desfazerMisturaFila">Desfazer mistura</button><button type="button" class="btn-sec" onclick="filaAprovadasLimpar()">Limpar fila</button></div><div id="loteAtualPainel" class="lote-atual"></div>'
   +'<div id="loteEnvioAtual"></div>'
   +fila.map(function(it,i){

@@ -13,6 +13,22 @@ const motor = require('../precoMotor');
 const formato = require('../ofertaFormato');
 const envioSeguro = require('../envioSeguro');
 const ambiente = require('../ambienteHomologacao');
+// Saneamento: simulacao exige aprovacao explicita; testes aprovam antes.
+const __simOrig = ambiente.simularFilaSelecionada;
+ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
+  for (const it of (Array.isArray(fila) ? fila : [])) {
+    if (!it || it.selecionada !== true) continue;
+    const p = it.p || it.oferta || it;
+    if (p.simuladaHomologacao || it.simuladaHomologacao || p.aprovacaoId) continue;
+    try {
+      const ap = await require('../envioSeguro').registrarAprovacaoServidor(Object.assign({}, p, { _usuario: u }), u);
+      Object.assign(p, ap); it.precoSnapshot = ap.precoSnapshot;
+      it.mensagemAprovada = ap.mensagemAprovada; it.aprovacaoId = ap.aprovacaoId;
+    } catch (e) { /* sem aprovacao: simulacao deve pular */ }
+  }
+  return __simOrig(u, fila, verificar, op);
+};
+
 const ml = require('../mercadolivreApi');
 const whatsappAuto = require('../whatsappAuto');
 const whatsappUsuario = require('../whatsappUsuario');
@@ -161,21 +177,21 @@ test('P0 whatsappUsuario: texto solto oficial bloqueia; aprovada envia byte a by
     const enviados = [];
     const e = whatsappUsuario.estado('lucas-barbara');
     e.conectado = true;
-    e.grupos = [{ id: '123@g.us', nome: 'Teste' }];
+    e.grupos = [{ id: '999@g.us', nome: 'Teste' }];
     e.sock = { sendMessage: async (jid, conteudo) => { enviados.push({ jid, conteudo }); return {}; } };
     whatsappUsuario.gravar('lucas-barbara', { aceiteRisco: true });
-    await assert.rejects(whatsappUsuario.enviar('lucas-barbara', 'admin', '123@g.us',
+    await assert.rejects(whatsappUsuario.enviar('lucas-barbara', 'admin', '999@g.us',
       '*X*\n\nPor *R$ 10,00*\n\nhttps://meli.la/x', true), (err) => err.codigo === 'oferta_nao_aprovada');
     assert.equal(enviados.length, 0);
     const o = await aprovada();
-    const r = await whatsappUsuario.enviar('lucas-barbara', 'admin', '123@g.us', o.mensagemAprovada, true,
+    const r = await whatsappUsuario.enviar('lucas-barbara', 'admin', '999@g.us', o.mensagemAprovada, true,
       { oferta: o, buscarMl: async () => ({ preco: 920.55, precoAntigo: 1499, itemId: 'MLB1234567890', percentualOff: 38,
         condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 }) });
     assert.equal(r.ok, true);
     assert.equal(enviados.length, 1);
     assert.equal(enviados[0].conteudo.text, o.mensagemAprovada);
     await assert.rejects(whatsappUsuario.iniciarLoteMulti('lucas-barbara', 'admin',
-      { jids: ['123@g.us'], textos: [o.mensagemAprovada] }), (err) => err.codigo === 'oferta_nao_aprovada');
+      { jids: ['999@g.us'], textos: [o.mensagemAprovada] }), (err) => err.codigo === 'oferta_nao_aprovada');
   } finally {
     if (anterior == null) { try { fs.unlinkSync(arquivoEstado); } catch (e) {} }
     else fs.writeFileSync(arquivoEstado, anterior);

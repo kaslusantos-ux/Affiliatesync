@@ -103,7 +103,7 @@ test('reconfirmacao: true e ok:true sozinhos nao bastam', async () => {
 });
 
 test('bloqueio global bloqueia rota real e nao bloqueia simulacao', async () => {
-  const o = await aprovada();
+  const o = await aprovada('lucas-barbara', { titulo: 'Galaxy bloqueio global' });
   await registro.definirBloqueioGlobal(true);
   try {
     const r = await envioSeguro.autorizarEnvio(base(o));

@@ -40,8 +40,9 @@ function criarCenario(opcoes = {}) {
   const registrarErro = (contexto, erro) => chamadas.erros.push([contexto, erro.message]);
   const verificarOferta = async () => true;
   const exigirAdmin = (_req, _res, next) => next();
-  new Function('app', 'exigirAdmin', 'whatsappAuto', 'verificarOferta', 'registrarErro', codigoRota)(
-    app, exigirAdmin, whatsappAuto, verificarOferta, registrarErro
+  const loginAtual = (req) => (req.conta && req.conta.login) || 'lucas-barbara';
+  new Function('app', 'exigirAdmin', 'whatsappAuto', 'verificarOferta', 'registrarErro', 'loginAtual', codigoRota)(
+    app, exigirAdmin, whatsappAuto, verificarOferta, registrarErro, loginAtual
   );
   assert.equal(typeof chamadas.handler, 'function');
   return chamadas;

@@ -34,7 +34,7 @@ try{buscar=buscarLinkMl;norm=normLinkMl;registrarRotas=module.exports.registrarR
     var f=require('./ofertaFormato');
     var oferta=Object.assign({},r,{titulo:r.titulo||r.nome||r.productName,linkAfiliado:r.linkAfiliado||r.link||r.productLink,marketplace:plat||r.marketplace||r.plataforma});
     f.aplicarFormatoOferta(oferta);
-    if(oferta.mensagemAprovada){ r.mensagemPronta=oferta.mensagemAprovada; r.mensagemPreview=oferta.mensagemAprovada; r.msg=oferta.mensagemAprovada; r.precoSnapshot=oferta.precoSnapshot;
+    if(oferta.mensagemProposta){ r.mensagemPronta=oferta.mensagemProposta; r.mensagemPreview=oferta.mensagemProposta; r.msg=oferta.mensagemProposta; r.mensagemProposta=oferta.mensagemProposta; r.precoSnapshot=oferta.precoSnapshot;
       var snap=oferta.precoSnapshot||{}; var motor=require('./precoMotor');
       r.rotuloPreco=snap.precoCentavos!=null?((snap.tipoPreco==='a_partir_de'?'A partir de ':'Por ')+motor.formatarCentavos(snap.precoCentavos)+(snap.percentualOff?' ('+snap.percentualOff+'% OFF)':'')+(snap.condicaoPagamento?' no '+snap.condicaoPagamento.rotulo:'')):null;
       r.tipoPreco=snap.tipoPreco||r.tipoPreco; r.percentualOrigem=snap.percentualOrigem||null;

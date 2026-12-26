@@ -177,7 +177,7 @@ function aplicarFormatoOferta(oferta) {
       baseSnap.precoMin = analiseFinal.aPartirDeCentavos / 100;
       baseSnap.precoMax = (analiseFinal.aPartirDeCentavos + 1) / 100;
       baseSnap.preco = analiseFinal.aPartirDeCentavos / 100;
-    } else if (analiseFinal.porCentavos != null) {
+    } else if (analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
       baseSnap.preco = analiseFinal.porCentavos / 100;
       delete baseSnap.precoCentavos;
     }
@@ -198,15 +198,10 @@ function aplicarFormatoOferta(oferta) {
         if (typeof oferta[campo] === 'string' && oferta[campo].trim()) oferta[campo] = mensagem;
       }
     }
-    if (oferta.precoSnapshot.precoCentavos != null && oferta.precoSnapshot.titulo &&
-        motor.montarMensagem(oferta.precoSnapshot) === mensagem) {
-      oferta.mensagemAprovada = mensagem;
-      oferta.etapaOferta = 'aprovada';
-    } else {
-      // Incompleta: nao nasce aprovada; gate de envio bloqueia.
-      delete oferta.mensagemAprovada;
-      oferta.etapaOferta = oferta.etapaOferta || 'coletada';
-    }
+    // Formatar NAO aprova: mensagem proposta, aprovacao explicita no servidor.
+    oferta.mensagemProposta = mensagem;
+    if (!oferta.aprovacaoId) delete oferta.mensagemAprovada;
+    oferta.etapaOferta = oferta.aprovacaoId ? 'aprovada' : (oferta.enriquecidoEm ? 'enriquecida' : 'coletada');
   }
   return oferta;
 }
