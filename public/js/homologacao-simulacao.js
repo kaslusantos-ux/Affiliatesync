@@ -13,7 +13,7 @@
       html += '<p><strong>' + escapar(x.status) + ' · ' + escapar(x.titulo) + '</strong>' +
         (x.motivoDetalhe ? ' — ' + escapar(x.motivoDetalhe) : '') + '</p>';
       if (x.mensagemFinal) {
-        html += '<p>Mensagem final completa' + (x.formatoAlterado ? ' (formato atualizado: confira e aprove de novo)' : '') +
+        html += '<p>Mensagem final completa' + ((x.formatoAlterado || x.exigeNovaAprovacao) ? ' (formato atualizado: exige nova aprovação antes de qualquer disparo)' : '') +
           ':</p><pre style="white-space:pre-wrap;background:rgba(0,0,0,.35);padding:10px;border-radius:10px">' +
           escapar(x.mensagemFinal) + '</pre>';
       }
@@ -25,6 +25,7 @@
     .then(function (d) {
       if (!d || !d.homologacao) return;
       var main = document.querySelector('.main-content') || document.body;
+      if (el('homologacaoSimulacao')) return;
       var faixa = document.createElement('div');
       faixa.id = 'homologacaoSimulacao';
       faixa.style.cssText = 'margin:12px;padding:14px;border:2px solid #f59e0b;border-radius:14px;background:rgba(245,158,11,.12);color:#fff';
@@ -37,7 +38,19 @@
         '<button type="button" id="btnSimularLote" class="btn-oficial-grande">Simular lote completo</button>' +
         '<button type="button" id="btnSimularFila" class="btn-oficial-grande">Simular fila selecionada</button></div>' +
         '<div id="homologacaoSimulacaoStatus" style="margin-top:8px"></div>';
-      main.insertBefore(faixa, main.firstChild);
+      // Fora da .main-content: telaOficial() apaga os filhos dela a cada
+      // navegacao (Garimpo/Lotes), e era isso que fazia o painel sumir.
+      // Como irmao persistente + observer, ele sobrevive a navegacao e
+      // ao refresh, sempre identificando o ambiente. Em producao o
+      // status responde homologacao=false e nada e inserido.
+      function posicionar() {
+        if (faixa.isConnected) return;
+        var m = document.querySelector('.main-content');
+        if (m && m.parentNode) m.parentNode.insertBefore(faixa, m);
+        else document.body.appendChild(faixa);
+      }
+      posicionar();
+      new MutationObserver(posicionar).observe(document.body, { childList: true, subtree: true });
 
       el('btnCarregarSimuladas').addEventListener('click', function () {
         mostrar('Carregando ofertas simuladas...');
@@ -64,8 +77,14 @@
 
 
       el('btnSimularFila').addEventListener('click', function () {
-        mostrar('Simulando a fila selecionada, sem WhatsApp...');
-        fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ofertas: (window.whatsappAutoOfertasSelecionadas ? window.whatsappAutoOfertasSelecionadas() : []) }) })
+        var ofertas = window.whatsappAutoOfertasSelecionadas ? window.whatsappAutoOfertasSelecionadas() : [];
+        if (!ofertas.length) {
+          mostrar('Nenhuma oferta selecionada. Marque pelo menos uma oferta em Lotes; nenhuma oferta fictícia será usada.');
+          return;
+        }
+        mostrar('Simulando exatamente ' + ofertas.length + ' oferta(s) selecionada(s), sem WhatsApp: ' +
+          ofertas.map(function (o) { return o.titulo || 'sem título'; }).join(' · '));
+        fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ofertas: ofertas }) })
           .then(function (r) { return r.json(); })
           .then(function (r) {
             if (!r.ok) throw new Error(r.erro || 'Falha na simulação da fila.');

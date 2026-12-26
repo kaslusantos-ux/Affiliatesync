@@ -21,7 +21,7 @@ test('ML com De real no texto: De preservado, Por uma vez', () => {
   const t = fmt.formatarMensagemOferta(
     'Fone Bluetooth Inova Clip-ear Roxo - R$ 67,60\n~De R$ 169,00~\nPor apenas R$ 67,60!\nhttps://meli.la/1CqM2Hn\n' + URGENCIA
   );
-  assert.match(t, /^\*Fone Bluetooth Inova Clip-ear Roxo\*\n\n~De R\$ 169,00~\nPor \*R\$ 67,60\* \(60% OFF\)\n\nhttps:\/\/meli\.la\/1CqM2Hn\n\n_/);
+  assert.match(t, /^\*Fone Bluetooth Inova Clip-ear Roxo\*\n\n~De R\$ 169,00~\n\nPor \*R\$ 67,60\* \(60% OFF\)\n\nhttps:\/\/meli\.la\/1CqM2Hn\n\n_/);
   assert.equal((t.match(/Por \*R\$/g) || []).length, 1);
   assert.doesNotMatch(t, /Por apenas/);
 });
@@ -35,7 +35,7 @@ test('ML De real dos campos da oferta entra quando o texto perdeu o De', () => {
     mensagemPronta: 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s) - R$ 3.725\n\nPor R$ 3.725,00!\n\nhttps://meli.la/2dtfgh7\n\n' + URGENCIA,
   });
   assert.equal(o.titulo, 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s)');
-  assert.match(o.mensagemPronta, /\n\n~De R\$ 4\.459,00~\nPor \*R\$ 3\.725,00\* \(16% OFF\)\n\n/);
+  assert.match(o.mensagemPronta, /\n\n~De R\$ 4\.459,00~\n\nPor \*R\$ 3\.725,00\* \(16% OFF\)\n\n/);
   assert.equal((o.mensagemPronta.match(/Por \*R\$/g) || []).length, 1);
 });
 

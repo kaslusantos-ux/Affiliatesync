@@ -46,7 +46,7 @@ function ofertasSimuladas() {
       preco: 67.6, precoPor: 67.6, price: 67.6,
       precoAntigo: 145, precoOriginal: 145,
       link: 'https://example.invalid/afiliatesync-simulacao/sim-2',
-      mensagemPronta: '*[SIMULAÇÃO] Fone de ouvido (homologação)*\n\n~De R$ 145,00~\nPor *R$ 67,60* (53% OFF)\n\nhttps://example.invalid/afiliatesync-simulacao/sim-2\n\n_Esta oferta pode acabar a qualquer momento!_'
+      mensagemPronta: '*[SIMULAÇÃO] Fone de ouvido (homologação)*\n\n~De R$ 145,00~\n\nPor *R$ 67,60* (53% OFF)\n\nhttps://example.invalid/afiliatesync-simulacao/sim-2\n\n_Esta oferta pode acabar a qualquer momento!_'
     },
     {
       id: 'simulacao-homologacao-sem-preco-1',
@@ -117,7 +117,16 @@ async function simularLote(usuario) {
 async function simularFilaSelecionada(usuario, ofertas, verificar) {
   const loteEstado = require('./loteEstado');
   const ofertaFormato = require('./ofertaFormato');
-  const lista = (Array.isArray(ofertas) ? ofertas : []).map((o) => {
+  // Exatamente as selecionadas pelo usuario autenticado: sem campo
+  // selecionada=true nao entra; selecao vazia nunca vira oferta ficticia.
+  const selecionadasEntrada = (Array.isArray(ofertas) ? ofertas : [])
+    .filter((o) => o && o.selecionada === true && o.estado !== 'enviada');
+  if (!selecionadasEntrada.length) {
+    return { ok: true, simulacao: true, filaSelecionada: true, selecionadas: 0, produtos: [],
+      simuladas: 0, puladas: 0, resultados: [],
+      mensagem: 'Nenhuma oferta selecionada para simular. Marque pelo menos uma oferta em Lotes; nenhuma oferta fictícia foi usada e nada foi enviado ao WhatsApp.' };
+  }
+  const lista = selecionadasEntrada.map((o) => {
     const base = (o && (o.p || o.oferta)) || {};
     // Fila antiga {p,msg}: campos do produto (faixa, Pix, identidade)
     // sobrevivem; msg persistida entra como mensagem anterior, sem
@@ -141,7 +150,19 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
     itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
     aguardar: async () => {},
     antesDeEnviar: async (item) => {
+      if (ehOfertaSimulada(item.oferta)) {
+        return Number(item.oferta.preco || item.oferta.price) > 0
+          ? { ok: true }
+          : { ok: false, codigo: 'simulacao_sem_preco', motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' };
+      }
       const snapPre = require('./precoMotor').normalizarOferta(item.oferta);
+      // Texto antigo nao comprova condicao: Pix so no texto persistido,
+      // sem reconfirmacao operacional da condicao, bloqueia.
+      const anterior = String(item.oferta.__mensagemAnterior || '');
+      const fonteCond = snapPre.condicaoPagamento && snapPre.condicaoPagamento.fonte;
+      if (/\bpix\b/i.test(anterior) && (!snapPre.condicaoPagamento || fonteCond === 'texto-nao-comprovado')) {
+        return { ok: false, codigo: 'condicao_nao_reconfirmada', motivo: 'A condição Pix constava só no texto antigo e não foi reconfirmada na plataforma; oferta pulada e exige nova aprovação.' };
+      }
       if (snapPre.erroPreco) return { ok: false, codigo: snapPre.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
       if (typeof verificar === 'function') {
         try {
@@ -160,6 +181,12 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
     },
     enviar: async (item) => {
       const copia = Object.assign({}, item.oferta);
+      if (!ehOfertaSimulada(copia)) {
+        // Mensagem final da simulacao nasce dos campos reconfirmados;
+        // texto antigo persistido nao comprova preco nem condicao.
+        copia.msg = null; copia.mensagemPronta = null; copia.mensagemPreview = null;
+        copia.mensagem = null; copia.texto = null; copia.caption = null;
+      }
       ofertaFormato.aplicarFormatoOferta(copia);
       return { text: copia.mensagemAprovada || copia.msg || copia.mensagemPronta || '' };
     }
@@ -179,13 +206,17 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
       // antiga alterada pelo novo padrao exige nova aprovacao.
       mensagemFinal,
       mensagemAnterior: oferta.__mensagemAnterior || null,
-      formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
+      formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior),
+      exigeNovaAprovacao: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
     };
   });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
-  return { ok: true, simulacao: true, filaSelecionada: true, simuladas, puladas, resultados,
-    mensagem: 'Simulação da fila selecionada concluída: ' + simuladas + ' oferta(s) simulada(s) e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
+  return { ok: true, simulacao: true, filaSelecionada: true,
+    selecionadas: lista.length,
+    produtos: lista.map((o) => o.titulo || o.nome || o.productName || ''),
+    simuladas, puladas, resultados,
+    mensagem: 'Simulação da fila selecionada concluída: ' + lista.length + ' selecionada(s), ' + simuladas + ' simulada(s) e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
 }
 
 function sanitizarCodigoTecnico(valor) {

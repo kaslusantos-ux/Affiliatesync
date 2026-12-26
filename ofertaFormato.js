@@ -24,7 +24,7 @@ function tituloSemPreco(linha) {
 function analisarTexto(texto) {
   const bruto = String(texto || '').trim();
   const link = linkOriginalDe(bruto, null);
-  let titulo = '', de = null, por = null, aPartirDe = null, percentual = null, condicaoPix = false, alternativo = null;
+  let titulo = '', de = null, por = null, aPartirDe = null, percentual = null, condicaoPix = false, alternativo = null, parcelas = null;
   const extras = [];
   for (const linhaBruta of bruto.split('\n')) {
     const linha = motor.semEmoji(linhaBruta.replace(/https?:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' '));
@@ -41,8 +41,12 @@ function analisarTexto(texto) {
     if (mPartir) { if (aPartirDe == null) aPartirDe = motor.parseCentavos(mPartir[1]); continue; }
     const mPor = limpa.match(/^por(?:\s+apenas)?:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);
     if (mPor) { if (por == null) por = motor.parseCentavos(mPor[1]); if (/\bpix\b/i.test(limpa)) condicaoPix = true; continue; }
-    const mAlt = limpa.match(/^ou\s+R\$\s*([\d.]+(?:,\d{2})?)/i);
-    if (mAlt) { if (alternativo == null) alternativo = motor.parseCentavos(mAlt[1]); continue; }
+    const mAlt = limpa.match(/^ou\s+R\$\s*([\d.]+(?:,\d{2})?)(?:\s+em\s+(\d{1,2})\s*x(?:\s+de\s+R\$\s*([\d.]+(?:,\d{2})?))?([^.]*))?/i);
+    if (mAlt) {
+      if (alternativo == null) alternativo = motor.parseCentavos(mAlt[1]);
+      if (!parcelas && mAlt[2]) parcelas = { quantidade: Number(mAlt[2]), valor: mAlt[3] ? motor.parseCentavos(mAlt[3]) / 100 : null, semJuros: /sem juros/i.test(mAlt[4] || '') };
+      continue;
+    }
     if (/\bpix\b/i.test(limpa) && /R\$/.test(limpa)) {
       const mPix = limpa.match(/R\$\s*([\d.]+(?:,\d{2})?)/);
       if (mPix && por == null) por = motor.parseCentavos(mPix[1]);
@@ -66,7 +70,7 @@ function analisarTexto(texto) {
     if (!titulo) { titulo = motor.semEmoji(linha.replace(/^[^\p{L}\p{N}*]+/u, '').replace(/[*_]/g, '')); continue; }
     if (!extras.includes(linha)) extras.push(linha);
   }
-  return { titulo, deCentavos: de, porCentavos: por, aPartirDeCentavos: aPartirDe, percentual, condicaoPix, alternativoCentavos: alternativo, extras, link };
+  return { titulo, deCentavos: de, porCentavos: por, aPartirDeCentavos: aPartirDe, percentual, condicaoPix, alternativoCentavos: alternativo, parcelas, extras, link };
 }
 
 function formatarMensagemOferta(texto, opcoes) {
@@ -77,6 +81,10 @@ function formatarMensagemOferta(texto, opcoes) {
   const link = linkOriginalDe(bruto, op.linkOriginal || op.link || op.linkAfiliado) || analise.link;
   const oferta = Object.assign({}, op);
   if (analise.titulo) oferta.titulo = analise.titulo;
+  // Mensagem aprovada nao muda em silencio no disparo. Na simulacao,
+  // ambienteHomologacao remove o texto antigo antes de formatar, para
+  // a mensagem final nascer dos campos reconfirmados (texto antigo
+  // nao e comprovacao de preco/condicao).
   if (analise.porCentavos != null || analise.aPartirDeCentavos != null) {
     oferta.preco = null; oferta.precoPor = null; oferta.precoAtual = null; oferta.price = null; oferta.precoCentavos = null;
   }
@@ -97,13 +105,12 @@ function formatarMensagemOferta(texto, opcoes) {
     // Shopee somente com prova explicita nos campos da oferta.
     if (ehMl) oferta.deComprovado = true;
   }
-  if (oferta.percentualOff == null && analise.percentual != null && analise.deCentavos != null) {
-    oferta.percentualOff = analise.percentual;
-    oferta.percentualComprovado = true;
-  }
+  // Percentual de texto antigo nao vira oficial: sem campo comprovado,
+  // o motor calcula com floor a partir de De/Por estruturados.
   if (!oferta.condicaoPagamento && analise.condicaoPix) {
-    oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-oferta',
-      precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo };
+    oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
+      precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo,
+      parcelas: analise.parcelas };
   }
   oferta.linkAfiliado = link || oferta.linkAfiliado;
   const snapshot = motor.normalizarOferta(oferta);

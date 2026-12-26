@@ -87,20 +87,22 @@ function percentualComprovado(oferta) {
   if (bruto == null) return null;
   const n = Number(String(bruto).replace('%', '').replace(',', '.'));
   if (!Number.isFinite(n) || n <= 0 || n >= 100) return null;
-  const provado = oferta.percentualComprovado === true ||
-    Boolean(primeiro(oferta, ['fontePercentual', 'percentualFonte']));
-  return provado ? Math.round(n) : null;
+  const fonte = primeiro(oferta, ['fontePercentual', 'percentualFonte', 'percentualOrigem']);
+  const provado = oferta.percentualComprovado === true || Boolean(fonte);
+  // Percentual oficial nunca e arredondado para cima.
+  return provado ? { valor: Math.floor(n), origem: 'oficial_marketplace', fonte: fonte || 'marketplace' } : null;
 }
 
 // Condicao de pagamento (ex.: preco somente no Pix). Preco condicionado
 // sem condicao comprovada bloqueia a oferta: nunca divulgar sem informar.
 function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   const bruto = primeiro(oferta, ['condicaoPagamento', 'condicaoPreco', 'paymentCondition']);
-  let tipo = null, fonte = null, alternativo = null;
+  let tipo = null, fonte = null, alternativo = null, parcelas = null;
   if (bruto && typeof bruto === 'object') {
     tipo = bruto.tipo || bruto.type || bruto.meio || null;
     fonte = bruto.fonte || bruto.source || null;
     alternativo = parseCentavos(bruto.precoAlternativoCentavos != null ? bruto.precoAlternativoCentavos / 100 : (bruto.precoAlternativo != null ? bruto.precoAlternativo : bruto.alternativo));
+    parcelas = bruto.parcelas || bruto.parcelamento || null;
   } else if (typeof bruto === 'string' && bruto.trim()) {
     tipo = bruto.trim();
   }
@@ -110,6 +112,26 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
     const altCent = primeiro(oferta, ['precoAlternativoCentavos']);
     alternativo = altCent != null ? parseCentavos(Number(altCent) / 100)
       : parseCentavos(primeiro(oferta, ['precoAlternativo', 'precoSemPix', 'precoOutrosMeios', 'precoCartao']));
+  }
+  if (!parcelas) parcelas = primeiro(oferta, ['parcelas', 'parcelamento', 'precoAlternativoParcelas']);
+  let parcelasNorm = null;
+  if (parcelas && typeof parcelas === 'object') {
+    const qtd = Number(parcelas.quantidade || parcelas.parcelas || parcelas.vezes || parcelas.count);
+    const valorCentavos = parcelas.valorCentavos != null ? parseCentavos(Number(parcelas.valorCentavos) / 100)
+      : parseCentavos(parcelas.valor != null ? parcelas.valor : parcelas.valorParcela);
+    if (Number.isInteger(qtd) && qtd > 1 && valorCentavos != null) {
+      parcelasNorm = { quantidade: qtd, valorCentavos, semJuros: parcelas.semJuros === true || parcelas.sem_juros === true };
+    }
+  } else if (typeof parcelas === 'string') {
+    const m = parcelas.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]*)/i);
+    if (m) parcelasNorm = { quantidade: Number(m[1]), valorCentavos: parseCentavos(m[2]), semJuros: /sem juros/i.test(m[3] || '') };
+  }
+  if (!parcelasNorm) {
+    const qtd = Number(primeiro(oferta, ['parcelasQuantidade', 'quantidadeParcelas', 'precoAlternativoParcelasQuantidade']));
+    const valorCentavos = parseCentavos(primeiro(oferta, ['parcelaValor', 'valorParcela', 'precoAlternativoParcelaValor']));
+    if (Number.isInteger(qtd) && qtd > 1 && valorCentavos != null) {
+      parcelasNorm = { quantidade: qtd, valorCentavos, semJuros: oferta.parcelasSemJuros === true || oferta.semJuros === true };
+    }
   }
   const indicadoCondicionado = oferta.precoCondicionado === true || oferta.somentePix === true ||
     oferta.precoSomentePix === true || /pix/i.test(String(tipo || ''));
@@ -122,6 +144,7 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
       rotulo,
       precoCentavos,
       precoAlternativoCentavos: alternativo != null && alternativo !== precoCentavos ? alternativo : null,
+      parcelas: alternativo != null && alternativo !== precoCentavos ? parcelasNorm : null,
       fonte: fonte || null
     },
     erro: null
@@ -165,13 +188,21 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   }
 
   let percentualOff = null;
+  let percentualOrigem = null;
+  let percentualFonte = null;
   if (tipoPreco === 'por' && precoCentavos != null) {
-    // Percentual comprovado pela plataforma manda sobre o calculado
-    // (ex.: ML exibe 38% OFF onde o calculo arredondaria 39%).
-    percentualOff = percentualComprovado(oferta);
-    if (percentualOff == null && precoOriginalCentavos != null) {
-      percentualOff = Math.round((1 - precoCentavos / precoOriginalCentavos) * 100);
-      if (percentualOff <= 0 || percentualOff >= 100) percentualOff = null;
+    // Oficial comprovado manda; calculado sempre floor, nunca para cima.
+    const calculado = precoOriginalCentavos != null
+      ? Math.floor(((precoOriginalCentavos - precoCentavos) * 100) / precoOriginalCentavos) : null;
+    const oficial = percentualComprovado(oferta);
+    if (oficial && (calculado == null || Math.abs(oficial.valor - calculado) <= 1)) {
+      percentualOff = oficial.valor;
+      percentualOrigem = oficial.origem;
+      percentualFonte = oficial.fonte;
+    } else if (calculado != null && calculado > 0 && calculado < 100) {
+      percentualOff = calculado;
+      percentualOrigem = 'calculado_de_por_comprovados';
+      percentualFonte = 'precoMotor';
     }
   }
 
@@ -193,6 +224,8 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     faixaCentavos: temFaixa ? { min: faixaMin, max: faixaMax } : null,
     tipoPreco,
     percentualOff,
+    percentualOrigem,
+    percentualFonte,
     condicaoPagamento: condicaoInfo.condicao,
     precoAlternativoCentavos: condicaoInfo.condicao ? condicaoInfo.condicao.precoAlternativoCentavos : null,
     erroPreco: condicaoInfo.erro,
@@ -209,20 +242,21 @@ function montarMensagem(snapshotEntrada, extras) {
     ? snapshotEntrada : normalizarOferta(snapshotEntrada);
   const partes = [];
   if (s.titulo) partes.push('*' + s.titulo.replace(/\*/g, '') + '*');
-  const precos = [];
   if (s.precoOriginalCentavos != null && s.precoCentavos != null && s.precoOriginalCentavos > s.precoCentavos) {
-    precos.push('~De ' + formatarCentavos(s.precoOriginalCentavos) + '~');
+    partes.push('~De ' + formatarCentavos(s.precoOriginalCentavos) + '~');
   }
   if (s.precoCentavos != null && !s.erroPreco) {
     const rotulo = s.tipoPreco === 'a_partir_de' ? 'A partir de' : 'Por';
     const pct = s.percentualOff ? ' (' + s.percentualOff + '% OFF)' : '';
     const cond = s.condicaoPagamento ? ' no ' + s.condicaoPagamento.rotulo : '';
-    precos.push(rotulo + ' *' + formatarCentavos(s.precoCentavos) + '*' + pct + cond);
+    partes.push(rotulo + ' *' + formatarCentavos(s.precoCentavos) + '*' + pct + cond);
     if (s.condicaoPagamento && s.precoAlternativoCentavos != null) {
-      precos.push('ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' nos demais meios de pagamento');
+      const parc = s.condicaoPagamento.parcelas;
+      partes.push(parc
+        ? 'Ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' em ' + parc.quantidade + 'x' + (parc.semJuros ? ' sem juros' : '') + '.'
+        : 'Ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' nos demais meios de pagamento.');
     }
   }
-  if (precos.length) partes.push(precos.join('\n'));
   const extrasLimpos = (Array.isArray(extras) ? extras : [])
     .map((e) => semEmoji(e))
     .filter((e) => e && !/por apenas|#publicidade|link de afiliado/i.test(e) && !(s.condicaoPagamento && /pix/i.test(e)));
@@ -249,6 +283,10 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const condB = b.condicaoPagamento ? b.condicaoPagamento.tipo : null;
   if (condA !== condB) divergencias.push('condicao_pagamento');
   if ((a.precoAlternativoCentavos || null) !== (b.precoAlternativoCentavos || null)) divergencias.push('preco_alternativo');
+  if ((a.percentualOff || null) !== (b.percentualOff || null)) divergencias.push('percentual_off');
+  const parcA = a.condicaoPagamento && a.condicaoPagamento.parcelas;
+  const parcB = b.condicaoPagamento && b.condicaoPagamento.parcelas;
+  if (JSON.stringify(parcA || null) !== JSON.stringify(parcB || null)) divergencias.push('parcelas');
   if (a.erroPreco || b.erroPreco) divergencias.push('condicao_pagamento_nao_comprovada');
   if (a.linkAfiliado && b.linkAfiliado && a.linkAfiliado !== b.linkAfiliado) divergencias.push('link');
   return {

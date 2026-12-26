@@ -13,7 +13,7 @@ const FONE = 'https://meli.la/1CqM2Hn';
 function conferirFone(texto) {
   assert.match(texto, /^\*Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo\*/);
   assert.doesNotMatch(texto, /Roxo - R\$/);
-  assert.match(texto, /~De R\$ 169,00~\nPor \*R\$ 67,60\*/);
+  assert.match(texto, /~De R\$ 169,00~\n\nPor \*R\$ 67,60\*/);
   assert.equal((texto.match(/Por \*R\$/g) || []).length, 1);
   assert.equal((texto.match(/R\$/g) || []).length, 2);
   assert.ok(texto.includes(FONE));

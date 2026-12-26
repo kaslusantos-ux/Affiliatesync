@@ -26,7 +26,7 @@ try{buscar=buscarLinkMl;norm=normLinkMl;registrarRotas=module.exports.registrarR
   var r=normBase(p,plat); if(!r||typeof r!=='object')return r;
   p=p||{};
   ['priceMin','priceMax','precoMin','precoMax','itemId','shopId','variacaoId','modelId',
-   'condicaoPagamento','precoAlternativo','percentualOff','percentualComprovado','fontePreco'
+   'condicaoPagamento','precoAlternativo','parcelas','percentualOff','percentualComprovado','fontePercentual','fontePreco'
   ].forEach(function(k){ if(r[k]==null&&p[k]!=null)r[k]=p[k]; });
   var mn=Number(r.priceMin||r.precoMin||0), mx=Number(r.priceMax||r.precoMax||0);
   if(mn>0&&mx>mn&&!(r.variacaoId||r.modelId)){ r.faixaPreco=true; r.tipoPreco='a_partir_de'; r.preco=mn; r.price=mn; r.precoAntigo=null; r.precoOriginal=null; }
@@ -34,7 +34,11 @@ try{buscar=buscarLinkMl;norm=normLinkMl;registrarRotas=module.exports.registrarR
     var f=require('./ofertaFormato');
     var oferta=Object.assign({},r,{titulo:r.titulo||r.nome||r.productName,linkAfiliado:r.linkAfiliado||r.link||r.productLink,marketplace:plat||r.marketplace||r.plataforma});
     f.aplicarFormatoOferta(oferta);
-    if(oferta.mensagemAprovada){ r.mensagemPronta=oferta.mensagemAprovada; r.mensagemPreview=oferta.mensagemAprovada; r.msg=oferta.mensagemAprovada; r.precoSnapshot=oferta.precoSnapshot; }
+    if(oferta.mensagemAprovada){ r.mensagemPronta=oferta.mensagemAprovada; r.mensagemPreview=oferta.mensagemAprovada; r.msg=oferta.mensagemAprovada; r.precoSnapshot=oferta.precoSnapshot;
+      var snap=oferta.precoSnapshot||{}; var motor=require('./precoMotor');
+      r.rotuloPreco=snap.precoCentavos!=null?((snap.tipoPreco==='a_partir_de'?'A partir de ':'Por ')+motor.formatarCentavos(snap.precoCentavos)+(snap.percentualOff?' ('+snap.percentualOff+'% OFF)':'')+(snap.condicaoPagamento?' no '+snap.condicaoPagamento.rotulo:'')):null;
+      r.tipoPreco=snap.tipoPreco||r.tipoPreco; r.percentualOrigem=snap.percentualOrigem||null;
+    }
   }catch(e){}
   return r;
 }; try{norm=module.exports.norm;}catch(e){}})();

@@ -67,7 +67,7 @@ test('referencia ML: fone infantil rosa De 49,90 Por 44,40 (11% OFF)', () => {
   assert.equal(snap.precoOriginalCentavos, 4990);
   assert.equal(snap.percentualOff, 11);
   const msg = motor.montarMensagem(snap);
-  assert.match(msg, /~De R\$ 49,90~\nPor \*R\$ 44,40\* \(11% OFF\)/);
+  assert.match(msg, /~De R\$ 49,90~\n\nPor \*R\$ 44,40\* \(11% OFF\)/);
   assert.doesNotMatch(msg, /Por apenas/);
   assert.equal((msg.match(/https?:\/\//g) || []).length, 1);
   assert.match(msg, /_Esta oferta pode acabar a qualquer momento!_$/);
@@ -151,14 +151,14 @@ test('simulacao da fila selecionada: valida pula, invalida nao para', async () =
   const r = await ambiente.simularFilaSelecionada('lucas-barbara', fila);
   assert.equal(r.simuladas, 2);
   assert.equal(r.puladas, 1);
-  assert.match(r.resultados[0].payload.text, /~De R\$ 49,90~\nPor \*R\$ 44,40\* \(11% OFF\)/);
+  assert.match(r.resultados[0].payload.text, /~De R\$ 49,90~\n\nPor \*R\$ 44,40\* \(11% OFF\)/);
   assert.match(r.resultados[2].payload.text, /Por \*R\$ 24,87\*/);
 });
 
 test('simulacao da fila usa reconfirmacao: preco mudou pula com motivo', async () => {
   const fila = [
-    { marketplace: 'shopee', titulo: 'A', preco: 10, link: 'https://s.shopee.com.br/a' },
-    { marketplace: 'shopee', titulo: 'B', preco: 20, link: 'https://s.shopee.com.br/b' }
+    { marketplace: 'shopee', titulo: 'A', preco: 10, link: 'https://s.shopee.com.br/a', selecionada: true },
+    { marketplace: 'shopee', titulo: 'B', preco: 20, link: 'https://s.shopee.com.br/b', selecionada: true }
   ];
   const verificar = async (o) => o.titulo === 'A'
     ? { ok: false, codigo: 'preco_mudou', motivo: 'Preço mudou; precisa de nova aprovação.' }

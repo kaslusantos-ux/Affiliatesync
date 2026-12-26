@@ -32,7 +32,7 @@ async function obterToken(env, fetchFn) {
 function normalizarProduto(item) {
   const preco = Number(item.price) || 0;
   const precoAntigo = Number(item.original_price) || null;
-  const produto = { id: item.id, marketplace: 'mercadolivre', nome: item.title || '', preco: preco, precoAntigo: (precoAntigo && precoAntigo > preco) ? precoAntigo : null, descontoPercentual: (precoAntigo && precoAntigo > preco) ? Math.round((1 - preco / precoAntigo) * 100) : 0, imagem: String(item.thumbnail || '').replace('http:', 'https:'), linkProduto: item.permalink || '', vendedor: (item.seller && item.seller.nickname) || null, freteGratis: Boolean(item.shipping && item.shipping.free_shipping), comissaoDona: 'Barbara', comissaoPercentualDona: 100, destinoComissao: 'Mercado Pago da Barbara', linkAfiliado: null, linkAfiliadoStatus: 'pendente_gerar_na_conta_da_barbara', prontoParaEnviar: false };
+  const produto = { id: item.id, marketplace: 'mercadolivre', nome: item.title || '', preco: preco, precoAntigo: (precoAntigo && precoAntigo > preco) ? precoAntigo : null, descontoPercentual: (precoAntigo && precoAntigo > preco) ? Math.floor((1 - preco / precoAntigo) * 100) : 0, imagem: String(item.thumbnail || '').replace('http:', 'https:'), linkProduto: item.permalink || '', vendedor: (item.seller && item.seller.nickname) || null, freteGratis: Boolean(item.shipping && item.shipping.free_shipping), comissaoDona: 'Barbara', comissaoPercentualDona: 100, destinoComissao: 'Mercado Pago da Barbara', linkAfiliado: null, linkAfiliadoStatus: 'pendente_gerar_na_conta_da_barbara', prontoParaEnviar: false };
   produto.mensagemPreview = formatarOfertaMercadoLivre(produto, '[link de afiliada da Barbara]', null);
   return produto;
 }
@@ -317,7 +317,7 @@ function extrairPrecosMlHtml(html){const s=String(html||'');const val=(f,c)=>Num
 /* OS-001B: condicao de pagamento do preco principal (ex.: somente no Pix)
    e preco alternativo, lidos do texto da propria pagina do anuncio. */
 var texto=s.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ');
-var condicaoPagamento=null,precoAlternativo=null,percentualOff=null;
+var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null;
 function numTxt(v){var n=Number(String(v||'').replace(/\./g,'').replace(',','.'));return isFinite(n)&&n>0?n:0;}
 var mPix=texto.match(/R\$\s*([\d.]+,\d{2})\s*(?:no|via|pelo)?\s*Pix\b/i)||texto.match(/\bPix\b[^R]{0,40}R\$\s*([\d.]+,\d{2})/i);
 if(mPix&&preco>0&&Math.round(numTxt(mPix[1])*100)===Math.round(preco*100)){
@@ -325,16 +325,21 @@ if(mPix&&preco>0&&Math.round(numTxt(mPix[1])*100)===Math.round(preco*100)){
   var mAlt=texto.match(/(?:ou|demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+,\d{2})/i);
   if(mAlt){var alt=numTxt(mAlt[1]);if(alt>0&&Math.round(alt*100)!==Math.round(preco*100))precoAlternativo=alt;}
   if(precoAlternativo)condicaoPagamento.precoAlternativo=precoAlternativo;
+  var mParc=texto.match(/R\$\s*([\d.]+,\d{2})\s+em\s+(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+,\d{2})([^.]{0,40})/i);
+  if(mParc&&precoAlternativo&&Math.round(numTxt(mParc[1])*100)===Math.round(precoAlternativo*100)){
+    parcelas={quantidade:Number(mParc[2]),valor:numTxt(mParc[3]),semJuros:/sem juros/i.test(mParc[4]||'')};
+    condicaoPagamento.parcelas=parcelas;
+  }
 }
 var mPct=texto.match(/(\d{1,2})\s*%\s*OFF/i);if(mPct)percentualOff=Number(mPct[1]);
-return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,percentualOff:percentualOff,percentualComprovado:percentualOff!=null};}
+return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,percentualOff:percentualOff,percentualComprovado:percentualOff!=null,fontePercentual:percentualOff!=null?'pagina-ml':null};}
 module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;
 
 function extrairPrecosMlHtml(html){const s=String(html||'');function valor(frac,cents){const v=Number(String(frac).replace(/\./g,'')+'.'+(cents||'00'));return isFinite(v)&&v>0?Math.round(v*100)/100:0;}function ler(trecho){const f=trecho.match(/andes-money-amount__fraction[^>]*>\s*([\d.]+)\s*</i);if(!f)return 0;let resto=trecho.slice(f.index+10,f.index+400);const prox=resto.indexOf('andes-money-amount__fraction');if(prox>=0)resto=resto.slice(0,prox);const c=resto.match(/andes-money-amount__cents[^>]*>\s*(\d{1,2})\s*</i);return valor(f[1],c?c[1]:null);}let antigo=null,preco=0;const iPrev=s.search(/andes-money-amount--previous/i);if(iPrev>=0)antigo=ler(s.slice(iPrev,iPrev+900))||null;if(!antigo){const ms=s.match(/<s\b[\s\S]{0,1500}?<\/s>/i);if(ms)antigo=ler(ms[0])||null;}let semAntigo=s.replace(/<s\b[\s\S]{0,1500}?<\/s>/gi,' ');const iP=semAntigo.search(/andes-money-amount--previous/i);if(iP>=0){const fim=semAntigo.indexOf('andes-money-amount__fraction',semAntigo.indexOf('andes-money-amount__fraction',iP)+10);semAntigo=semAntigo.slice(0,iP)+' '+(fim>=0?semAntigo.slice(fim-60):'');}preco=ler(semAntigo);if(!preco){const j=s.match(/"(?:current_price|price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j)preco=Number(j[1]);}if(!antigo){const j=s.match(/"(?:previous_price|original_price|list_price|regular_amount)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j)antigo=Number(j[1]);}if(!(antigo>preco))antigo=null;
 /* OS-001B: condicao de pagamento do preco principal (ex.: somente no Pix)
    e preco alternativo, lidos do texto da propria pagina do anuncio. */
 var texto=s.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ');
-var condicaoPagamento=null,precoAlternativo=null,percentualOff=null;
+var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null;
 function numTxt(v){var n=Number(String(v||'').replace(/\./g,'').replace(',','.'));return isFinite(n)&&n>0?n:0;}
 var mPix=texto.match(/R\$\s*([\d.]+,\d{2})\s*(?:no|via|pelo)?\s*Pix\b/i)||texto.match(/\bPix\b[^R]{0,40}R\$\s*([\d.]+,\d{2})/i);
 if(mPix&&preco>0&&Math.round(numTxt(mPix[1])*100)===Math.round(preco*100)){
@@ -342,9 +347,14 @@ if(mPix&&preco>0&&Math.round(numTxt(mPix[1])*100)===Math.round(preco*100)){
   var mAlt=texto.match(/(?:ou|demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+,\d{2})/i);
   if(mAlt){var alt=numTxt(mAlt[1]);if(alt>0&&Math.round(alt*100)!==Math.round(preco*100))precoAlternativo=alt;}
   if(precoAlternativo)condicaoPagamento.precoAlternativo=precoAlternativo;
+  var mParc=texto.match(/R\$\s*([\d.]+,\d{2})\s+em\s+(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+,\d{2})([^.]{0,40})/i);
+  if(mParc&&precoAlternativo&&Math.round(numTxt(mParc[1])*100)===Math.round(precoAlternativo*100)){
+    parcelas={quantidade:Number(mParc[2]),valor:numTxt(mParc[3]),semJuros:/sem juros/i.test(mParc[4]||'')};
+    condicaoPagamento.parcelas=parcelas;
+  }
 }
 var mPct=texto.match(/(\d{1,2})\s*%\s*OFF/i);if(mPct)percentualOff=Number(mPct[1]);
-return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,percentualOff:percentualOff,percentualComprovado:percentualOff!=null};}
+return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,percentualOff:percentualOff,percentualComprovado:percentualOff!=null,fontePercentual:percentualOff!=null?'pagina-ml':null};}
 module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;
 
 /* Emergencia 22/12/2026 11:37: link app meli.la cai em account-verification com go=/up/MLBU... codificado e item_id dentro de pdp_filters; desembrulhar, log seguro sem query/cookie, erro especifico se ML nao retornar dados/Hub. */
@@ -368,7 +378,7 @@ if((!itemIdMl(urlFinal)&&!catalogoIdMl(urlFinal))&&html){var cm=html.match(/rel=
 logSeguroMl('expandido',urlFinal,r&&r.status,itemIdMl(urlFinal)||catalogoIdMl(urlFinal));
 return{original:original,urlFinal:urlFinal,html:html,status:r&&r.status};}
 function metaMl2(html,prop){var s=String(html||"");var i=s.indexOf(prop);if(i<0)return "";var c=s.indexOf("content=",i);if(c<0)return "";var q=s[c+8];var fim=s.indexOf(q,c+9);return fim>c?s.slice(c+9,fim).replace(/&amp;/g,"&").trim():"";}
-function dadosHtmlMl(html){var titulo=metaMl2(html,'og:title');if(/mercado livre|verifica/i.test(titulo)&&titulo.length<40)titulo='';var precos={};try{if(typeof extrairPrecosMlHtml==='function')precos=extrairPrecosMlHtml(html)||{};}catch(e){}return{titulo:titulo,preco:Number(precos.preco||precos.precoAtual||precos.price)||0,precoOriginal:Number(precos.precoOriginal||precos.original_price||precos.precoAntigo)||0,condicaoPagamento:precos.condicaoPagamento||null,precoAlternativo:precos.precoAlternativo||null,percentualOff:precos.percentualOff||null,percentualComprovado:!!precos.percentualComprovado,imagem:metaMl2(html,'og:image')};}
+function dadosHtmlMl(html){var titulo=metaMl2(html,'og:title');if(/mercado livre|verifica/i.test(titulo)&&titulo.length<40)titulo='';var precos={};try{if(typeof extrairPrecosMlHtml==='function')precos=extrairPrecosMlHtml(html)||{};}catch(e){}return{titulo:titulo,preco:Number(precos.preco||precos.precoAtual||precos.price)||0,precoOriginal:Number(precos.precoOriginal||precos.original_price||precos.precoAntigo)||0,condicaoPagamento:precos.condicaoPagamento||null,precoAlternativo:precos.precoAlternativo||null,parcelas:precos.parcelas||null,percentualOff:precos.percentualOff||null,percentualComprovado:!!precos.percentualComprovado,fontePercentual:precos.fontePercentual||null,imagem:metaMl2(html,'og:image')};}
 function moedaMl(v){return 'R$ '+Number(v).toFixed(2).replace('.',',');}
 async function produtoPorLinkMlNovo(link,opcoes){opcoes=opcoes||{};fetchFn=opcoes.fetch||opcoes.fetchFn||fetchFn||fetch;var exp=await expandirInternoMl(link,opcoes);var item=itemIdMl(exp.urlFinal);var catalogo=catalogoIdMl(exp.urlFinal);var dados=null,apiStatus=0;
 async function tokenSeConfigurado(){if(opcoes.accessToken||opcoes.token)return opcoes;try{var c=typeof configuracao==='function'?configuracao(process.env):{};if(c&&(c.accessToken||(c.clientId&&c.clientSecret))&&typeof obterToken==='function'){var t=await obterToken(process.env,fetchFn);return Object.assign({},opcoes,{accessToken:t});}}catch(e){logSeguroMl('token-falhou',exp.urlFinal,0,item);}return opcoes;}
@@ -379,8 +389,8 @@ if(!dados){var dh=dadosHtmlMl(exp.html);if(dh.titulo&&dh.preco>0)dados=dh;}
 if(!dados&&exp.urlFinal&&!/account-verification|\/gz\//.test(exp.urlFinal)){try{var r3=await buscarMl(fetchFn,exp.urlFinal,opcoes,false);var html3=r3&&r3.text?await r3.text():'';var dh3=dadosHtmlMl(html3);if(dh3.titulo&&dh3.preco>0)dados=dh3;else logSeguroMl('pagina-sem-dados',desembrulharMl((r3&&r3.url)||exp.urlFinal),r3&&r3.status,item||catalogo);}catch(e){logSeguroMl('pagina-falhou',exp.urlFinal,0,item||catalogo);}}
 if(!dados||!dados.titulo||!(dados.preco>0)){var idTxt=item||catalogo||'sem item identificável';throw erroMl('O link do app expandiu para '+idTxt+', mas o Mercado Livre não retornou título/preço'+(apiStatus?' (API HTTP '+apiStatus+')':'')+'. O produto pode estar indisponível ou não elegível no Hub de Afiliados; confira a elegibilidade no app/Hub antes de enviar. Nenhum dado foi inventado.','ML_SEM_DADOS_HUB',422);}
 var linkAfiliado=/meli\.la/i.test(exp.original)?exp.original:(dados.permalink||exp.urlFinal);var originalPreco=dados.precoOriginal>dados.preco?dados.precoOriginal:null;
-var linhas=['*'+dados.titulo+'*'];if(originalPreco)linhas.push('~De '+moedaMl(originalPreco)+'~');linhas.push('Por *'+moedaMl(dados.preco)+'*'+(dados.percentualOff?' ('+dados.percentualOff+'% OFF)':'')+(dados.condicaoPagamento?' no Pix':''));if(dados.precoAlternativo)linhas.push('ou '+moedaMl(dados.precoAlternativo)+' nos demais meios de pagamento');linhas.push(linkAfiliado);linhas.push('_Esta oferta pode acabar a qualquer momento!_');var msg=linhas.join('\n');
-var produto={id:item||catalogo,itemId:item||null,catalogoId:catalogo||null,marketplace:'mercadolivre',nome:dados.titulo,titulo:dados.titulo,preco:dados.preco,precoPor:dados.preco,precoOriginal:originalPreco,precoAntigo:originalPreco,imagem:dados.imagem||'',condicaoPagamento:dados.condicaoPagamento||null,precoAlternativo:dados.precoAlternativo||null,percentualOff:dados.percentualOff||null,percentualComprovado:!!dados.percentualComprovado,link:linkAfiliado,linkAfiliado:linkAfiliado,urlFinal:exp.urlFinal,mensagemPreview:msg,mensagemPronta:msg};
+var linhas=['*'+dados.titulo+'*'];if(originalPreco)linhas.push('~De '+moedaMl(originalPreco)+'~');linhas.push('Por *'+moedaMl(dados.preco)+'*'+(dados.percentualOff?' ('+dados.percentualOff+'% OFF)':'')+(dados.condicaoPagamento?' no Pix':''));if(dados.precoAlternativo)linhas.push(dados.parcelas?('Ou '+moedaMl(dados.precoAlternativo)+' em '+dados.parcelas.quantidade+'x'+(dados.parcelas.semJuros?' sem juros':'')+'.'):('Ou '+moedaMl(dados.precoAlternativo)+' nos demais meios de pagamento.'));linhas.push(linkAfiliado);linhas.push('_Esta oferta pode acabar a qualquer momento!_');var msg=linhas.join('\n');
+var produto={id:item||catalogo,itemId:item||null,catalogoId:catalogo||null,marketplace:'mercadolivre',nome:dados.titulo,titulo:dados.titulo,preco:dados.preco,precoPor:dados.preco,precoOriginal:originalPreco,precoAntigo:originalPreco,imagem:dados.imagem||'',condicaoPagamento:dados.condicaoPagamento||null,precoAlternativo:dados.precoAlternativo||null,parcelas:dados.parcelas||null,percentualOff:dados.percentualOff||null,percentualComprovado:!!dados.percentualComprovado,fontePercentual:dados.fontePercentual||null,link:linkAfiliado,linkAfiliado:linkAfiliado,urlFinal:exp.urlFinal,mensagemPreview:msg,mensagemPronta:msg};
 return{produtos:[produto],produto:produto,total:1,urlFinal:exp.urlFinal,itemId:item||null,envioHabilitado:false};}
 module.exports.expandirLinkMl=async function(url,fetchOuOpcoes){var opcoes=typeof fetchOuOpcoes==='function'?{fetch:fetchOuOpcoes}:(fetchOuOpcoes||{});var exp=await expandirInternoMl(url,opcoes);return exp.urlFinal;};
 module.exports.produtoPorLinkMl=produtoPorLinkMlNovo;
