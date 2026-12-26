@@ -30,7 +30,7 @@ test('individual: transporte chamado 1x no destino selecionado, payload aprovado
   const oferta = await ofertaAprovada('Fone P9');
   const r = await wa.enviarOfertaPreview(oferta,
     { usuario: 'lucas-barbara', destinoJid: '222@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
-  assert.equal(chamadas.length, 1);
+  assert.equal(chamadas.length, 1, JSON.stringify(r));
   assert.equal(chamadas[0].jid, '222@g.us');
   assert.equal(chamadas[0].payload.text, oferta.mensagemAprovada);
   assert.equal(r.resultados[0].status, 'enviada');

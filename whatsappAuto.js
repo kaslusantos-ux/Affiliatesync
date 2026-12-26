@@ -353,7 +353,7 @@ async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfg
       limiteDiario: cfg.limiteDiario,
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
-      deveParar: () => !simulacao && (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)),
+      deveParar: () => !simulacao && (pararFila || (!(opcoes && opcoes.ignorarPausa) && cfg.pausado)),
       antesDeEnviar: async (item) => {
         // OS-001A: resultado estruturado, ok===true; sem verificador nao envia real.
         if (ambienteHomologacao.ehOfertaSimulada(item.oferta)) return Number(item.oferta.preco) > 0 ? true : { ok: false, codigo: 'simulacao_sem_preco', motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' };
@@ -408,7 +408,7 @@ async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfg
         const chaveReserva = item._autorizacao && item._autorizacao.chaveIdempotencia;
         let transporteIniciado = false;
         try {
-          if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) {
+          if (pararFila || (!(opcoes && opcoes.ignorarPausa) && cfg.pausado)) {
             const erroPausa = new Error('Envio pausado antes de enviar esta oferta.');
             erroPausa.codigo = 'PAUSADO_ANTES_DO_ENVIO';
             throw erroPausa;
