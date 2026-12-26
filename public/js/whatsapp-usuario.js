@@ -183,7 +183,7 @@
     };
     (sec.querySelector("#wa-lote")||{}).onclick = () => {
       const sel = selecionadosLista();
-      let textos = (sec.querySelector("#wa-textos")?.value||"").split(/\n\s*\n/).map((t)=>t.trim()).filter(Boolean); if(!textos.length && typeof window.filaAprovadasLer==="function"){const fila=window.filaAprovadasLer()||[]; const marcados=fila.filter((it)=>it && it.selecionada!==false && it.estado!=="enviada" && it.msg); textos=marcados.map((it)=>String(it.msg).trim()).filter(Boolean);} 
+      let textos = (sec.querySelector("#wa-textos")?.value||"").split(/\n\s*\n/).map((t)=>t.trim()).filter(Boolean); if(!textos.length && typeof window.filaAprovadasLer==="function"){const fila=window.filaAprovadasLer()||[]; const marcados=fila.filter((it)=>it && it.selecionada===true && it.estado!=="enviada" && it.msg); textos=marcados.map((it)=>String(it.msg).trim()).filter(Boolean);} 
       const intervalo = Number(sec.querySelector("#wa-intervalo")?.value) || 120;
       const limite = Number(sec.querySelector("#wa-limite")?.value) || 100;
       if (!sel.length) { modalPadrao("Nenhum grupo selecionado", "<p>Marque ao menos um grupo seu para receber o lote.</p>"); return; }

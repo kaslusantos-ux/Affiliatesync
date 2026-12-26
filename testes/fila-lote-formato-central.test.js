@@ -13,8 +13,8 @@ const FONE = 'https://meli.la/1CqM2Hn';
 function conferirFone(texto) {
   assert.match(texto, /^\*Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo\*/);
   assert.doesNotMatch(texto, /Roxo - R\$/);
-  assert.match(texto, /~De R\$ 169,00~\nPor R\$ 67,60/);
-  assert.equal((texto.match(/Por R\$/g) || []).length, 1);
+  assert.match(texto, /~De R\$ 169,00~\n\nPor \*R\$ 67,60\*/);
+  assert.equal((texto.match(/Por \*R\$/g) || []).length, 1);
   assert.equal((texto.match(/R\$/g) || []).length, 2);
   assert.ok(texto.includes(FONE));
   assert.match(texto, new RegExp('_' + URGENCIA.replace(/!/g, '!') + '_$'));
@@ -57,6 +57,6 @@ test('fila lote Shopee: titulo sem preco e Por uma vez', () => {
   }, { textoPuro: true });
   const t = p.text || p.caption || '';
   assert.doesNotMatch(t, /Copa - R\$/);
-  assert.equal((t.match(/Por R\$/g) || []).length, 1);
-  assert.match(t, /Por R\$ 39,90/);
+  assert.equal((t.match(/Por \*R\$/g) || []).length, 1);
+  assert.match(t, /Por \*R\$ 39,90\*/);
 });

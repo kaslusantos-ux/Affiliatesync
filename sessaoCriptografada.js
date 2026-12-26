@@ -54,7 +54,15 @@ function descriptografar(pacote, chave) {
 }
 
 
-function criarRepositorioSessao(opcoes) { const id = String((opcoes || {}).id || "principal").replace(/[^a-z0-9_-]/gi, "").slice(0, 60) || "principal";
+function idSessaoAmbiente(idBruto, env) {
+  // OS-001A ajuste CTO: homologacao nunca usa o id de sessao de producao,
+  // mesmo se apontar para o mesmo banco por engano.
+  const base = String(idBruto || "principal").replace(/[^a-z0-9_-]/gi, "").slice(0, 60) || "principal";
+  const fonte = env || process.env;
+  if (String(fonte.HOMOLOGACAO || "") === "1" && !base.startsWith("homologacao-")) return ("homologacao-" + base).slice(0, 60);
+  return base;
+}
+function criarRepositorioSessao(opcoes) { const id = idSessaoAmbiente((opcoes || {}).id, (opcoes || {}).env);
   const opts = opcoes || {};
   const fonte = opts.env || process.env;
   // Mesma normalizacao do lote: a SUPABASE_URL do Render pode vir com
@@ -158,7 +166,7 @@ async function criarAuthStateCriptografado(opcoes) {
   };
 }
 
-module.exports = {
+module.exports = { idSessaoAmbiente,
   chaveDeEnv, configurado, criptografar, descriptografar,
   criarRepositorioSessao, criarAuthStateCriptografado
 };

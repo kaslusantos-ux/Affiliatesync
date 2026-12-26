@@ -17,7 +17,7 @@ function chave() {
 }
 function criptografar(texto) {
   const k = chave();
-  if (!k) { const e = new Error("A chave de proteção ainda não foi configurada no servidor. Avise o Lucas."); e.codigo = "SEM_CHAVE"; throw e; }
+  if (!k) { const e = new Error("A chave de proteção ainda não foi configurada no servidor. Avise o Lucas."); e.codigo = "SEM_CHAVE"; e.etapa = "configuracao"; throw e; }
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv("aes-256-gcm", k, iv);
   const dados = Buffer.concat([c.update(String(texto), "utf8"), c.final()]);
@@ -42,15 +42,23 @@ function supabaseConfig() {
 async function supabaseFetch(caminho, opcoes) {
   const cfg = supabaseConfig();
   if (!cfg) return null;
-  const r = await fetch(cfg.url + "/rest/v1/" + caminho, {
+  let r;
+  try {
+    r = await fetch(cfg.url + "/rest/v1/" + caminho, {
     method: (opcoes && opcoes.method) || "GET",
     headers: { apikey: cfg.chaveServico, Authorization: "Bearer " + cfg.chaveServico, "Content-Type": "application/json", Prefer: "return=representation,resolution=merge-duplicates" },
-    body: opcoes && opcoes.body ? JSON.stringify(opcoes.body) : undefined
-  });
+      body: opcoes && opcoes.body ? JSON.stringify(opcoes.body) : undefined
+    });
+  } catch (causa) {
+    console.error('[shopee-conta] Supabase inacessivel etapa=armazenamento');
+    const erro = new Error("Nao foi possivel guardar com seguranca agora. Tente de novo em instantes.");
+    erro.codigo = "ARMAZENAMENTO"; erro.etapa = "armazenamento"; erro.codigoTecnico = "SUPABASE_INACESSIVEL";
+    throw erro;
+  }
   const texto = await r.text();
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch (e) {}
-  if (!r.ok) { console.error('[shopee-conta] Supabase respondeu', r.status, (dados && dados.code) || 'sem-codigo'); const erro = new Error("Nao foi possivel guardar com seguranca agora. Tente de novo em instantes."); erro.codigo = "ARMAZENAMENTO"; throw erro; }
+  if (!r.ok) { console.error('[shopee-conta] Supabase respondeu', r.status, (dados && dados.code) || 'sem-codigo'); const erro = new Error("Nao foi possivel guardar com seguranca agora. Tente de novo em instantes."); erro.codigo = "ARMAZENAMENTO"; erro.etapa = "armazenamento"; erro.httpStatus = r.status; erro.codigoTecnico = String((dados && dados.code) || "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 64); throw erro; }
   return dados;
 }
 function lerArquivo() {

@@ -72,6 +72,8 @@ function resumirLoteAtual(entrada) {
     conectado: !!dados.conectado,
     processando: !!dados.processando,
     totalSelecionado,
+    total: totalSelecionado,
+    quantidade: totalSelecionado,
     enviadas: contagem.enviada,
     pendentes,
     enviando: contagem.enviando,

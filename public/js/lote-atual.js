@@ -5,7 +5,7 @@
   // aprovado: painel usa CSS isolado .lote-atual-*.
   function escapar(texto) { return String(texto == null ? '' : texto).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function hora(iso) { if (!iso) return '-'; var d = new Date(iso); return isNaN(d) ? '-' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' }); }
-  function filaLocal() { try { return typeof window.filaAprovadasLer === 'function' ? window.filaAprovadasLer() : []; } catch (e) { return []; } }
+  function num(v){var n=Number(v);return isFinite(n)&&n>0?n:0;} function filaLocal() { try { return typeof window.filaAprovadasLer === 'function' ? window.filaAprovadasLer() : []; } catch (e) { return []; } }
   function titulo(item) { var p = (item && (item.p || item)) || {}; return p.productName || p.titulo || p.nome || ''; }
   function ordemFinalHtml() {
     var selecionadas = filaLocal().filter(function (i) { return i && i.selecionada; });
@@ -19,7 +19,7 @@
     var progresso = dados.progresso || { texto: '0/0', percentual: 0 };
     var itens = (dados.itens || []).map(function (item) { return '<li><span class="lote-atual-status">' + escapar(item.status) + '</span> ' + escapar(item.titulo) + ' — ' + hora(item.horario) + '</li>'; }).join('');
     painel.innerHTML = '<div class="lote-atual-titulo">Lote atual — ' + escapar(dados.destino || 'destino nao configurado') + '</div>' +
-      '<div class="lote-atual-resumo"><span>Progresso <strong>' + escapar(progresso.texto) + '</strong></span><span>Selecionado ' + dados.totalSelecionado + '</span><span>Enviadas ' + dados.enviadas + '</span><span>Pendentes ' + dados.pendentes + '</span><span>Erro ' + dados.erros + '</span><span>Duvidosa ' + dados.duvidosas + '</span><span>' + (dados.conectado ? 'Conectado' : 'Desconectado') + (dados.processando ? ' · processando' : '') + '</span><span>Proximo envio estimado ' + hora(dados.proximoEnvioEstimado) + '</span><span>Intervalo ' + (dados.intervaloSegundos || '-') + 's</span><span>Limite/contador ' + (dados.contadorDiario == null ? '-' : dados.contadorDiario) + '/' + (dados.limiteDiario == null ? '-' : dados.limiteDiario) + '</span></div>' +
+      '<div class="lote-atual-resumo"><span>Progresso <strong>' + escapar(progresso.texto||'0/0') + '</strong></span><span>Selecionado ' + num(dados.totalSelecionado) + '</span><span>Enviadas ' + num(dados.enviadas) + '</span><span>Pendentes ' + num(dados.pendentes) + '</span><span>Erro ' + num(dados.erros) + '</span><span>Duvidosa ' + num(dados.duvidosas) + '</span><span>' + (dados.conectado ? 'Conectado' : 'Desconectado') + (dados.processando ? ' · processando' : '') + '</span><span>Proximo envio estimado ' + hora(dados.proximoEnvioEstimado) + '</span><span>Intervalo ' + (dados.intervaloSegundos || '-') + 's</span><span>Limite/contador ' + (dados.contadorDiario == null ? '-' : dados.contadorDiario) + '/' + (dados.limiteDiario == null ? '-' : dados.limiteDiario) + '</span></div>' +
       '<div class="lote-atual-progresso"><div class="lote-atual-progresso-barra" style="width:' + Math.max(0, Math.min(100, progresso.percentual || 0)) + '%"></div></div>' +
       ordemFinalHtml() + (itens ? '<ol class="lote-atual-itens">' + itens + '</ol>' : '');
   }

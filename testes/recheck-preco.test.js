@@ -24,10 +24,9 @@ test('ids vêm do bruto ou do productLink quando o campo direto falta', () => {
   assert.deepEqual(idsDaOferta({ productLink: 'https://shopee.com.br/produto-i.222.111' }), { itemId: '111', shopId: '222' });
 });
 
-test('preço salvo dentro da faixa de variantes confirma', () => {
+test('OS-001A: faixa de variantes nao comprova preco de variacao', () => {
   const r = analisarConfirmacao(Object.assign({}, oferta, { preco: 34.9 }), [node]);
-  assert.equal(r.ok, true);
-  assert.equal(r.codigo, 'confirmado_variante');
+  assert.equal(r.ok, false);
 });
 
 test('preço fora da faixa não confirma e explica em português', () => {

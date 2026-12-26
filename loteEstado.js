@@ -161,7 +161,7 @@ async function processarLote(opcoes) {
       continue;
     }
     let verificacao = null; if (opcoes.antesDeEnviar) {
-      verificacao = await opcoes.antesDeEnviar(item); const pode = verificacao === true || Boolean(verificacao && verificacao.ok);
+      verificacao = await opcoes.antesDeEnviar(item); const pode = verificacao === true || Boolean(verificacao && verificacao.ok === true);
       if (!pode) {
         resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "preco_nao_confirmado", motivoDetalhe: (verificacao && verificacao.motivo) || "Preço não confirmado na Shopee agora; oferta não enviada para não anunciar preço desatualizado.", codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
         continue;
@@ -174,10 +174,10 @@ async function processarLote(opcoes) {
     }
     if (!simulacao) contador = await repo.incrementarContador(dia);
     try {
-      await opcoes.enviar(item);
+      const payloadEnvio = await opcoes.enviar(item);
       const statusFinal = simulacao ? "simulada" : "enviada";
       await repo.atualizarItem(item.id, statusFinal, simulacao ? "simulacao" : null);
-      resultados.push({ id: item.id, status: statusFinal, precoConfirmado: verificacao ? verificacao.motivo : undefined, codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
+      resultados.push({ id: item.id, status: statusFinal, payload: payloadEnvio && typeof payloadEnvio === 'object' ? { text: payloadEnvio.text || payloadEnvio.caption || '' } : null, precoConfirmado: verificacao ? verificacao.motivo : undefined, codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
       if (opcoes.registrar) await opcoes.registrar(item, statusFinal);
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
