@@ -299,12 +299,13 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
     ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-manual-preview');
     await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
     if (ambienteHomologacao.ehOfertaSimulada(oferta)) throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
-    if (estadoConexao !== 'conectado' || !sock) throw new Error('WhatsApp desconectado: reconecte antes de enviar a oferta.');
+    if (!opcoes.__sockTeste && (estadoConexao !== 'conectado' || !sock)) throw new Error('WhatsApp desconectado: reconecte antes de enviar a oferta.');
   }
   const resultado = await enviarLote([oferta], {
     usuario: (oferta && (oferta._usuario || oferta.usuario)) || opcoes.usuario,
     simulacao: Boolean(opcoes.simulacao), rota: 'individual', textoPuro: true,
     destinoJid: opcoes.destinoJid || opcoes.grupoJid || null,
+    __sockTeste: opcoes.__sockTeste, __cfgTeste: opcoes.__cfgTeste,
     verificarOferta: opcoes.verificarOferta, comprovarLink: opcoes.comprovarLink,
     registroLink: opcoes.registroLink, buscarMl: opcoes.buscarMl
   });
@@ -327,7 +328,7 @@ function destinoSelecionado(cfg, opcoes) {
   }
   return validos.slice(0, 1); // MVP: um unico destino autorizado
 }
-async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
+async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfgTeste) || lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
   
   const modo = simulacao ? "simulacao" : "real";
   if (!simulacao) { ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote'); await require('./envioSeguro').garantirBloqueioGlobal(opcoes || {}); }
@@ -337,7 +338,7 @@ async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simu
     if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== "1") throw new Error("Envio real bloqueado nesta etapa. Use a simulacao.");
     if (!cfg.enabled) throw new Error("Envio automatico desativado.");
     if (cfg.pausado && !(opcoes && opcoes.ignorarPausa)) throw new Error("Envio automatico pausado.");
-    if (estadoConexao !== "conectado" || !sock) throw new Error("WhatsApp nao conectado.");
+    if (!(opcoes && opcoes.__sockTeste) && (estadoConexao !== "conectado" || !sock)) throw new Error("WhatsApp nao conectado.");
     if (!gruposDestino(cfg).length) throw new Error("Grupo de destino nao selecionado.");
   }
   await inicializarEstadoRemoto();
@@ -427,7 +428,7 @@ async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simu
           }
           await envioSeguro.garantirBloqueioGlobal(opcoes || {});
           transporteIniciado = true;
-          await sock.sendMessage(destinos[0], payload);
+          await ((opcoes && opcoes.__sockTeste) || sock).sendMessage(destinos[0], payload);
         } catch (erro) {
           // Falha antes do transporte: reserva cancelada (pode tentar de
           // novo). Falha no transporte: duvidosa, sem retentativa automatica.

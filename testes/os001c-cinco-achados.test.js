@@ -25,13 +25,11 @@ const verificar = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
 
 test('individual: transporte chamado 1x no destino selecionado, payload aprovado, reserva enviada', async () => {
   const chamadas = [];
-  wa.__definirTransporteParaTeste(
-    { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } },
-    { enabled: true, pausado: false, gruposJids: ['111@g.us', '222@g.us'],
-      intervaloSegundos: 0, limiteDiario: 100 });
+  const __sockTeste = { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us', '222@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Fone P9');
   const r = await wa.enviarOfertaPreview(oferta,
-    { usuario: 'lucas-barbara', destinoJid: '222@g.us', verificarOferta: verificar });
+    { usuario: 'lucas-barbara', destinoJid: '222@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
   assert.equal(chamadas.length, 1);
   assert.equal(chamadas[0].jid, '222@g.us');
   assert.equal(chamadas[0].payload.text, oferta.mensagemAprovada);
@@ -42,24 +40,22 @@ test('individual: transporte chamado 1x no destino selecionado, payload aprovado
 
 test('destino fora dos autorizados bloqueia sem transporte', async () => {
   const chamadas = [];
-  wa.__definirTransporteParaTeste(
-    { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } },
-    { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100 });
+  const __sockTeste = { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Relogio X');
   await assert.rejects(
-    wa.enviarOfertaPreview(oferta, { usuario: 'lucas-barbara', destinoJid: '999@g.us', verificarOferta: verificar }),
+    wa.enviarOfertaPreview(oferta, { usuario: 'lucas-barbara', destinoJid: '999@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste }),
     /Destino selecionado/);
   assert.equal(chamadas.length, 0);
 });
 
 test('falha no transporte vira duvidosa e nao repete', async () => {
   let chamadas = 0;
-  wa.__definirTransporteParaTeste(
-    { sendMessage: async () => { chamadas++; throw new Error('queda transporte'); } },
-    { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100 });
+  const __sockTeste = { sendMessage: async () => { chamadas++; throw new Error('queda transporte'); } };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Guarda Chuva');
   const r = await wa.enviarOfertaPreview(oferta,
-    { usuario: 'lucas-barbara', destinoJid: '111@g.us', verificarOferta: verificar });
+    { usuario: 'lucas-barbara', destinoJid: '111@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
   assert.equal(chamadas, 1);
   assert.equal(r.resultados[0].status, 'erro');
   const auditoria = await registro.buscarAuditoriaPorChave(oferta.aprovacaoId + '|111@g.us');
