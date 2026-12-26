@@ -26,7 +26,7 @@ const verificar = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
 test('individual: transporte chamado 1x no destino selecionado, payload aprovado, reserva enviada', async () => {
   const chamadas = [];
   const __sockTeste = { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } };
-  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us', '222@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us', '222@g.us'], intervaloSegundos: 0, limiteDiario: 100000, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Fone P9');
   const r = await wa.enviarOfertaPreview(oferta,
     { usuario: 'lucas-barbara', destinoJid: '222@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
@@ -41,7 +41,7 @@ test('individual: transporte chamado 1x no destino selecionado, payload aprovado
 test('destino fora dos autorizados bloqueia sem transporte', async () => {
   const chamadas = [];
   const __sockTeste = { sendMessage: async (jid, payload) => { chamadas.push({ jid, payload }); } };
-  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100000, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Relogio X');
   await assert.rejects(
     wa.enviarOfertaPreview(oferta, { usuario: 'lucas-barbara', destinoJid: '999@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste }),
@@ -52,7 +52,7 @@ test('destino fora dos autorizados bloqueia sem transporte', async () => {
 test('falha no transporte vira duvidosa e nao repete', async () => {
   let chamadas = 0;
   const __sockTeste = { sendMessage: async () => { chamadas++; throw new Error('queda transporte'); } };
-  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100, grupoJid: '111@g.us' };
+  const __cfgTeste = { enabled: true, pausado: false, gruposJids: ['111@g.us'], intervaloSegundos: 0, limiteDiario: 100000, grupoJid: '111@g.us' };
   const oferta = await ofertaAprovada('Guarda Chuva');
   const r = await wa.enviarOfertaPreview(oferta,
     { usuario: 'lucas-barbara', destinoJid: '111@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
