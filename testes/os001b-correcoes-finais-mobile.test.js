@@ -83,6 +83,16 @@ test('card Garimpo: relogio com faixa = A partir de em todos os cards', () => {
   const rotulo = extrairFuncao('rotuloPrecoGarimpo');
   assert.equal(rotulo({ price: 13.99, priceMin: 13.99, priceMax: 28.99 }), 'A partir de R$ 13,99');
   assert.equal(rotulo(galaxy), 'Por R$ 920,55 (38% OFF) no Pix');
+  // Regressao monetaria: centavos nunca multiplicados de novo e
+  // decimal com ponto nao vira milhar (espelho do precoMotor).
+  assert.equal(rotulo({ precoCentavos: 6760 }), 'Por R$ 67,60');
+  assert.equal(rotulo({ preco: '67.60' }), 'Por R$ 67,60');
+  assert.equal(rotulo({ preco: '67,60' }), 'Por R$ 67,60');
+  assert.equal(rotulo({ preco: '1.299,90' }), 'Por R$ 1.299,90');
+  assert.equal(rotulo({ preco: '1,299.90' }), 'Por R$ 1.299,90');
+  assert.equal(rotulo({ precoCentavos: 129990, precoAntigoCentavos: 149900 }), 'Por R$ 1.299,90 (13% OFF)');
+  assert.equal(rotulo({ precoMinCentavos: 1399, precoMaxCentavos: 2899 }), 'A partir de R$ 13,99');
+  assert.equal(rotulo({ precoSnapshot: { precoCentavos: 6760 } }), 'Por R$ 67,60');
   // Card Shopee, card por link e card ML/Amazon usam o mesmo rotulo.
   assert.ok((indexHtml.match(/rotuloPrecoGarimpo\(p\)/g) || []).length >= 3);
   assert.match(garimpoJs, /rotuloPrecoGarimpo\(x\)/);
