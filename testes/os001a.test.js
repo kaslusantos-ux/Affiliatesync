@@ -6,6 +6,18 @@ const { analisarConfirmacao, mesmoProduto } = require('../precoReconfirmacao');
 const { criarVerificador } = require('../recheckPreco');
 const shopee = require('../shopeeApi');
 const lote = require('../loteEstado');
+// Repositorio em memoria (simulacao): nenhum envio real, nenhum banco.
+function repoMemoria() {
+  const itens = new Map();
+  return {
+    async garantirItens(lista) { for (const [i, item] of lista.entries()) if (!itens.has(item.id)) itens.set(item.id, { id: item.id, posicao: i, oferta: item.oferta || {}, usuario: (item.oferta && item.oferta._usuario) || null, status: 'pendente' }); return lista.map((item) => itens.get(item.id)); },
+    async reivindicar(id) { const it = itens.get(id); if (!it || !['pendente', 'erro', 'simulada'].includes(it.status)) return false; it.status = 'enviando'; return true; },
+    async atualizarItem(id, status) { const it = itens.get(id); if (it) it.status = status; },
+    async contador() { return 0; },
+    async incrementarContador() { return 1; },
+    _itens: itens,
+  };
+}
 
 const ofertaShopee = { titulo: 'Fone X', preco: 50, itemId: '111', shopId: '222', link: 'https://shopee.com.br/produto-i.222.111' };
 const node = (over) => Object.assign({ itemId: 111, shopId: 222, productName: 'Fone X', price: 50, priceMin: 50, priceMax: 50 }, over || {});
@@ -21,13 +33,14 @@ test('2 link outro anuncio rejeitado', async () => {
     async () => ({ itemId: 'MLB222222222', preco: 67.6 })), /outro anúncio/);
 });
 test('3 verificador ok:false bloqueia (lote pula)', async () => {
+  const repo = repoMemoria(); let envios = 0;
   const r = await lote.processarLote({ itens: [{ id: 'a', oferta: ofertaShopee }], simulacao: true, limiteDiario: 10, intervaloMs: 0,
-    repositorio: lote.criarRepositorioMemoria ? lote.criarRepositorioMemoria() : undefined,
+    repositorio: repo,
     antesDeEnviar: async () => ({ ok: false, codigo: 'preco_mudou', motivo: 'mudou' }),
-    enviar: async () => { throw new Error('nao devia enviar'); } }).catch((e) => e);
-  // se repositorio memoria nao existir, valida pela fonte estruturada
-  if (r instanceof Error) assert.match(fs.readFileSync('whatsappAuto.js', 'utf8'), /ok === true/);
-  else assert.strictEqual(r.resultados[0].pulada, true);
+    enviar: async () => { envios++; } });
+  assert.strictEqual(envios, 0);
+  assert.strictEqual(r.resultados[0].pulada, true);
+  assert.strictEqual(r.resultados[0].codigo, 'preco_mudou');
 });
 test('4 API indisponivel pula', async () => {
   const v = criarVerificador({ buscar: async () => { throw new Error('rede'); }, credenciais: async () => ({ appId: 'a', secret: 's' }), registrar: () => {}, esperar: async () => {}, maxTentativas: 1 });
@@ -58,30 +71,72 @@ test('8 variacao sem preco comprovado nao confirma por faixa', () => {
   assert.strictEqual(r.ok, false);
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ priceMax: 100 })]).ok, true);
 });
-test('9 lote misto continua so validos', async () => {
-  const wa = require('../whatsappAuto');
-  const src = fs.readFileSync('whatsappAuto.js', 'utf8');
-  assert.match(src, /sem_verificador/); assert.doesNotMatch(src, /Boolean\(await verificarOferta/);
-  // reconfirmacao ML: valido passa, invalido lanca (pulado no lote)
-  const ok = await wa.__reconfirmarMlParaTeste({ titulo: 'Fone', preco: 67.6, precoAntigo: 145, link: 'https://meli.la/abc' }, async () => ({ preco: 67.6, precoAntigo: 145 }));
-  assert.strictEqual(ok.preco, 67.6);
+test('9 lote misto real em simulacao continua so validos', async () => {
+  const repo = repoMemoria(); const enviados = [];
+  const itens = [
+    { id: 'valido-1', oferta: Object.assign({}, ofertaShopee, { titulo: 'Valido 1' }) },
+    { id: 'invalido', oferta: Object.assign({}, ofertaShopee, { titulo: 'Invalido', preco: 999 }) },
+    { id: 'valido-2', oferta: Object.assign({}, ofertaShopee, { titulo: 'Valido 2' }) },
+  ];
+  const r = await lote.processarLote({ itens, simulacao: true, limiteDiario: 10, intervaloMs: 0, repositorio: repo,
+    antesDeEnviar: async (item) => item.id === 'invalido' ? { ok: false, codigo: 'preco_mudou', motivo: 'preco alterado' } : { ok: true, codigo: 'confirmado' },
+    enviar: async (item) => { enviados.push(item.id); } });
+  assert.deepStrictEqual(enviados, ['valido-1', 'valido-2']);
+  assert.deepStrictEqual(r.resultados.map((x) => x.status), ['simulada', 'pendente', 'simulada']);
+  assert.strictEqual(r.resultados[1].pulada, true);
+  assert.strictEqual(repo._itens.get('invalido').status, 'pendente');
 });
-test('10 preview/titulo/preco/link mesmo produto (card fone)', () => {
+test('10 preview/titulo/preco/link mesmo produto (card fone De 145 Por 67,60)', () => {
   const ml = require('../mercadolivreApi');
   const html = fs.readFileSync('testes/fixtures/fone-ml-card-real-limpo.html', 'utf8');
-  const titulo = (html.match(/poly-component__title[^>]*>([^<]+)/) || [])[1] || '';
-  const pc = ml.__precosCardMlParaTeste(html, titulo.trim());
-  assert.ok(pc && pc.preco > 0, JSON.stringify(pc));
-  if (pc.de) assert.ok(pc.de > pc.preco);
+  const titulo = 'Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo';
+  assert.ok(html.includes('poly-component__title">' + titulo + '</a>'), 'titulo exato do card');
+  const pc = ml.__precosCardMlParaTeste(html, titulo);
+  assert.deepStrictEqual(pc, { preco: 67.60, de: 145 });
+  // identidade: outro titulo nao pega o preco deste card
+  assert.strictEqual(ml.__precosCardMlParaTeste(html, 'Outro Produto Qualquer'), null);
 });
-test('11 operador sem autorizacao: backup admin e identidade da sessao', () => {
+test('11 operador sem autorizacao: backup admin e identidade da sessao', async () => {
   const server = fs.readFileSync('server.js', 'utf8');
   assert.match(server, /\/api\/backup\/semanal', exigirAdmin/);
   assert.doesNotMatch(server, /x-usuario-id/);
   assert.match(server, /dominioOk/);
   const idx = fs.readFileSync('public/index.html', 'utf8');
   assert.doesNotMatch(idx, /pr18-previa|pr20-envio/);
+  await comServidorSimulado(async ({ base, admin, operador }) => {
+    const rOp = await fetch(base + '/api/backup/semanal', { headers: { cookie: operador } });
+    assert.strictEqual(rOp.status, 403);
+    const rAdmin = await fetch(base + '/api/backup/semanal', { headers: { cookie: admin } });
+    assert.notStrictEqual(rAdmin.status, 403); // admin passa da trava (sem Supabase simulado pode falhar depois)
+    const semLogin = await fetch(base + '/api/backup/semanal');
+    assert.strictEqual(semLogin.status, 401);
+  });
 });
+// Servidor local em simulacao com contas simuladas admin/operador (sem WhatsApp, sem banco).
+async function comServidorSimulado(fn) {
+  const { spawn } = require('child_process');
+  const crypto = require('crypto'); const os = require('os'); const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'os001a-'));
+  const salt = 'saltsimulado'; const hash = crypto.scryptSync('senha-operador-123', salt, 64).toString('hex');
+  fs.writeFileSync(path.join(dir, 'contas.json'), JSON.stringify({ mariana: { senhaHash: salt + ':' + hash } }));
+  const porta = 18700 + Math.floor(Math.random() * 200);
+  const env = Object.assign({}, process.env, { PORT: String(porta), PANEL_PASSWORD: 'senha-admin-simulada', CONTAS_ARQUIVO: path.join(dir, 'contas.json'), HOMOLOGACAO: '1', NODE_ENV: 'test' });
+  delete env.SUPABASE_URL; delete env.SUPABASE_SERVICE_ROLE_KEY; delete env.SHOPEE_APP_ID; delete env.SHOPEE_APP_SECRET;
+  const proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
+  const base = 'http://127.0.0.1:' + porta;
+  try {
+    for (let i = 0; i < 50; i++) { try { const r = await fetch(base + '/saude'); if (r.ok) break; } catch (e) {} await new Promise((r) => setTimeout(r, 200)); }
+    async function login(usuario, senha) {
+      const r = await fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }).toString() });
+      const cookie = (r.headers.get('set-cookie') || '').split(';')[0];
+      assert.ok(cookie.includes('affiliatesync_session='), 'login ' + usuario + ' status ' + r.status);
+      return cookie;
+    }
+    const admin = await login('lucas-barbara', 'senha-admin-simulada');
+    const operador = await login('mariana', 'senha-operador-123');
+    await fn({ base, admin, operador });
+  } finally { proc.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+}
 
 test('12 ajuste CTO: sem tolerancia, centavos inteiros (ML e Shopee)', async () => {
   const wa = require('../whatsappAuto');
@@ -151,7 +206,7 @@ test('15 ajuste CTO: _usuario da sessao, nunca do navegador', async () => {
   assert.match(server, /oferta\._usuario = loginAtual\(req\)/);
 });
 
-test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', () => {
+test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', async () => {
   const server = fs.readFileSync('server.js', 'utf8');
   for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'retomar', 'enviar-lote', 'rodar-manual']) {
     assert.match(server, new RegExp("/api/whatsapp-auto/" + rota + "', exigirAdmin"), rota);
@@ -162,4 +217,12 @@ test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', () => {
   assert.strictEqual(sessao.idSessaoAmbiente('usuario-mariana', { HOMOLOGACAO: '1' }), 'homologacao-usuario-mariana');
   const waUsuario = require('../whatsappUsuario');
   assert.notStrictEqual(waUsuario.sessaoId('mariana'), waUsuario.sessaoId('rafael'));
+  await comServidorSimulado(async ({ base, admin, operador }) => {
+    for (const rota of ['config', 'pausar', 'retomar']) {
+      const rOp = await fetch(base + '/api/whatsapp-auto/' + rota, { method: 'POST', headers: { cookie: operador, 'content-type': 'application/json' }, body: '{}' });
+      assert.strictEqual(rOp.status, 403, rota + ' operador');
+    }
+    const rAdmin = await fetch(base + '/api/whatsapp-auto/pausar', { method: 'POST', headers: { cookie: admin, 'content-type': 'application/json' }, body: '{}' });
+    assert.notStrictEqual(rAdmin.status, 403); // admin passa da trava, sem conectar WhatsApp
+  });
 });
