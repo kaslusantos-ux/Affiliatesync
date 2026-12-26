@@ -91,6 +91,6 @@ test('7. interface: script homologacao e Shopee sem retry de credencial', () => 
   assert.match(html, /homologacao-simulacao\.js/);
   assert.match(html, /sem_credenciais.*credenciais_invalidas/s);
   const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'homologacao-simulacao.js'), 'utf8');
-  assert.match(script, /HOMOLOGAÇÃO — SIMULAÇÃO/);
+  assert.match(script, /Laboratório de Testes/);
   assert.match(script, /carregar-simuladas/);
 });

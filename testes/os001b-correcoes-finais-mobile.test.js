@@ -99,18 +99,15 @@ test('card Garimpo: relogio com faixa = A partir de em todos os cards', () => {
   assert.doesNotMatch(indexHtml, /"<br>Por R\$ "\+Number\(p\.price\)/);
 });
 
-test('painel homologacao: flutuante recolhivel fora do fluxo, observer, so homologacao', () => {
-  // Regressao tablet: como irmao da .main-content no body flex, o painel
-  // virava terceira coluna, deslocava o conteudo e travava a rolagem.
-  assert.match(painelJs, /position:fixed/);
-  assert.match(painelJs, /document\.body\.appendChild\(faixa\)/);
-  assert.doesNotMatch(painelJs, /insertBefore\(faixa/);
-  assert.match(painelJs, /homologacaoSimulacaoToggle/);
-  assert.match(painelJs, /aria-expanded/);
-  assert.match(painelJs, /max-width:768px/);
-  assert.match(painelJs, /MutationObserver\(posicionar\)/);
+test('laboratorio homologacao: tela propria, sem flutuante, so homologacao', () => {
+  assert.doesNotMatch(painelJs, /position:fixed/);
+  assert.match(painelJs, /Laboratório de Testes/);
+  assert.match(painelJs, /data-page|dataset\.page = 'laboratorio'/);
+  assert.match(painelJs, /navCelularMenu/);
+  assert.match(painelJs, /homologacaoSelo/);
+  assert.match(painelJs, /laboratorioTestesResultado/);
   assert.match(painelJs, /if \(!d \|\| !d\.homologacao\) return;/);
-  assert.match(indexHtml, /homologacao-simulacao\.js\?v=os001c-tablet/);
+  assert.match(indexHtml, /homologacao-simulacao\.js\?v=os001c-laboratorio/);
 });
 
 test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => {
