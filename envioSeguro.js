@@ -288,7 +288,8 @@ function validarAprovacao(oferta) {
   const mensagem = o.mensagemAprovada || null;
   if (!snap || !mensagem) return { ok: false, codigo: 'oferta_nao_aprovada', motivo: 'Oferta sem aprovacao registrada (snapshot + mensagem aprovada); envio bloqueado ate nova aprovacao.' };
   const esperada = motor.montarMensagem(snap);
-  if (mensagem !== esperada) {
+  const esperadaLegada = motor.montarMensagem(snap, null, { ordemLegada: true });
+  if (mensagem !== esperada && mensagem !== esperadaLegada) {
     return { ok: false, codigo: 'aprovacao_divergente', motivo: 'Mensagem aprovada diverge do snapshot aprovado; exige nova aprovacao.', esperada };
   }
   if (snap.precoCentavos == null || snap.erroPreco) {

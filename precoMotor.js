@@ -182,9 +182,25 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
 // Convite (divulgacao) e diferenciado e nunca substitui o afiliado.
 function normalizarModeloMensagem(bruto) {
   if (!bruto || typeof bruto !== 'object') return null;
-  const texto = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, n);
+  const textoBruto = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, n);
+  // Defesa no motor: texto de modelo com preco/desconto/cupom/link
+  // nunca entra na mensagem, mesmo se vier fora da rota de modelos.
+  const comercial = /R\$\s*[\d.,]+|\b\d{1,3}\s*%|\bcupom\b|https?:\/\/|www\./i;
+  const texto = (v, n) => { const t = textoBruto(v, n); return comercial.test(t) ? '' : t; };
+  // Convite somente destinos autorizados (mesma lista de
+  // modelosMensagens.HOSTS_CONVITE_AUTORIZADOS).
+  const hostsConvite = ['chat.whatsapp.com', 'whatsapp.com', 'instagram.com',
+    'facebook.com', 'youtube.com', 'youtu.be', 'tiktok.com', 'threads.net',
+    'x.com', 'twitter.com', 'kwai.com'];
   const links = (Array.isArray(bruto.conviteLinks) ? bruto.conviteLinks : [])
-    .map((l) => String(l || '').trim()).filter((l) => /^https:\/\//i.test(l)).slice(0, 3);
+    .map((l) => String(l || '').trim())
+    .filter((l) => {
+      try {
+        const u = new URL(l);
+        return u.protocol === 'https:' && !u.username && !u.password &&
+          hostsConvite.some((h) => u.hostname === h || u.hostname.endsWith('.' + h));
+      } catch (e) { return false; }
+    }).slice(0, 3);
   const modelo = {
     id: bruto.id ? String(bruto.id) : null,
     nome: bruto.nome ? texto(bruto.nome, 60) : null,
@@ -301,7 +317,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   };
 }
 
-function montarMensagem(snapshotEntrada, extras) {
+function montarMensagem(snapshotEntrada, extras, opcoes) {
   const s = snapshotEntrada && snapshotEntrada.versao === 'os001b-1'
     ? snapshotEntrada : normalizarOferta(snapshotEntrada);
   const partes = [];
@@ -330,15 +346,23 @@ function montarMensagem(snapshotEntrada, extras) {
   if (extrasLimpos.length) partes.push(extrasLimpos.join('\n'));
   if (s.linkAfiliado) partes.push(s.linkAfiliado);
   if (modelo && modelo.rodape) partes.push(modelo.rodape);
+  const urgencia = modelo ? modelo.urgencia : URGENCIA;
+  const blocoUrgencia = urgencia ? '_' + urgencia + '_' : null;
+  // Compatibilidade: aprovacoes anteriores a OS-001D complementar
+  // tinham convite antes da urgencia; a mensagem aprovada antiga
+  // continua valida byte a byte (nunca reescrita em silencio).
+  const ordemLegada = opcoes && opcoes.ordemLegada === true;
+  if (blocoUrgencia && !ordemLegada) partes.push(blocoUrgencia);
   if (modelo && modelo.conviteAtivo && (modelo.conviteTexto || modelo.conviteLinks.length)) {
-    // Convite de divulgacao: bloco proprio, apos o link de afiliado,
-    // sem repetir o link aprovado da oferta.
+    // Convite de divulgacao: bloco proprio APOS a urgencia (CTO
+    // OS-001D), diferenciado e sem repetir o link aprovado da oferta.
+    // A previa clicavel continua apontando para o link de afiliado,
+    // que e o primeiro link da mensagem.
     const linksConvite = modelo.conviteLinks.filter((l) => l !== s.linkAfiliado);
     const bloco = [modelo.conviteTexto].concat(linksConvite).filter(Boolean).join('\n');
     if (bloco) partes.push(bloco);
   }
-  const urgencia = modelo ? modelo.urgencia : URGENCIA;
-  if (urgencia) partes.push('_' + urgencia + '_');
+  if (blocoUrgencia && ordemLegada) partes.push(blocoUrgencia);
   return partes.join('\n\n');
 }
 

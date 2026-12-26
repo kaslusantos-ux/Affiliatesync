@@ -80,7 +80,8 @@ function formatarMensagemOferta(texto, opcoes) {
   // texto divergente nunca reescreve o aprovado.
   if (op.precoSnapshot && op.mensagemAprovada) {
     const esperada = motor.montarMensagem(op.precoSnapshot);
-    if (op.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(op.precoSnapshot, null, { ordemLegada: true });
+    if (op.mensagemAprovada !== esperada && op.mensagemAprovada !== esperadaLegada) {
       const e = new Error('Mensagem aprovada diverge do snapshot aprovado; exige nova aprovacao.');
       e.codigo = 'aprovacao_divergente'; throw e;
     }
@@ -135,7 +136,8 @@ function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
   if (oferta.precoSnapshot && oferta.mensagemAprovada && oferta.reaprovar !== true) {
     const esperada = motor.montarMensagem(oferta.precoSnapshot);
-    if (oferta.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(oferta.precoSnapshot, null, { ordemLegada: true });
+    if (oferta.mensagemAprovada !== esperada && oferta.mensagemAprovada !== esperadaLegada) {
       oferta.exigeNovaAprovacao = true;
       oferta.motivoNovaAprovacao = 'aprovacao_divergente';
       return oferta;
@@ -212,7 +214,8 @@ function aplicarFormatoPayload(payload, oferta) {
   if (!payload || typeof payload !== 'object' || !formatoAtivo()) return payload;
   if (oferta && oferta.precoSnapshot && oferta.mensagemAprovada) {
     const esperada = motor.montarMensagem(oferta.precoSnapshot);
-    if (oferta.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(oferta.precoSnapshot, null, { ordemLegada: true });
+    if (oferta.mensagemAprovada !== esperada && oferta.mensagemAprovada !== esperadaLegada) {
       const e = new Error('Mensagem aprovada diverge do snapshot aprovado; payload bloqueado.');
       e.codigo = 'aprovacao_divergente'; throw e;
     }

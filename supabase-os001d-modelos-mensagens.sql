@@ -22,3 +22,38 @@ alter table public.modelos_mensagens enable row level security;
 revoke all on public.modelos_mensagens from anon;
 revoke all on public.modelos_mensagens from authenticated;
 grant select, insert, update, delete on public.modelos_mensagens to service_role;
+
+-- OS-001D complementacao: UM modelo padrao por usuario, atomicamente.
+-- 1) Saneia duplicados existentes (mantem o padrao mais antigo).
+update public.modelos_mensagens m
+   set padrao = false
+ where m.padrao
+   and exists (
+     select 1 from public.modelos_mensagens outro
+      where outro.usuario = m.usuario and outro.padrao
+        and (outro.criado_em, outro.id) < (m.criado_em, m.id)
+   );
+-- 2) Indice unico parcial: o banco recusa segundo padrao da mesma conta.
+create unique index if not exists modelos_mensagens_um_padrao_por_usuario
+  on public.modelos_mensagens (usuario) where padrao;
+-- 3) Troca de padrao em uma unica transacao (chamada via RPC pelo servidor).
+create or replace function public.definir_modelo_padrao(p_usuario text, p_id text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  update public.modelos_mensagens set padrao = false, atualizado_em = now()
+   where usuario = p_usuario and padrao and id <> p_id;
+  update public.modelos_mensagens set padrao = true, atualizado_em = now()
+   where usuario = p_usuario and id = p_id;
+  if not found then
+    raise exception 'modelo_nao_encontrado';
+  end if;
+end;
+$$;
+revoke all on function public.definir_modelo_padrao(text, text) from public;
+revoke all on function public.definir_modelo_padrao(text, text) from anon;
+revoke all on function public.definir_modelo_padrao(text, text) from authenticated;
+grant execute on function public.definir_modelo_padrao(text, text) to service_role;

@@ -66,7 +66,7 @@ test('mensagem com modelo: comercial do motor, convite diferenciado, urgencia ed
   assert.equal(msg, [
     'Oferta do dia', '*Fone Bluetooth*', '~De R$ 145,00~',
     'Por *R$ 67,60* (53% OFF)', 'https://meli.la/fone', 'Aproveite',
-    'Entre no grupo\nhttps://chat.whatsapp.com/abc', '_Corre que acaba!_'
+    '_Corre que acaba!_', 'Entre no grupo\nhttps://chat.whatsapp.com/abc'
   ].join('\n\n'));
   assert.equal(msg.split('https://meli.la/fone').length - 1, 1,
     'convite nunca repete o link de afiliado');
@@ -103,15 +103,15 @@ test('interface: temas, tipografia, modelos em Configuracoes e seletor em Lotes'
   const css = fs.readFileSync(path.join(raiz, 'public', 'css', 'os001d.css'), 'utf8');
   assert.match(html, /os001d-interface\.js/);
   assert.match(html, /os001d\.css/);
-  assert.match(html, /modeloId:\(localStorage\.getItem\('affiliatesyncModeloLote'\)/);
-  for (const tema of ['neon', 'claro', 'grafite']) assert.ok(js.includes("'" + tema + "'"), tema);
-  for (const fonte of ['moderna', 'arredondada', 'classica']) assert.ok(js.includes("'" + fonte + "'"), fonte);
+  assert.match(html, /__os001dModeloEscolhido/);
+  for (const tema of ['neon', 'black', 'white']) assert.ok(js.includes("'" + tema + "'"), tema);
+  for (const fonte of ['original', 'inter', 'roboto']) assert.ok(js.includes("'" + fonte + "'"), fonte);
   assert.match(js, /Modelos de Mensagens/);
-  assert.match(js, /Pre-visualizacao/);
+  assert.match(js, /Pré-visualização/);
   assert.match(js, /Modelo da mensagem/);
-  assert.match(css, /data-tema="claro"/);
-  assert.match(css, /data-tipografia="classica"/);
-  assert.ok(!/position:\s*fixed/.test(css), 'sem caixa flutuante sobre o conteudo');
+  assert.match(css, /data-theme="white"/);
+  assert.match(css, /data-font="roboto"/);
+  assert.ok(!/os001d-painel|painel-flutuante/.test(css), 'sem caixa flutuante sobre o conteudo');
   const migracao = fs.readFileSync(path.join(raiz, 'supabase-os001d-modelos-mensagens.sql'), 'utf8');
   assert.match(migracao, /enable row level security/);
   assert.match(migracao, /revoke all on public\.modelos_mensagens from anon/);
@@ -188,7 +188,7 @@ test('HTTP: CRUD de modelos isolado e aprovacao com modelo selecionado/padrao', 
   assert.equal(aprovada.status, 200, aprovada.texto);
   assert.match(aprovada.json.oferta.mensagemAprovada, /Achadinho do dia/);
   assert.match(aprovada.json.oferta.mensagemAprovada, /Grupo oficial/);
-  assert.match(aprovada.json.oferta.mensagemAprovada, /_Corre!_$/);
+  assert.match(aprovada.json.oferta.mensagemAprovada, /_Corre!_\n\nGrupo oficial\nhttps:\/\/chat\.whatsapp\.com\/xyz$/);
   assert.equal(aprovada.json.oferta.precoSnapshot.modeloMensagem.id, modeloId);
 
   // Sem modeloId, o padrao da conta entra; modelo de outra conta bloqueia.

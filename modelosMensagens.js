@@ -72,13 +72,40 @@ function textoLimpo(valor, limite) {
 }
 // Texto do modelo nao pode afirmar preco/desconto nem carregar link:
 // isso falsificaria a informacao comercial protegida pelo motor.
+// Destinos de divulgacao autorizados no convite (grupos/redes sociais).
+// Marketplace, encurtador e link de afiliado NUNCA entram no convite.
+const HOSTS_CONVITE_AUTORIZADOS = [
+  'chat.whatsapp.com', 'whatsapp.com', 'instagram.com', 'facebook.com',
+  'youtube.com', 'youtu.be', 'tiktok.com', 'threads.net', 'x.com',
+  'twitter.com', 'kwai.com'
+];
+function hostConviteAutorizado(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return HOSTS_CONVITE_AUTORIZADOS.some((h) => host === h || host.endsWith('.' + h));
+}
+// Texto do modelo nao pode afirmar condicao comercial nenhuma (preco,
+// desconto, cupom, Pix, parcelas, frete): isso e exclusivo do motor,
+// com prova da plataforma. Tambem nao carrega link em formato nenhum.
+const PADROES_COMERCIAIS = [
+  /R\$\s*[\d.,]+/i,                       // R$ 10,00
+  /\b\d+(?:[.,]\d+)?\s*(?:reais|conto)s?\b/i,
+  /\b\d{1,3}\s*%/i,                       // qualquer percentual
+  /\b(?:desconto|off|promocao|promoção|metade do preco|metade do preço)\b/i,
+  /\bde\s+\d+(?:[.,]\d+)?\s+por\s+\d/i,
+  /\bcupom\b/i,
+  /\b(?:no\s+)?pix\b/i,
+  /\b\d{1,2}\s*x\b[^\n]{0,20}\b(?:sem juros|parcel)/i,
+  /\b(?:sem juros|parcelado|parcelas|boleto|frete\s+gratis|frete\s+grátis)\b/i
+];
+const PADRAO_LINK_TEXTO =
+  /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|com\.br|net|org|io|me|la|ee|app|link|site|online|store|shop)\b)/i;
 function validarTextoComercial(campo, texto) {
   if (!texto) return;
-  if (/R\$\s*[\d.,]+/i.test(texto) || /\d{1,3}\s*%\s*OFF/i.test(texto)) {
-    throw erroModelo('O campo ' + campo + ' nao pode conter preco ou percentual: ' +
-      'a informacao comercial vem somente do motor de precos.');
+  if (PADROES_COMERCIAIS.some((re) => re.test(texto))) {
+    throw erroModelo('O campo ' + campo + ' nao pode conter preco, desconto, cupom ' +
+      'ou condicao de pagamento: a informacao comercial vem somente do motor de precos.');
   }
-  if (/https?:\/\//i.test(texto)) {
+  if (PADRAO_LINK_TEXTO.test(texto)) {
     throw erroModelo('O campo ' + campo + ' nao pode conter link. ' +
       'Links de divulgacao ficam no convite, separados do link de afiliado.');
   }
@@ -94,6 +121,11 @@ function normalizarLinksConvite(links) {
       throw erroModelo('Link de convite invalido: ' + link);
     }
     if (url.protocol !== 'https:') throw erroModelo('Link de convite precisa ser https: ' + link);
+    if (url.username || url.password || !hostConviteAutorizado(url.hostname)) {
+      throw erroModelo('Link de convite fora dos destinos autorizados ' +
+        '(grupos e redes sociais): ' + link + '. Marketplace, encurtador e ' +
+        'link de afiliado nao entram no convite.');
+    }
     if (!limpos.includes(link)) limpos.push(link);
   }
   if (limpos.length > 3) throw erroModelo('No maximo 3 links de convite por modelo.');
@@ -184,27 +216,48 @@ async function persistir(modelo, opcoes) {
   }
   return modelo;
 }
-async function desmarcarOutrosPadroes(usuario, excetoId, opcoes) {
-  const modelos = await listar(usuario, opcoes);
-  for (const m of modelos) {
-    if (m.id !== excetoId && m.padrao) {
-      m.padrao = false; m.atualizadoEm = new Date().toISOString();
-      await persistir(m, opcoes);
-    }
-  }
+// Padrao unico ATOMICO: no Supabase, funcao RPC transacional +
+// indice unico parcial (migracao); local, transacao sincrona
+// ler-modificar-gravar sem await no meio (concorrentes nao intercalam).
+function transacaoLocal(opcoes, fn) {
+  const d = lerLocal(opcoes);
+  const resultado = fn(d.modelos);
+  gravarLocal(opcoes, d);
+  return resultado;
+}
+async function definirPadraoRemoto(usuario, id, opcoes) {
+  await chamarSupabase(opcoes, 'rpc/definir_modelo_padrao', 'POST',
+    { p_usuario: usuario, p_id: id }, 'return=minimal');
 }
 async function criar(usuario, entrada, opcoes) {
   const u = usuarioValido(usuario);
   const dados = validarModelo(entrada);
-  const existentes = await listar(u, opcoes);
   const agora = new Date().toISOString();
-  const modelo = Object.assign({
+  const base = {
     id: 'mod_' + crypto.randomUUID(), usuario: u, versao: 1,
-    criadoEm: agora, atualizadoEm: agora,
-    padrao: dados.padrao || existentes.length === 0
-  }, dados, { padrao: dados.padrao || existentes.length === 0 });
-  if (modelo.padrao) await desmarcarOutrosPadroes(u, modelo.id, opcoes);
-  return persistir(modelo, opcoes);
+    criadoEm: agora, atualizadoEm: agora
+  };
+  if (!configSupabase((opcoes || {}).env)) {
+    return transacaoLocal(opcoes, (modelos) => {
+      const primeiro = !modelos.some((m) => m.usuario === u);
+      const modelo = Object.assign({}, base, dados,
+        { padrao: dados.padrao || primeiro });
+      if (modelo.padrao) {
+        modelos.forEach((m) => { if (m.usuario === u) m.padrao = false; });
+      }
+      modelos.push(modelo);
+      return modelo;
+    });
+  }
+  const existentes = await listar(u, opcoes);
+  const querPadrao = dados.padrao || existentes.length === 0;
+  const modelo = Object.assign({}, base, dados, { padrao: false });
+  await persistir(modelo, opcoes);
+  if (querPadrao) {
+    await definirPadraoRemoto(u, modelo.id, opcoes);
+    modelo.padrao = true;
+  }
+  return modelo;
 }
 async function atualizar(usuario, id, entrada, opcoes) {
   const u = usuarioValido(usuario);
@@ -215,8 +268,21 @@ async function atualizar(usuario, id, entrada, opcoes) {
     id: atual.id, usuario: u, versao: Number(atual.versao || 1) + 1,
     atualizadoEm: new Date().toISOString()
   });
-  if (modelo.padrao) await desmarcarOutrosPadroes(u, modelo.id, opcoes);
-  return persistir(modelo, opcoes);
+  if (!configSupabase((opcoes || {}).env)) {
+    return transacaoLocal(opcoes, (modelos) => {
+      const i = modelos.findIndex((m) => m.id === id && m.usuario === u);
+      if (i < 0) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+      if (modelo.padrao) {
+        modelos.forEach((m) => { if (m.usuario === u && m.id !== id) m.padrao = false; });
+      }
+      modelos[i] = modelo;
+      return modelo;
+    });
+  }
+  const querPadrao = modelo.padrao === true;
+  await persistir(Object.assign({}, modelo, { padrao: false }), opcoes);
+  if (querPadrao) await definirPadraoRemoto(u, id, opcoes);
+  return modelo;
 }
 async function duplicar(usuario, id, opcoes) {
   const u = usuarioValido(usuario);
@@ -230,23 +296,42 @@ async function definirPadrao(usuario, id, opcoes) {
   const u = usuarioValido(usuario);
   const atual = await buscar(u, id, opcoes);
   if (!atual) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
-  await desmarcarOutrosPadroes(u, id, opcoes);
-  atual.padrao = true; atual.atualizadoEm = new Date().toISOString();
-  return persistir(atual, opcoes);
+  if (!configSupabase((opcoes || {}).env)) {
+    return transacaoLocal(opcoes, (modelos) => {
+      let alvo = null;
+      modelos.forEach((m) => {
+        if (m.usuario !== u) return;
+        m.padrao = m.id === id;
+        if (m.id === id) { m.atualizadoEm = new Date().toISOString(); alvo = m; }
+      });
+      if (!alvo) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+      return alvo;
+    });
+  }
+  await definirPadraoRemoto(u, id, opcoes);
+  atual.padrao = true;
+  return atual;
 }
 async function excluir(usuario, id, opcoes) {
   const u = usuarioValido(usuario);
   const atual = await buscar(u, id, opcoes);
   if (!atual) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
-  if (configSupabase((opcoes || {}).env)) {
-    await chamarSupabase(opcoes,
-      'modelos_mensagens?id=eq.' + encodeURIComponent(id) +
-      '&usuario=eq.' + encodeURIComponent(u), 'DELETE', undefined, 'return=minimal');
-  } else {
-    const d = lerLocal(opcoes);
-    d.modelos = d.modelos.filter((m) => !(m.id === id && m.usuario === u));
-    gravarLocal(opcoes, d);
+  if (!configSupabase((opcoes || {}).env)) {
+    return transacaoLocal(opcoes, (modelos) => {
+      const i = modelos.findIndex((m) => m.id === id && m.usuario === u);
+      if (i < 0) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+      const eraPadrao = modelos[i].padrao === true;
+      modelos.splice(i, 1);
+      if (eraPadrao) {
+        const restante = modelos.find((m) => m.usuario === u);
+        if (restante) restante.padrao = true;
+      }
+      return { excluido: id };
+    });
   }
+  await chamarSupabase(opcoes,
+    'modelos_mensagens?id=eq.' + encodeURIComponent(id) +
+    '&usuario=eq.' + encodeURIComponent(u), 'DELETE', undefined, 'return=minimal');
   // Excluir o padrao promove o mais antigo restante (nunca outra conta).
   if (atual.padrao) {
     const restantes = await listar(u, opcoes);
@@ -257,5 +342,6 @@ async function excluir(usuario, id, opcoes) {
 
 module.exports = {
   URGENCIA_PADRAO, LIMITES, validarModelo, snapshotModelo,
+  HOSTS_CONVITE_AUTORIZADOS, hostConviteAutorizado,
   listar, buscar, padraoDoUsuario, criar, atualizar, duplicar, definirPadrao, excluir
 };
