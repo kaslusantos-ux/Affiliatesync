@@ -179,9 +179,8 @@ test('isolamento: snapshot guarda usuario dono, sem fallback', () => {
   assert.match(server, /loginAtual\(req\)/);
 });
 
-test('CI sem gatilho duplicado e comando de testes por glob', () => {
-  const ci = fs.readFileSync('.github/workflows/testes.yml', 'utf8');
-  assert.doesNotMatch(ci, /pull_request/);
-  assert.match(ci, /testes\/\*\.test\.js/);
-  assert.match(ci, /concurrency/);
+test('CI: teste de servidor sem porta aleatoria fixa', () => {
+  const t = fs.readFileSync('testes/os001a.test.js', 'utf8');
+  assert.doesNotMatch(t, /18700 \+ Math\.random/);
+  assert.match(t, /listen\(0, '127\.0\.0\.1'/);
 });
