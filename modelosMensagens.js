@@ -143,8 +143,11 @@ function transacaoLocal(opcoes, fn) {
   return resultado;
 }
 async function definirPadraoRemoto(usuario, id, opcoes) {
-  await chamarSupabase(opcoes, 'rpc/definir_modelo_padrao', 'POST',
-    { p_usuario: usuario, p_id: id }, 'return=minimal');
+  const linhas = await chamarSupabase(opcoes, 'rpc/definir_modelo_padrao', 'POST',
+    { p_usuario: usuario, p_id: id });
+  const linha = Array.isArray(linhas) ? linhas[0] : linhas;
+  if (!linha) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+  return daLinha(linha);
 }
 async function criar(usuario, entrada, opcoes) {
   const u = usuarioValido(usuario);
@@ -160,7 +163,13 @@ async function criar(usuario, entrada, opcoes) {
       const modelo = Object.assign({}, base, dados,
         { padrao: dados.padrao || primeiro });
       if (modelo.padrao) {
-        modelos.forEach((m) => { if (m.usuario === u) m.padrao = false; });
+        // Trocar o padrao invalida edicoes abertas do modelo anterior.
+        modelos.forEach((m) => {
+          if (m.usuario === u && m.padrao) {
+            m.padrao = false; m.versao = Number(m.versao || 1) + 1;
+            m.atualizadoEm = agora;
+          }
+        });
       }
       modelos.push(modelo);
       return modelo;
@@ -170,10 +179,7 @@ async function criar(usuario, entrada, opcoes) {
   const querPadrao = dados.padrao || existentes.length === 0;
   const modelo = Object.assign({}, base, dados, { padrao: false });
   await persistir(modelo, opcoes);
-  if (querPadrao) {
-    await definirPadraoRemoto(u, modelo.id, opcoes);
-    modelo.padrao = true;
-  }
+  if (querPadrao) return definirPadraoRemoto(u, modelo.id, opcoes);
   return modelo;
 }
 async function atualizar(usuario, id, entrada, opcoes) {
@@ -182,6 +188,15 @@ async function atualizar(usuario, id, entrada, opcoes) {
   const versaoEsperada = Number(
     corpo.versaoEsperada != null ? corpo.versaoEsperada : corpo.versao);
   delete corpo.versaoEsperada; delete corpo.versao;
+  // Contrato do padrao: campo ausente = preservar o padrao ATUAL sob
+  // trava (edicao de conteudo nunca desfaz troca concorrente); campo
+  // presente = escolha explicita e exige padraoEsperado conferido sob
+  // a mesma trava. Estado desatualizado conflita, nunca reverte.
+  const querMudarPadrao = Object.prototype.hasOwnProperty.call(corpo, 'padrao');
+  const padraoPedido = querMudarPadrao ? corpo.padrao === true : null;
+  const padraoEsperado = typeof corpo.padraoEsperado === 'boolean'
+    ? corpo.padraoEsperado : null;
+  delete corpo.padraoEsperado;
   const versaoValida = Number.isInteger(versaoEsperada) && versaoEsperada >= 1;
   const semVersao = () => erroModelo(
     'Informe a versao do modelo que voce esta editando; ' +
@@ -190,21 +205,29 @@ async function atualizar(usuario, id, entrada, opcoes) {
   const conflito = () => erroModelo(
     'O modelo foi alterado em outra tela. Recarregue e confira antes de salvar de novo.',
     'modelo_conflito_versao');
+  if (querMudarPadrao && padraoEsperado === null) throw conflito();
   if (!configSupabase((opcoes || {}).env)) {
-    // CAS local: conferir versao e gravar na mesma transacao sincrona.
+    // CAS local: conferir versao/padrao e gravar na mesma transacao.
     return transacaoLocal(opcoes, (modelos) => {
       const i = modelos.findIndex((m) => m.id === id && m.usuario === u);
       if (i < 0) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
       const atual = modelos[i];
       if (!versaoValida) throw semVersao();
       if (Number(atual.versao || 1) !== versaoEsperada) throw conflito();
+      if (querMudarPadrao && (atual.padrao === true) !== padraoEsperado) throw conflito();
       const dados = validarModelo(Object.assign({}, atual, corpo));
       const modelo = Object.assign({}, atual, dados, {
         id: atual.id, usuario: u, versao: versaoEsperada + 1,
+        padrao: querMudarPadrao ? padraoPedido : atual.padrao === true,
         atualizadoEm: new Date().toISOString()
       });
       if (modelo.padrao) {
-        modelos.forEach((m) => { if (m.usuario === u && m.id !== id) m.padrao = false; });
+        modelos.forEach((m) => {
+          if (m.usuario === u && m.id !== id && m.padrao) {
+            m.padrao = false; m.versao = Number(m.versao || 1) + 1;
+            m.atualizadoEm = modelo.atualizadoEm;
+          }
+        });
       }
       modelos[i] = modelo;
       return modelo;
@@ -214,15 +237,16 @@ async function atualizar(usuario, id, entrada, opcoes) {
   if (!atual) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
   if (!versaoValida) throw semVersao();
   if (Number(atual.versao || 1) !== versaoEsperada) throw conflito();
+  if (querMudarPadrao && (atual.padrao === true) !== padraoEsperado) throw conflito();
   const dados = validarModelo(Object.assign({}, atual, corpo));
-  // CAS no Supabase: RPC transacional confere a versao sob trava,
-  // grava versao+1 e trata o padrao unico na mesma transacao.
+  // CAS no Supabase: RPC transacional confere versao E padrao esperado
+  // sob trava; p_padrao nulo preserva o padrao atual na transacao.
   const linhas = await chamarSupabase(opcoes, 'rpc/atualizar_modelo_mensagem', 'POST', {
     p_usuario: u, p_id: id, p_versao_esperada: versaoEsperada,
     p_nome: dados.nome, p_cabecalho: dados.cabecalho, p_rodape: dados.rodape,
     p_urgencia: dados.urgencia, p_convite_ativo: dados.conviteAtivo,
     p_convite_texto: dados.conviteTexto, p_convite_links: dados.conviteLinks,
-    p_padrao: dados.padrao
+    p_padrao: padraoPedido, p_padrao_esperado: padraoEsperado
   });
   const linha = Array.isArray(linhas) ? linhas[0] : linhas;
   if (!linha) throw conflito();
@@ -243,18 +267,24 @@ async function definirPadrao(usuario, id, opcoes) {
   if (!configSupabase((opcoes || {}).env)) {
     return transacaoLocal(opcoes, (modelos) => {
       let alvo = null;
+      const agora = new Date().toISOString();
       modelos.forEach((m) => {
         if (m.usuario !== u) return;
-        m.padrao = m.id === id;
-        if (m.id === id) { m.atualizadoEm = new Date().toISOString(); alvo = m; }
+        const novoPadrao = m.id === id;
+        if ((m.padrao === true) !== novoPadrao) {
+          // A troca de padrao faz parte do estado versionado: edicao
+          // aberta antes dela conflita em vez de reverter a escolha.
+          m.padrao = novoPadrao;
+          m.versao = Number(m.versao || 1) + 1;
+          m.atualizadoEm = agora;
+        }
+        if (m.id === id) alvo = m;
       });
       if (!alvo) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
       return alvo;
     });
   }
-  await definirPadraoRemoto(u, id, opcoes);
-  atual.padrao = true;
-  return atual;
+  return definirPadraoRemoto(u, id, opcoes);
 }
 async function excluir(usuario, id, opcoes) {
   const u = usuarioValido(usuario);
@@ -268,7 +298,11 @@ async function excluir(usuario, id, opcoes) {
       modelos.splice(i, 1);
       if (eraPadrao) {
         const restante = modelos.find((m) => m.usuario === u);
-        if (restante) restante.padrao = true;
+        if (restante) {
+          restante.padrao = true;
+          restante.versao = Number(restante.versao || 1) + 1;
+          restante.atualizadoEm = new Date().toISOString();
+        }
       }
       return { excluido: id };
     });

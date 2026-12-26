@@ -192,6 +192,11 @@ function canonicalizarJson(valor) {
   return JSON.stringify(valor === undefined ? null : valor);
 }
 function snapshotsIguais(a, b) { return canonicalizarJson(a) === canonicalizarJson(b); }
+function snapshotSemEscolha(snapshot) {
+  const copia = Object.assign({}, snapshot || {});
+  delete copia.escolhaModelo;
+  return copia;
+}
 // Identidade Shopee comprovada pelo servidor a partir da propria URL de
 // origem (nunca de campos enviados pelo cliente): formatos
 // ...-i.<shopId>.<itemId> e /product/<shopId>/<itemId>.
@@ -228,14 +233,14 @@ async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
   // idempotencia, o que reabriria duplicidade.
   const idDeterministico = 'apr_' + crypto.createHash('sha256')
     .update([snap.usuario, snap.marketplace, snap.anuncioId || snap.itemId || '',
-      canonicalizarJson(snap), aprovada.mensagemAprovada].join('|')).digest('hex').slice(0, 40);
+      canonicalizarJson(snapshotSemEscolha(snap)), aprovada.mensagemAprovada].join('|')).digest('hex').slice(0, 40);
   const candidatos = [oferta && oferta.aprovacaoId, idDeterministico].filter(Boolean);
   for (const candidato of candidatos) {
     let existente = null;
     try { existente = await registroOperacional.buscarAprovacao(candidato, opcoes); } catch (e) { existente = null; }
     if (existente && existente.usuario === snap.usuario &&
         existente.mensagem === aprovada.mensagemAprovada &&
-        snapshotsIguais(existente.snapshot, snap)) {
+        snapshotsIguais(snapshotSemEscolha(existente.snapshot), snapshotSemEscolha(snap))) {
       aprovada.aprovacaoId = existente.id;
       aprovada.aprovacaoVersao = existente.versao;
       aprovada.aprovadoEm = existente.aprovadoEm;
@@ -275,6 +280,7 @@ function conteudoIntegralPrevia(snapshot, mensagem) {
     modeloId: modelo ? modelo.id : null,
     modeloVersao: modelo ? Number(modelo.versao || 1) : null,
     modeloMensagem: modelo,
+    escolhaModelo: snapshot && snapshot.escolhaModelo ? snapshot.escolhaModelo : null,
     mensagem: mensagem || null,
     linkAfiliado: snapshot ? snapshot.linkAfiliado : null
   };
@@ -297,12 +303,14 @@ async function registrarPreviaServidor(oferta, usuario, opcoes) {
     snapshot: snap, mensagem,
     modeloId: modelo ? modelo.id : null,
     modeloVersao: modelo ? Number(modelo.versao || 1) : null,
+    escolhaModelo: snap.escolhaModelo || null,
     linkAfiliado: snap.linkAfiliado,
     criadoEm: new Date().toISOString(), aprovacaoId: null
   };
   await registroOperacional.salvarPrevia(registro, opcoes);
   return {
     previaId: registro.id, mensagemFinal: mensagem,
+    escolhaModelo: registro.escolhaModelo,
     modeloId: registro.modeloId, modeloVersao: registro.modeloVersao,
     linkAfiliado: registro.linkAfiliado, hashIntegral: registro.hashIntegral
   };
@@ -334,6 +342,11 @@ async function aprovarComPreviaServidor(oferta, usuario, previaId, opcoes) {
   const modeloPrevia = previa.snapshot && previa.snapshot.modeloMensagem
     ? previa.snapshot.modeloMensagem : null;
   if (!snapshotsIguais(modeloPrevia, modelo)) divergencias.push('modelo_conteudo');
+  const escolhaPrevia = previa.escolhaModelo ||
+    (previa.snapshot && previa.snapshot.escolhaModelo) || null;
+  if (!snapshotsIguais(escolhaPrevia, snap.escolhaModelo || null)) {
+    divergencias.push('escolha_modelo');
+  }
   if (previa.mensagem !== mensagem) divergencias.push('mensagem');
   if ((previa.linkAfiliado || null) !== (snap.linkAfiliado || null)) divergencias.push('link');
   if (previa.hashIntegral !== hashIntegralPrevia(previa.snapshot, previa.mensagem) ||

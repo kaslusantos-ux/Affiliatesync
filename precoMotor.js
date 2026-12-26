@@ -186,6 +186,38 @@ function normalizarModeloMensagem(bruto) {
   // personalizado invalido bloqueia, nunca e apagado em silencio.
   return validacaoModelo.normalizarSnapshotModelo(bruto);
 }
+// Escolha explicita do modelo (OS-001D fechamento pontual): padrao da
+// conta, modelo especifico ou ausencia. O snapshot preserva o tipo e
+// o modelo efetivamente resolvido; "sem" nunca carrega modelo.
+function normalizarEscolhaModelo(bruto, modelo) {
+  if (!bruto || typeof bruto !== 'object') {
+    return modelo && modelo.id
+      ? { tipo: 'especifico', modeloId: modelo.id }
+      : { tipo: 'sem', modeloId: null };
+  }
+  const tipo = String(bruto.tipo || '');
+  if (!['padrao', 'especifico', 'sem'].includes(tipo)) {
+    throw validacaoModelo.erroModelo(
+      'Escolha de modelo invalida; selecione padrao, modelo especifico ou sem modelo.',
+      'escolha_modelo_invalida');
+  }
+  if (tipo === 'sem') {
+    if (modelo) {
+      throw validacaoModelo.erroModelo(
+        'Escolha sem modelo nao pode carregar modelo; operacao bloqueada.',
+        'escolha_modelo_invalida');
+    }
+    return { tipo, modeloId: null };
+  }
+  const modeloId = modelo && modelo.id ? modelo.id
+    : (bruto.modeloId ? String(bruto.modeloId) : null);
+  if (tipo === 'especifico' && !modeloId) {
+    throw validacaoModelo.erroModelo(
+      'Modelo especifico sem identificacao; operacao bloqueada.',
+      'escolha_modelo_invalida');
+  }
+  return { tipo, modeloId };
+}
 
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
@@ -256,7 +288,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   const cupom = cupomBruto && !/^(nenhum|sem cupom)$/i.test(String(cupomBruto).trim())
     ? semEmoji(String(cupomBruto).replace(/^cupom:?\s*/i, '')) : null;
 
-  return {
+  const snapshot = {
     versao: 'os001b-1',
     usuario: primeiro(oferta, ['_usuario', 'usuario', 'login']) || opts.usuario || null,
     marketplace,
@@ -283,8 +315,12 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
     linkAfiliado: link || null,
     modeloMensagem: normalizarModeloMensagem(oferta.modeloMensagem),
+    escolhaModelo: null,
     imagem: primeiro(oferta, ['imagem', 'imageUrl', 'foto', 'imagemUrl']) || null
   };
+  snapshot.escolhaModelo = normalizarEscolhaModelo(
+    oferta.escolhaModelo, snapshot.modeloMensagem);
+  return snapshot;
 }
 
 function montarMensagem(snapshotEntrada, extras, opcoes) {

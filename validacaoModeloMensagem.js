@@ -1,11 +1,12 @@
 'use strict';
-// OS-001D fechamento: fonte UNICA de validacao/normalizacao dos textos
-// e links personalizados de Modelos de Mensagens. Cadastro
+// OS-001D fechamento pontual: fonte UNICA de validacao/normalizacao
+// dos textos e links personalizados de Modelos de Mensagens. Cadastro
 // (modelosMensagens.js) e motor de precos/mensagem (precoMotor.js)
 // usam exatamente estas regras; nenhuma regra paralela/divergente.
 // Informacao comercial (preco, desconto, cupom, Pix, parcelas, frete)
 // e link de afiliado nunca entram no texto do modelo. Links so no
-// convite e somente para destinos autorizados de divulgacao.
+// convite e somente para destinos autorizados de divulgacao; um link
+// autorizado pode estar no texto do convite ou no campo de links.
 
 const URGENCIA_PADRAO = 'Esta oferta pode acabar a qualquer momento!';
 const LIMITES = { nome: 60, cabecalho: 280, rodape: 280, urgencia: 140, conviteTexto: 280 };
@@ -24,33 +25,88 @@ function textoLimpo(valor, limite) {
   return String(valor == null ? '' : valor).replace(/\r\n/g, '\n').trim().slice(0, limite);
 }
 function hostConviteAutorizado(hostname) {
-  const host = String(hostname || '').toLowerCase();
+  const host = String(hostname || '').toLowerCase().replace(/\.$/, '');
   return HOSTS_CONVITE_AUTORIZADOS.some((h) => host === h || host.endsWith('.' + h));
+}
+function semAcentos(texto) {
+  return String(texto || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+// Candidatos a link, inclusive dominios nus de qualquer TLD e formas
+// disfarcadas comuns ("bit . ly/abc", "meli[.]la/abc", "hxxps://").
+// Numeros/versoes ("2.0") nao sao dominio: o TLD precisa de letras.
+const PADRAO_CANDIDATO_LINK = new RegExp(
+  '(?:hxxps?|https?)\\s*:\\s*\\/\\s*\\/[^\\s<>"\']+' +
+  '|www\\s*(?:\\.|\\[\\.\\]|\\(\\.\\))\\s*[^\\s<>"\']+' +
+  '|[a-z0-9-]+(?:\\.[a-z0-9-]+)*\\.[a-z]{2,24}(?:\\/[^\\s<>"\']*)?' +
+  '|[a-z0-9-]+(?:\\s*(?:\\.|\\[\\.\\]|\\(\\.\\))\\s*[a-z0-9-]+)+\\/[^\\s<>"\']*',
+  'gi');
+
+function candidatosLink(texto) {
+  return String(texto || '').match(PADRAO_CANDIDATO_LINK) || [];
+}
+function urlDoCandidato(candidato) {
+  const limpo = String(candidato || '')
+    .replace(/\[\.\]|\(\.\)/g, '.')
+    .replace(/\s*\.\s*/g, '.')
+    .replace(/\s*:\s*\/\s*\//g, '://')
+    .replace(/^hxxp/i, 'http')
+    .replace(/[),.;!?]+$/, '');
+  try { return new URL(/^https?:\/\//i.test(limpo) ? limpo : 'https://' + limpo); }
+  catch (e) { return null; }
+}
+function linkConviteAutorizado(candidato) {
+  const url = urlDoCandidato(candidato);
+  return Boolean(url && url.protocol === 'https:' && !url.username &&
+    !url.password && (!url.port || url.port === '443') &&
+    hostConviteAutorizado(url.hostname));
 }
 
 const PADROES_COMERCIAIS = [
-  /R\$\s*[\d.,]+/i,
-  /\b\d+(?:[.,]\d+)?\s*(?:reais|conto)s?\b/i,
-  /\b\d{1,3}\s*%/i,
-  /\b(?:desconto|off|promocao|promoção|metade do preco|metade do preço)\b/i,
-  /\bde\s+\d+(?:[.,]\d+)?\s+por\s+\d/i,
-  /\bcupom\b/i,
-  /\b(?:no\s+)?pix\b/i,
-  /\b\d{1,2}\s*x\b[^\n]{0,20}\b(?:sem juros|parcel)/i,
-  /\b(?:sem juros|parcelado|parcelas|boleto|frete\s+gratis|frete\s+grátis)\b/i
+  /\br\s*\$\s*[\d.,]+/,
+  /\b\d+(?:[.,]\d+)?\s*(?:reais|conto)s?\b/,
+  /\b(?:um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quinhentos|mil)\s+reais\b/,
+  /\b\d{1,3}\s*(?:%|por\s+cento\b|percent\b)/,
+  /\b(?:desconto|off|promocao|liquidacao|queima de estoque|metade do preco|menor preco|preco imperdivel|preco baixo)\b/,
+  /\bde\s+\d+(?:[.,]\d+)?\s+por\s+\d/,
+  /\b(?:por apenas|a partir de|somente|so)\s+(?:r\s*\$\s*)?\d+(?:[.,]\d+)?\b/,
+  /\b(?:leve|compre)\s+\d+\s+(?:pague|leve)\s+\d+\b/,
+  /\b(?:cupom|voucher|vale[-\s]?desconto|codigo promocional|cashback)\b/,
+  /\b(?:no\s+)?pix\b/,
+  /\b\d{1,2}\s*x\b/,
+  /\b(?:sem juros|parcelado|parcelas|boleto|a vista|financiamento|crediario)\b/,
+  /\b(?:no|em ate \d{1,2}x no)\s+cartao\b/,
+  /\b(?:frete|entrega)\s+(?:gratis|gratuita|gratuito|incluso|inclusa|calculado|calculada|rapida|rapido)\b/,
+  /\bsem custo de (?:frete|entrega)\b/
 ];
-const PADRAO_LINK_TEXTO =
-  /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|com\.br|net|org|io|me|la|ee|app|link|site|online|store|shop)\b)/i;
 
+function contemComercial(texto) {
+  const normalizado = semAcentos(texto).replace(/[-_]+/g, ' ');
+  return PADROES_COMERCIAIS.some((re) => re.test(normalizado));
+}
 function validarTextoComercial(campo, texto) {
   if (!texto) return;
-  if (PADROES_COMERCIAIS.some((re) => re.test(texto))) {
+  // No convite, link legitimo de grupo/rede social e preservado; os
+  // demais campos nao aceitam link algum. Link nao autorizado ou
+  // comercial dentro do proprio link continua bloqueado.
+  let restante = String(texto);
+  for (const candidato of candidatosLink(texto)) {
+    if (campo !== 'convite' || !linkConviteAutorizado(candidato)) {
+      throw erroModelo('O campo ' + campo + ' nao pode conter link' +
+        (campo === 'convite'
+          ? ' fora dos destinos autorizados (grupos e redes sociais). ' +
+            'Marketplace, encurtador e link de afiliado nao entram no convite.'
+          : '. Links de divulgacao ficam no convite, separados do link de afiliado.'));
+    }
+    if (contemComercial(candidato)) {
+      throw erroModelo('O campo ' + campo + ' nao pode conter preco, desconto, cupom ' +
+        'ou condicao de pagamento: a informacao comercial vem somente do motor de precos.');
+    }
+    restante = restante.replace(candidato, ' ');
+  }
+  if (contemComercial(restante)) {
     throw erroModelo('O campo ' + campo + ' nao pode conter preco, desconto, cupom ' +
       'ou condicao de pagamento: a informacao comercial vem somente do motor de precos.');
-  }
-  if (PADRAO_LINK_TEXTO.test(texto)) {
-    throw erroModelo('O campo ' + campo + ' nao pode conter link. ' +
-      'Links de divulgacao ficam no convite, separados do link de afiliado.');
   }
 }
 function normalizarLinksConvite(links) {
@@ -64,10 +120,15 @@ function normalizarLinksConvite(links) {
       throw erroModelo('Link de convite invalido: ' + link);
     }
     if (url.protocol !== 'https:') throw erroModelo('Link de convite precisa ser https: ' + link);
-    if (url.username || url.password || !hostConviteAutorizado(url.hostname)) {
+    if (url.username || url.password || (url.port && url.port !== '443') ||
+        !hostConviteAutorizado(url.hostname)) {
       throw erroModelo('Link de convite fora dos destinos autorizados ' +
         '(grupos e redes sociais): ' + link + '. Marketplace, encurtador e ' +
         'link de afiliado nao entram no convite.');
+    }
+    if (contemComercial(link)) {
+      throw erroModelo('Link de convite nao pode conter preco, desconto, cupom ' +
+        'ou condicao de pagamento: ' + link);
     }
     if (!limpos.includes(link)) limpos.push(link);
   }
@@ -92,6 +153,7 @@ function validarModeloMensagem(entrada, opcoes) {
     padrao: e.padrao === true
   };
   if (exigirNome && !modelo.nome) throw erroModelo('Informe o nome do modelo.');
+  validarTextoComercial('nome', modelo.nome);
   validarTextoComercial('cabecalho', modelo.cabecalho);
   validarTextoComercial('rodape', modelo.rodape);
   validarTextoComercial('urgencia', modelo.urgencia);
@@ -104,10 +166,14 @@ function validarModeloMensagem(entrada, opcoes) {
 function normalizarSnapshotModelo(bruto) {
   if (!bruto || typeof bruto !== 'object') return null;
   const validado = validarModeloMensagem(bruto, { exigirNome: false });
+  const versao = Number(bruto.versao == null ? 1 : bruto.versao);
+  if (!Number.isInteger(versao) || versao < 1) {
+    throw erroModelo('Versao do modelo invalida; operacao bloqueada.');
+  }
   const modelo = {
     id: bruto.id ? String(bruto.id) : null,
     nome: validado.nome || null,
-    versao: Number(bruto.versao || 1),
+    versao,
     cabecalho: validado.cabecalho,
     rodape: validado.rodape,
     urgencia: validado.urgencia,

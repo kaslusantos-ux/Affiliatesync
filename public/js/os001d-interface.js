@@ -335,6 +335,7 @@
     raiz.querySelector('#os001dPadrao').checked = m.padrao === true;
     raiz.dataset.editando = m.id || '';
     raiz.dataset.versaoEditando = m.id ? String(Number(m.versao || 1)) : '';
+    raiz.dataset.padraoEditando = m.id ? String(m.padrao === true) : '';
     atualizarPreview(raiz);
   }
   function atualizarPreview(raiz) {
@@ -417,7 +418,10 @@
     secao.querySelector('#os001dSalvar').addEventListener('click', function () {
       var dados = lerFormulario(secao);
       var id = secao.dataset.editando;
-      if (id) dados.versaoEsperada = Number(secao.dataset.versaoEditando || 0);
+      if (id) {
+        dados.versaoEsperada = Number(secao.dataset.versaoEditando || 0);
+        dados.padraoEsperado = secao.dataset.padraoEditando === 'true';
+      }
       chamar(id ? '/api/modelos-mensagens/' + encodeURIComponent(id) : '/api/modelos-mensagens',
         id ? 'PUT' : 'POST', dados)
         .then(function (j) {
@@ -478,31 +482,28 @@
     catch (e) { return null; }
   }
   function aplicarEscolha(escolha, modelos) {
-    // Sem substituicao silenciosa: modelo escolhido que sumiu bloqueia.
+    // Tres escolhas explicitas e distintas ate o servidor: padrao da
+    // conta (resolvido no servidor), modelo especifico e sem modelo.
+    // Padrao nunca vira id especifico no cliente; sem modelo nunca cai
+    // no padrao; modelo especifico que sumiu bloqueia.
     if (!escolha || escolha.tipo === 'padrao') {
-      var padrao = (modelos || []).find(function (m) { return m.padrao; }) || null;
-      window.__os001dModeloEscolhido = padrao
-        ? { modeloId: padrao.id, modeloVersao: Number(padrao.versao || 1) }
-        : { semModelo: true };
+      window.__os001dModeloEscolhido = { escolhaModelo: { tipo: 'padrao' } };
       window.__os001dModeloInvalido = false;
       window.__os001dModeloAviso = '';
       return;
     }
     if (escolha.tipo === 'sem') {
-      window.__os001dModeloEscolhido = { semModelo: true };
+      window.__os001dModeloEscolhido = { escolhaModelo: { tipo: 'sem' } };
       window.__os001dModeloInvalido = false;
       window.__os001dModeloAviso = '';
       return;
     }
     var modelo = (modelos || []).find(function (m) { return m.id === escolha.id; });
-    if (!modelo) {
-      window.__os001dModeloEscolhido = { modeloId: escolha.id, modeloVersao: escolha.versao };
-      window.__os001dModeloInvalido = true;
-      return;
-    }
     window.__os001dModeloEscolhido =
-      { modeloId: modelo.id, modeloVersao: Number(modelo.versao || 1) };
-    window.__os001dModeloInvalido = false;
+      { escolhaModelo: { tipo: 'especifico', modeloId: escolha.id } };
+    window.__os001dModeloInvalido = !modelo;
+    window.__os001dModeloAviso = modelo ? '' :
+      'O modelo escolhido não existe mais. Escolha outro antes de aprovar — nada será substituído em silêncio.';
   }
   function montarSeletorLote() {
     var controles = document.querySelector('.fila-controles');
@@ -605,7 +606,11 @@
       return Promise.resolve(false);
     }
     if (alvo) alvo.innerHTML = '<p>Montando a mensagem final completa...</p>';
-    var escolha = window.__os001dModeloEscolhido || { semModelo: true };
+    var escolha = window.__os001dModeloEscolhido;
+    if (!escolha) {
+      avisar(window.__os001dModeloAviso || 'Não foi possível carregar os modelos.');
+      return Promise.resolve(false);
+    }
     return Promise.all(sel.map(function (it) {
       var p = it.p || it.oferta || it;
       return chamar('/api/modelos-mensagens/previsualizar-oferta', 'POST',
@@ -621,11 +626,6 @@
       window.__os001dPreviasSelecionadas = resultados.map(function (r) {
         return r.previaId || null;
       });
-      var primeiro = resultados[0] || {};
-      if (primeiro.modeloId) {
-        window.__os001dModeloEscolhido =
-          { modeloId: primeiro.modeloId, modeloVersao: primeiro.modeloVersao };
-      }
       window.__os001dRevisaoVista = chaveRevisao();
       return true;
     }).catch(function (e) {

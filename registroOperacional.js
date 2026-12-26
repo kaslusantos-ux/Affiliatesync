@@ -98,6 +98,7 @@ async function salvarPrevia(registro, opcoes) {
       item_id: registro.itemId, hash_integral: registro.hashIntegral,
       snapshot: registro.snapshot, mensagem: registro.mensagem,
       modelo_id: registro.modeloId, modelo_versao: registro.modeloVersao,
+      escolha_modelo: registro.escolhaModelo || null,
       link_afiliado: registro.linkAfiliado, criado_em: registro.criadoEm,
       aprovacao_id: registro.aprovacaoId || null
     });
@@ -115,6 +116,7 @@ async function buscarPrevia(id, opcoes) {
     return l ? { id: l.id, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
       hashIntegral: l.hash_integral, snapshot: l.snapshot, mensagem: l.mensagem,
       modeloId: l.modelo_id, modeloVersao: l.modelo_versao,
+      escolhaModelo: l.escolha_modelo || null,
       linkAfiliado: l.link_afiliado, criadoEm: l.criado_em,
       aprovacaoId: l.aprovacao_id } : null;
   }

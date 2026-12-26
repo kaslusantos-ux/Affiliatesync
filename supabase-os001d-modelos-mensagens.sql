@@ -37,20 +37,34 @@ update public.modelos_mensagens m
 create unique index if not exists modelos_mensagens_um_padrao_por_usuario
   on public.modelos_mensagens (usuario) where padrao;
 -- 3) Troca de padrao em uma unica transacao (chamada via RPC pelo servidor).
-create or replace function public.definir_modelo_padrao(p_usuario text, p_id text)
-returns void
+-- A troca faz parte do estado versionado: quem perde/ganha o padrao tem
+-- a versao incrementada, para edicao aberta antes conflitar (409) em
+-- vez de reverter silenciosamente a escolha.
+drop function if exists public.definir_modelo_padrao(text, text);
+create function public.definir_modelo_padrao(p_usuario text, p_id text)
+returns setof public.modelos_mensagens
 language plpgsql
 security definer
 set search_path = public
 as $$
+declare
+  alvo public.modelos_mensagens%rowtype;
 begin
-  update public.modelos_mensagens set padrao = false, atualizado_em = now()
-   where usuario = p_usuario and padrao and id <> p_id;
-  update public.modelos_mensagens set padrao = true, atualizado_em = now()
+  perform 1 from public.modelos_mensagens
+   where usuario = p_usuario
+   order by id
+   for update;
+  select * into alvo from public.modelos_mensagens
    where usuario = p_usuario and id = p_id;
   if not found then
     raise exception 'modelo_nao_encontrado';
   end if;
+  update public.modelos_mensagens
+     set padrao = (id = p_id), versao = versao + 1, atualizado_em = now()
+   where usuario = p_usuario and padrao <> (id = p_id);
+  return query
+  select * from public.modelos_mensagens
+   where usuario = p_usuario and id = p_id;
 end;
 $$;
 revoke all on function public.definir_modelo_padrao(text, text) from public;
@@ -58,14 +72,18 @@ revoke all on function public.definir_modelo_padrao(text, text) from anon;
 revoke all on function public.definir_modelo_padrao(text, text) from authenticated;
 grant execute on function public.definir_modelo_padrao(text, text) to service_role;
 
--- OS-001D fechamento: edicao de modelo com concorrencia otimista (CAS).
--- Confere a versao esperada sob trava, grava versao+1 e trata o padrao
--- unico na mesma transacao. Conteudos diferentes nunca dividem versao.
+-- OS-001D fechamento pontual: edicao com CAS de versao E de padrao.
+-- p_padrao nulo = preservar o padrao atual sob trava (edicao de
+-- conteudo nunca desfaz troca concorrente); p_padrao presente exige
+-- p_padrao_esperado igual ao estado travado, senao conflito. Quem
+-- perde o padrao nesta transacao tambem tem a versao incrementada.
+drop function if exists public.atualizar_modelo_mensagem(
+  text, text, integer, text, text, text, text, boolean, text, jsonb, boolean);
 create or replace function public.atualizar_modelo_mensagem(
   p_usuario text, p_id text, p_versao_esperada integer,
   p_nome text, p_cabecalho text, p_rodape text, p_urgencia text,
   p_convite_ativo boolean, p_convite_texto text, p_convite_links jsonb,
-  p_padrao boolean
+  p_padrao boolean, p_padrao_esperado boolean
 )
 returns setof public.modelos_mensagens
 language plpgsql
@@ -74,18 +92,28 @@ set search_path = public
 as $$
 declare
   atual public.modelos_mensagens%rowtype;
+  padrao_final boolean;
 begin
-  select * into atual from public.modelos_mensagens
-   where usuario = p_usuario and id = p_id
+  perform 1 from public.modelos_mensagens
+   where usuario = p_usuario
+   order by id
    for update;
+  select * into atual from public.modelos_mensagens
+   where usuario = p_usuario and id = p_id;
   if not found then
     raise exception 'modelo_nao_encontrado';
   end if;
   if atual.versao <> p_versao_esperada then
     raise exception 'modelo_conflito_versao';
   end if;
-  if p_padrao then
-    update public.modelos_mensagens set padrao = false, atualizado_em = now()
+  if p_padrao is not null and
+     (p_padrao_esperado is null or atual.padrao <> p_padrao_esperado) then
+    raise exception 'modelo_conflito_versao';
+  end if;
+  padrao_final := coalesce(p_padrao, atual.padrao);
+  if padrao_final then
+    update public.modelos_mensagens
+       set padrao = false, versao = versao + 1, atualizado_em = now()
      where usuario = p_usuario and padrao and id <> p_id;
   end if;
   return query
@@ -93,17 +121,17 @@ begin
      set nome = p_nome, cabecalho = p_cabecalho, rodape = p_rodape,
          urgencia = p_urgencia, convite_ativo = p_convite_ativo,
          convite_texto = p_convite_texto, convite_links = p_convite_links,
-         padrao = p_padrao, versao = p_versao_esperada + 1,
+         padrao = padrao_final, versao = p_versao_esperada + 1,
          atualizado_em = now()
    where usuario = p_usuario and id = p_id
      and versao = p_versao_esperada
   returning *;
 end;
 $$;
-revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from public;
-revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from anon;
-revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from authenticated;
-grant execute on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) to service_role;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean, boolean) from public;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean, boolean) from anon;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean, boolean) from authenticated;
+grant execute on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean, boolean) to service_role;
 
 -- OS-001D fechamento: previa integral registrada pelo servidor.
 -- Aprovar exige esta previa; qualquer divergencia de usuario, anuncio,
@@ -118,10 +146,13 @@ create table if not exists public.previas_aprovacao_ofertas (
   mensagem text not null,
   modelo_id text,
   modelo_versao integer,
+  escolha_modelo jsonb,
   link_afiliado text,
   criado_em timestamptz not null default now(),
   aprovacao_id text
 );
+alter table public.previas_aprovacao_ofertas
+  add column if not exists escolha_modelo jsonb;
 create index if not exists previas_aprovacao_usuario_idx
   on public.previas_aprovacao_ofertas (usuario);
 alter table public.previas_aprovacao_ofertas enable row level security;

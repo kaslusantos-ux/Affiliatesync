@@ -373,25 +373,49 @@ async function ofertaComModeloResolvido(usuario, corpo) {
   const modelosMensagens = require('./modelosMensagens');
   const ofertaComModelo = Object.assign({}, oferta, { _usuario: usuario });
   delete ofertaComModelo.modeloMensagem;
+  delete ofertaComModelo.escolhaModelo;
+  // Tres escolhas explicitas e distintas; formato ambiguo/legado
+  // (modeloId solto, semModelo, ausencia) nao e interpretado.
+  const escolhaBruta = corpo && corpo.escolhaModelo;
+  const tipo = escolhaBruta && typeof escolhaBruta === 'object'
+    ? String(escolhaBruta.tipo || '') : '';
+  const invalida = () => {
+    const e = new Error('Escolha de modelo invalida; selecione modelo padrao, ' +
+      'modelo especifico ou sem modelo.');
+    e.codigo = 'escolha_modelo_invalida'; e.status = 400; return e;
+  };
+  if (!['padrao', 'especifico', 'sem'].includes(tipo)) throw invalida();
+  if (corpo.modeloId != null || corpo.semModelo != null ||
+      corpo.modeloVersao != null) throw invalida();
+  if (tipo !== 'especifico' && escolhaBruta.modeloId != null) throw invalida();
   let modelo = null;
-  const modeloIdPedido = corpo && corpo.modeloId ? String(corpo.modeloId) : null;
-  if (modeloIdPedido) {
-    modelo = await modelosMensagens.buscar(usuario, modeloIdPedido);
+  if (tipo === 'especifico') {
+    const modeloId = escolhaBruta.modeloId ? String(escolhaBruta.modeloId) : '';
+    if (!modeloId) throw invalida();
+    modelo = await modelosMensagens.buscar(usuario, modeloId);
     if (!modelo) {
       const e = new Error('Modelo de mensagem nao encontrado nesta conta; operacao bloqueada, sem substituicao silenciosa.');
       e.codigo = 'modelo_nao_encontrado'; e.status = 400; throw e;
     }
-  } else if (!(corpo && corpo.semModelo === true)) {
+  } else if (tipo === 'padrao') {
+    // Padrao resolvido NO SERVIDOR, na previa e de novo na aprovacao.
     modelo = await modelosMensagens.padraoDoUsuario(usuario);
+    if (!modelo) {
+      const e = new Error('Nenhum modelo padrao definido nesta conta; ' +
+        'defina um padrao ou escolha explicitamente sem modelo.');
+      e.codigo = 'modelo_padrao_ausente'; e.status = 409; throw e;
+    }
   }
+  const escolhaModelo = { tipo, modeloId: modelo ? modelo.id : null };
+  ofertaComModelo.escolhaModelo = escolhaModelo;
   if (modelo) ofertaComModelo.modeloMensagem = modelosMensagens.snapshotModelo(modelo);
-  return { ofertaComModelo, modelo };
+  return { ofertaComModelo, modelo, escolhaModelo };
 }
 function statusErroModeloPrevia(e) {
   if (e && e.status) return e.status;
   if (e && e.codigo === 'modelos_indisponiveis') return 503;
   if (e && ['previa_ausente', 'previa_nao_encontrada', 'previa_divergente',
-    'modelo_alterado', 'modelo_conflito_versao',
+    'modelo_alterado', 'modelo_conflito_versao', 'modelo_padrao_ausente',
     'modelo_versao_esperada_ausente'].includes(e.codigo)) return 409;
   return 400;
 }

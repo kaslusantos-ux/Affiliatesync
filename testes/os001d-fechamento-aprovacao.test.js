@@ -311,7 +311,7 @@ test('interface: destino recolhivel sincroniza com grupos reais sem ciclo', asyn
   assert.match(codigo, /laboratorio: '⚗ Laboratório de Testes'/);
   assert.match(codigo, /__os001dModeloInvalido = true/);
   assert.match(codigo, /Não foi possível carregar os modelos/);
-  assert.ok(!codigo.includes("window.__os001dModeloEscolhido = { semModelo: true };\n    });"),
+  assert.ok(!codigo.includes("semModelo"),
     'falha de carregamento nao vira sem-modelo');
   assert.match(codigo, /versaoEsperada/);
   assert.match(codigo, /__os001dPreviasSelecionadas/);
@@ -388,12 +388,12 @@ test('HTTP: aprovacao sem previa, preco/link apos previa e troca de padrao bloqu
   assert.equal(b.status, 200, b.texto);
 
   const semPrevia = await chamar(PORTA, 'POST', '/api/ofertas/aprovar',
-    'lucas-barbara', { oferta: ofertaBase });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' } });
   assert.equal(semPrevia.status, 409, semPrevia.texto);
   assert.equal(semPrevia.json.codigo, 'previa_ausente');
 
   const previa = await chamar(PORTA, 'POST', '/api/modelos-mensagens/previsualizar-oferta',
-    'lucas-barbara', { oferta: ofertaBase });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' } });
   assert.equal(previa.status, 200, previa.texto);
   assert.ok(previa.json.previaId);
   assert.match(previa.json.mensagemFinal, /Cabecalho A/);
@@ -401,7 +401,7 @@ test('HTTP: aprovacao sem previa, preco/link apos previa e troca de padrao bloqu
   const precoMudou = await chamar(PORTA, 'POST', '/api/ofertas/aprovar',
     'lucas-barbara', {
       oferta: Object.assign({}, ofertaBase, { preco: 60 }),
-      previaId: previa.json.previaId
+      escolhaModelo: { tipo: 'padrao' }, previaId: previa.json.previaId
     });
   assert.equal(precoMudou.status, 409, precoMudou.texto);
   assert.equal(precoMudou.json.codigo, 'previa_divergente');
@@ -409,7 +409,7 @@ test('HTTP: aprovacao sem previa, preco/link apos previa e troca de padrao bloqu
   const linkMudou = await chamar(PORTA, 'POST', '/api/ofertas/aprovar',
     'lucas-barbara', {
       oferta: Object.assign({}, ofertaBase, { linkAfiliado: 'https://meli.la/mudou' }),
-      previaId: previa.json.previaId
+      escolhaModelo: { tipo: 'padrao' }, previaId: previa.json.previaId
     });
   assert.equal(linkMudou.status, 409, linkMudou.texto);
   assert.ok(linkMudou.json.divergencias.includes('link'));
@@ -419,15 +419,15 @@ test('HTTP: aprovacao sem previa, preco/link apos previa e troca de padrao bloqu
     '/api/modelos-mensagens/' + b.json.modelo.id + '/padrao', 'lucas-barbara', {});
   assert.equal(troca.status, 200, troca.texto);
   const padraoMudou = await chamar(PORTA, 'POST', '/api/ofertas/aprovar',
-    'lucas-barbara', { oferta: ofertaBase, previaId: previa.json.previaId });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' }, previaId: previa.json.previaId });
   assert.equal(padraoMudou.status, 409, padraoMudou.texto);
   assert.ok(padraoMudou.json.divergencias.includes('modelo'));
 
   const previa2 = await chamar(PORTA, 'POST', '/api/modelos-mensagens/previsualizar-oferta',
-    'lucas-barbara', { oferta: ofertaBase });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' } });
   assert.match(previa2.json.mensagemFinal, /Cabecalho B/);
   const aprovada = await chamar(PORTA, 'POST', '/api/ofertas/aprovar',
-    'lucas-barbara', { oferta: ofertaBase, previaId: previa2.json.previaId });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' }, previaId: previa2.json.previaId });
   assert.equal(aprovada.status, 200, aprovada.texto);
   assert.equal(aprovada.json.oferta.mensagemAprovada, previa2.json.mensagemFinal);
   assert.equal(aprovada.json.oferta.previaId, previa2.json.previaId);
@@ -454,17 +454,17 @@ test('HTTP: edicoes concorrentes de modelo retornam 200 e 409', async () => {
 test('HTTP: falha ao carregar modelos bloqueia sem fallback silencioso', async () => {
   const previaPadrao = await chamar(PORTA_FALHA, 'POST',
     '/api/modelos-mensagens/previsualizar-oferta', 'lucas-barbara',
-    { oferta: ofertaBase });
+    { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' } });
   assert.equal(previaPadrao.status, 503, previaPadrao.texto);
   assert.equal(previaPadrao.json.codigo, 'modelos_indisponiveis');
 
   const previaSelecionado = await chamar(PORTA_FALHA, 'POST',
     '/api/modelos-mensagens/previsualizar-oferta', 'lucas-barbara',
-    { oferta: ofertaBase, modeloId: 'mod_qualquer' });
+    { oferta: ofertaBase, escolhaModelo: { tipo: 'especifico', modeloId: 'mod_qualquer' } });
   assert.equal(previaSelecionado.status, 503, previaSelecionado.texto);
 
   const aprovar = await chamar(PORTA_FALHA, 'POST', '/api/ofertas/aprovar',
-    'lucas-barbara', { oferta: ofertaBase, previaId: 'prev_qualquer' });
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'padrao' }, previaId: 'prev_qualquer' });
   assert.equal(aprovar.status, 503, aprovar.texto);
   assert.equal(aprovar.json.codigo, 'modelos_indisponiveis');
 });

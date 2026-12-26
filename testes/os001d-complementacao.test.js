@@ -73,7 +73,7 @@ test('padrao unico atomico sob concorrencia (local) e migracao com indice+RPC', 
     path.join(__dirname, '..', 'supabase-os001d-modelos-mensagens.sql'), 'utf8');
   assert.match(migracao, /create unique index if not exists modelos_mensagens_um_padrao_por_usuario/);
   assert.match(migracao, /where padrao/);
-  assert.match(migracao, /create or replace function public\.definir_modelo_padrao/);
+  assert.match(migracao, /create function public\.definir_modelo_padrao/);
   assert.match(migracao, /grant execute on function public\.definir_modelo_padrao\(text, text\) to service_role/);
   assert.ok(!/drop table/i.test(migracao));
 });
@@ -186,7 +186,7 @@ test('HTTP: mensagem final antes de aprovar, versao vinculada, sem substituicao'
     linkAfiliado: 'https://meli.la/http-comp'
   };
   const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
-    'lucas-barbara', { oferta, modeloId: modelo.id });
+    'lucas-barbara', { oferta, escolhaModelo: { tipo: 'especifico', modeloId: modelo.id } });
   assert.equal(previa.status, 200, previa.texto);
   assert.equal(previa.json.modeloVersao, modelo.versao);
   assert.match(previa.json.mensagemFinal, /_Corre!_\n\nGrupo oficial/);
@@ -196,31 +196,31 @@ test('HTTP: mensagem final antes de aprovar, versao vinculada, sem substituicao'
   await chamar('PUT', '/api/modelos-mensagens/' + modelo.id, 'lucas-barbara',
     { cabecalho: 'Achadinho novo', versaoEsperada: modelo.versao });
   const desatualizada = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId: modelo.id, modeloVersao: modelo.versao, previaId: previa.json.previaId });
+    { oferta, escolhaModelo: { tipo: 'especifico', modeloId: modelo.id }, previaId: previa.json.previaId });
   assert.equal(desatualizada.status, 409, desatualizada.texto);
   assert.equal(desatualizada.json.codigo, 'previa_divergente');
 
   // Nova previa + aprovacao com a versao atual: mensagem identica.
   const previa2 = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
-    'lucas-barbara', { oferta, modeloId: modelo.id });
+    'lucas-barbara', { oferta, escolhaModelo: { tipo: 'especifico', modeloId: modelo.id } });
   const aprovada = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId: modelo.id, modeloVersao: previa2.json.modeloVersao, previaId: previa2.json.previaId });
+    { oferta, escolhaModelo: { tipo: 'especifico', modeloId: modelo.id }, previaId: previa2.json.previaId });
   assert.equal(aprovada.status, 200, aprovada.texto);
   assert.equal(aprovada.json.oferta.mensagemAprovada, previa2.json.mensagemFinal,
     'mensagem final vista = mensagem aprovada');
 
   // Modelo excluido/inexistente: bloqueia, nunca substitui pelo padrao.
   const sumido = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId: 'mod_inexistente', modeloVersao: 1 });
+    { oferta, escolhaModelo: { tipo: 'especifico', modeloId: 'mod_inexistente' } });
   assert.equal(sumido.status, 400, sumido.texto);
   assert.equal(sumido.json.codigo, 'modelo_nao_encontrado');
 
   // Sem modelo explicito: formato padrao, sem convite do padrao da conta.
   const ofertaSem = Object.assign({}, oferta, { linkAfiliado: 'https://meli.la/http-sem' });
   const previaSem = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
-    'lucas-barbara', { oferta: ofertaSem, semModelo: true });
+    'lucas-barbara', { oferta: ofertaSem, escolhaModelo: { tipo: 'sem' } });
   const semModelo = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta: ofertaSem, semModelo: true, previaId: previaSem.json.previaId });
+    { oferta: ofertaSem, escolhaModelo: { tipo: 'sem' }, previaId: previaSem.json.previaId });
   assert.equal(semModelo.status, 200, semModelo.texto);
   assert.doesNotMatch(semModelo.json.oferta.mensagemAprovada, /Grupo oficial/);
 
@@ -250,8 +250,8 @@ test('interface principal do prototipo: casca, temas, abas, destino, revisao', (
     'max-width:1150px', 'max-width:760px', '#navCelularCriar']) {
     assert.ok(css.includes(trecho), trecho);
   }
-  assert.match(html, /os001d-interface\.js\?v=os001d-3/);
-  assert.match(html, /os001d\.css\?v=os001d-3/);
+  assert.match(html, /os001d-interface\.js\?v=os001d-4/);
+  assert.match(html, /os001d\.css\?v=os001d-4/);
   // Backup operacional inclui a nova tabela.
   const server = fs.readFileSync(path.join(raiz, 'server.js'), 'utf8');
   assert.match(server, /'modelos_mensagens'/);
