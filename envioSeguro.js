@@ -143,10 +143,14 @@ function identidadeCompativel(registrado, esperado) {
   return String(registrado).toUpperCase() === String(esperado).toUpperCase();
 }
 function identidadeOpcionalCompativel(registrado, esperado) {
+  // Loja/variacao/vendedor sao conferencia adicional: a identidade
+  // obrigatoria e o anuncio (itemId, estrito acima). Registro legitimo
+  // pode nao trazer loja/variacao (ex.: link gerado sem variacao) e a
+  // oferta aprovada pode trazer shopId; ausencia de um lado nao bloqueia,
+  // divergencia entre os dois lados bloqueia.
   const temReg = registrado != null && registrado !== '';
   const temEsp = esperado != null && esperado !== '';
-  if (!temReg && !temEsp) return true;
-  if (!temReg || !temEsp) return false;
+  if (!temReg || !temEsp) return true;
   return String(registrado).toUpperCase() === String(esperado).toUpperCase();
 }
 async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {

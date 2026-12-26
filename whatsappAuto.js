@@ -304,6 +304,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
   const resultado = await enviarLote([oferta], {
     usuario: (oferta && (oferta._usuario || oferta.usuario)) || opcoes.usuario,
     simulacao: Boolean(opcoes.simulacao), rota: 'individual', textoPuro: true,
+    destinoJid: opcoes.destinoJid || opcoes.grupoJid || null,
     verificarOferta: opcoes.verificarOferta, comprovarLink: opcoes.comprovarLink,
     registroLink: opcoes.registroLink, buscarMl: opcoes.buscarMl
   });
@@ -312,6 +313,19 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
     simulada: Boolean(opcoes.simulacao),
     texto: (item.payload && item.payload.text) || ''
   });
+}
+function destinoSelecionado(cfg, opcoes) {
+  const validos = gruposDestino(cfg);
+  const pedido = opcoes && (opcoes.destinoJid || opcoes.grupoJid);
+  if (pedido) {
+    if (!validos.includes(String(pedido))) {
+      const erro = new Error('Destino selecionado nao esta entre os grupos autorizados desta conta; envio bloqueado.');
+      erro.codigo = 'destino_invalido';
+      throw erro;
+    }
+    return [String(pedido)];
+  }
+  return validos.slice(0, 1); // MVP: um unico destino autorizado
 }
 async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
   
@@ -357,7 +371,7 @@ async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simu
         }
         // Real: camada obrigatoria, reconfirmando cada oferta
         // imediatamente antes do disparo (mudanca durante o lote bloqueia).
-        const destinos = gruposDestino(cfg).slice(0, 1); // MVP: um unico destino autorizado
+        const destinos = destinoSelecionado(cfg, opcoes);
         const autorizacao = await autorizarEnvioOferta(item.oferta, {
           usuario: usuarioLote, destinoJid: destinos[0], destinosValidos: destinos,
           verificarOferta: verificador, comprovarLink: opcoes && opcoes.comprovarLink,
@@ -368,10 +382,69 @@ async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simu
         return { ok: true, codigo: 'autorizado_envio_seguro' };
       },
       enviar: async (item) => {
-        if (item.oferta && typeof item.oferta === 'object' && !Buffer.isBuffer(item.oferta.thumbnailBuffer)) { const imagem = imagemOferta(item.oferta); if (imagem) { try { let resposta = await fetch(imagem.includes('susercontent.com') && !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem); if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem); if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer()); } catch (e) { console.error('[WhatsApp auto] thumbnail preview:', e && e.message); } } } let payload = montarPayloadOferta(item.oferta, { textoPuro: Boolean(opcoes && opcoes.textoPuro) });
-        if (simulacao) { payload = await prepararPreviewHq(payload); return payload; }
-        if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) { const erroPausa = new Error("Envio pausado antes de enviar esta oferta."); erroPausa.codigo = "PAUSADO_ANTES_DO_ENVIO"; throw erroPausa; }
-        payload = await prepararPreviewHq(payload); if (item.oferta.mensagemAprovada && (payload.text || payload.caption) !== item.oferta.mensagemAprovada) throw new Error('Payload final diverge da mensagem aprovada; envio bloqueado.'); const destinos = gruposDestino(cfg).slice(0, 1); // MVP: um unico destino autorizado if (!destinos.length) throw new Error('Destino nao identificado; envio bloqueado.'); let enviadosDestino = 0; let ultimoErroDestino = null; for (let iDestino = 0; iDestino < destinos.length; iDestino++) { if (iDestino > 0) { if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) break; await esperar((cfg.intervaloSegundos || 0) * 1000); } try { await require('./envioSeguro').garantirBloqueioGlobal(opcoes || {}); let autDestino = item._autorizacao; if (iDestino > 0 || !autDestino) { autDestino = await autorizarEnvioOferta(item.oferta, { usuario: item._usuarioLote, destinoJid: destinos[iDestino], destinosValidos: destinos, verificarOferta: (opcoes && opcoes.verificarOferta) || verificarOferta, comprovarLink: opcoes && opcoes.comprovarLink, registroLink: opcoes && opcoes.registroLink, buscarMl: opcoes && opcoes.buscarMl }); if (!autDestino.ok) { const eAut = new Error(autDestino.motivo || 'Envio nao autorizado para este destino.'); eAut.codigo = autDestino.codigo; throw eAut; } } await sock.sendMessage(destinos[iDestino], payload); enviadosDestino++; if (autDestino && autDestino.chaveIdempotencia) await require('./envioSeguro').finalizarReserva(autDestino.chaveIdempotencia, 'enviada', {}).catch(() => {}); } catch (eDestino) { ultimoErroDestino = eDestino; try { const autF = (typeof autDestino !== 'undefined' && autDestino) || item._autorizacao; if (autF && autF.chaveIdempotencia) await require('./envioSeguro').finalizarReserva(autF.chaveIdempotencia, 'duvidosa', { erro: String(eDestino.message || eDestino).slice(0,160) }); } catch (eF) {} } } if (!enviadosDestino && ultimoErroDestino) throw ultimoErroDestino;
+        if (item.oferta && typeof item.oferta === 'object' &&
+            !Buffer.isBuffer(item.oferta.thumbnailBuffer)) {
+          const imagem = imagemOferta(item.oferta);
+          if (imagem) {
+            try {
+              let resposta = await fetch(imagem.includes('susercontent.com') &&
+                !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem);
+              if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem);
+              if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer());
+            } catch (e) {
+              console.error('[WhatsApp auto] thumbnail preview:', e && e.message);
+            }
+          }
+        }
+        let payload = montarPayloadOferta(item.oferta, {
+          textoPuro: Boolean(opcoes && opcoes.textoPuro)
+        });
+        if (simulacao) {
+          payload = await prepararPreviewHq(payload);
+          return payload;
+        }
+        const envioSeguro = require('./envioSeguro');
+        const chaveReserva = item._autorizacao && item._autorizacao.chaveIdempotencia;
+        let transporteIniciado = false;
+        try {
+          if (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)) {
+            const erroPausa = new Error('Envio pausado antes de enviar esta oferta.');
+            erroPausa.codigo = 'PAUSADO_ANTES_DO_ENVIO';
+            throw erroPausa;
+          }
+          payload = await prepararPreviewHq(payload);
+          if (item.oferta.mensagemAprovada &&
+              (payload.text || payload.caption) !== item.oferta.mensagemAprovada) {
+            const erro = new Error('Payload final diverge da mensagem aprovada; envio bloqueado.');
+            erro.codigo = 'payload_divergente';
+            throw erro;
+          }
+          const destinos = destinoSelecionado(cfg, opcoes);
+          if (!destinos.length) {
+            const erro = new Error('Destino nao identificado; envio bloqueado.');
+            erro.codigo = 'destino_invalido';
+            throw erro;
+          }
+          await envioSeguro.garantirBloqueioGlobal(opcoes || {});
+          transporteIniciado = true;
+          await sock.sendMessage(destinos[0], payload);
+        } catch (erro) {
+          // Falha antes do transporte: reserva cancelada (pode tentar de
+          // novo). Falha no transporte: duvidosa, sem retentativa automatica.
+          if (chaveReserva) {
+            await envioSeguro.finalizarReserva(
+              chaveReserva,
+              transporteIniciado ? 'duvidosa' : 'cancelada',
+              { erro: String((erro && erro.message) || erro).slice(0, 160) },
+              opcoes || {}
+            ).catch(() => {});
+          }
+          throw erro;
+        }
+        if (chaveReserva) {
+          await envioSeguro.finalizarReserva(chaveReserva, 'enviada', {}, opcoes || {})
+            .catch(() => {});
+        }
         return payload;
       },
       registrar: async (item, statusFinal) => {
@@ -395,7 +468,8 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, destinoSelecionado,
+  __definirTransporteParaTeste: function (fake, cfg) { sock = fake; estadoConexao = fake ? 'conectado' : 'desconectado'; if (cfg) gravarJson(ARQ_CONFIG, Object.assign(configPadrao(), cfg)); }, log: function () { return lerLog().slice(0, 50); } };
 
 /* Valores exatos ML 2026-12-25 (Lucas): reconfirmar pelo link exato antes
    de enviar lote/individual; De so do mesmo anuncio, centavos preservados.

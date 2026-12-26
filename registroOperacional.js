@@ -161,12 +161,28 @@ async function reservarEnvio(evento, opcoes) {
     if (!Array.isArray(linhas) || !linhas.length) {
       const anteriores = await buscarAuditoriaPorChave(chave, opcoes);
       const atual = anteriores.find((e) => e.id === reg.id) || anteriores[0];
+      // Reserva cancelada (falha antes do transporte) pode ser reativada
+      // atomicamente; enviada/enviando/duvidosa nunca repetem.
+      if (atual && atual.estado === 'cancelada') {
+        const reativadas = await chamarSupabase(opcoes,
+          'envios_auditoria?id=eq.' + encodeURIComponent(reg.id) + '&estado=eq.cancelada',
+          'PATCH', { estado: 'enviando', detalhe: reg.detalhe });
+        if (Array.isArray(reativadas) && reativadas.length) {
+          return { reservado: true, estado: 'enviando', registro: reg };
+        }
+      }
       return { reservado: false, estado: atual ? atual.estado : 'enviando', registro: atual || null };
     }
     return { reservado: true, estado: 'enviando', registro: reg };
   }
   const d = lerLocal(opcoes);
   const existente = d.auditoria.find((e) => e.id === reg.id || e.chaveIdempotencia === chave);
+  if (existente && existente.estado === 'cancelada') {
+    existente.estado = 'enviando';
+    existente.detalhe = reg.detalhe;
+    gravarLocal(opcoes, d);
+    return { reservado: true, estado: 'enviando', registro: existente };
+  }
   if (existente) return { reservado: false, estado: existente.estado, registro: existente };
   d.auditoria.push(reg); d.auditoria = d.auditoria.slice(-5000); gravarLocal(opcoes, d);
   return { reservado: true, estado: 'enviando', registro: reg };
