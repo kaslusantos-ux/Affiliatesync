@@ -82,3 +82,84 @@ test('11 operador sem autorizacao: backup admin e identidade da sessao', () => {
   const idx = fs.readFileSync('public/index.html', 'utf8');
   assert.doesNotMatch(idx, /pr18-previa|pr20-envio/);
 });
+
+test('12 ajuste CTO: sem tolerancia, centavos inteiros (ML e Shopee)', async () => {
+  const wa = require('../whatsappAuto');
+  // 1 centavo de diferenca ja exige nova aprovacao
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste(
+    { titulo: 'Fone', preco: 67.60, link: 'https://meli.la/abc' },
+    async () => ({ preco: 67.61 })), /nova aprovação/);
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste(
+    { titulo: 'Fone', preco: 67.60, precoAntigo: 145, link: 'https://meli.la/abc' },
+    async () => ({ preco: 67.60, precoAntigo: 144.99 })), /nova aprovação/);
+  const ok = await wa.__reconfirmarMlParaTeste(
+    { titulo: 'Fone', preco: 67.60, precoAntigo: 145, link: 'https://meli.la/abc' },
+    async () => ({ preco: 67.60, precoAntigo: 145 }));
+  assert.strictEqual(ok.preco, 67.60);
+  assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ price: 50.01, priceMin: 50.01, priceMax: 50.01 })]).ok, false);
+  assert.strictEqual(analisarConfirmacao(ofertaShopee, [node()]).ok, true);
+  assert.doesNotMatch(fs.readFileSync('whatsappAuto.js', 'utf8'), />0\.99/);
+});
+
+test('13 ajuste CTO: cacheLinksMl isolado por conta', async () => {
+  const ml = require('../mercadolivreApi');
+  let chamadas = 0;
+  const fetchFake = async (url, init) => {
+    chamadas++;
+    const corpo = JSON.parse(init.body);
+    return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map(() => ({ short_url: 'https://meli.la/' + corpo.tag })) }) };
+  };
+  const url = 'https://produto.mercadolivre.com.br/MLB-123456789';
+  const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
+  const b = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'mariana', etiqueta: 'contaB', cookie: 'ssid=y' }, fetchFake);
+  assert.strictEqual(a[url], 'https://meli.la/contaA');
+  assert.strictEqual(b[url], 'https://meli.la/contaB'); // nao reaproveitou o link da conta A
+  const a2 = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
+  assert.strictEqual(a2[url], 'https://meli.la/contaA');
+  assert.strictEqual(chamadas, 2); // segunda vez da mesma conta veio do cache dela
+});
+
+test('14 ajuste CTO: titulos identicos, IDs distintos, precos nao misturam', async () => {
+  const wa = require('../whatsappAuto');
+  const base = { titulo: 'Fone Bluetooth X', link: 'https://meli.la/abc' };
+  const um = await wa.__reconfirmarMlParaTeste(
+    Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' }),
+    async () => ({ itemId: 'MLB111111111', preco: 50 }));
+  const dois = await wa.__reconfirmarMlParaTeste(
+    Object.assign({}, base, { preco: 80, itemId: 'MLB222222222' }),
+    async () => ({ itemId: 'MLB222222222', preco: 80 }));
+  assert.strictEqual(um.preco, 50); assert.strictEqual(dois.preco, 80);
+  // preco do outro anuncio (mesmo titulo) nao confirma este
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste(
+    Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' }),
+    async () => ({ itemId: 'MLB222222222', preco: 80 })), /outro anúncio|nova aprovação/);
+  // Shopee: mesmo titulo, itemId diferente nao confirma
+  assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ itemId: 999 })]).ok, false);
+  assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ itemId: 999, price: 30, priceMin: 30, priceMax: 30 }), node()]).ok, true);
+});
+
+test('15 ajuste CTO: _usuario da sessao, nunca do navegador', async () => {
+  const fila = require('../filaUsuario');
+  const servico = fila.__test.criarServicoFila({});
+  const salva = await servico.salvarFila('mariana', [
+    { titulo: 'Fone', _usuario: 'lucas-barbara', oferta: { _usuario: 'lucas-barbara', titulo: 'Fone', link: 'https://shopee.com.br/x-i.1.2' } },
+  ]);
+  assert.strictEqual(salva.fila[0]._usuario, 'mariana');
+  assert.strictEqual(salva.fila[0].oferta._usuario, 'mariana');
+  const server = fs.readFileSync('server.js', 'utf8');
+  assert.match(server, /rodar-manual[\s\S]{0,200}usuario: loginAtual\(req\)/);
+  assert.match(server, /oferta\._usuario = loginAtual\(req\)/);
+});
+
+test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', () => {
+  const server = fs.readFileSync('server.js', 'utf8');
+  for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'retomar', 'enviar-lote', 'rodar-manual']) {
+    assert.match(server, new RegExp("/api/whatsapp-auto/" + rota + "', exigirAdmin"), rota);
+  }
+  const sessao = require('../sessaoCriptografada');
+  assert.strictEqual(sessao.idSessaoAmbiente('principal', {}), 'principal');
+  assert.strictEqual(sessao.idSessaoAmbiente('principal', { HOMOLOGACAO: '1' }), 'homologacao-principal');
+  assert.strictEqual(sessao.idSessaoAmbiente('usuario-mariana', { HOMOLOGACAO: '1' }), 'homologacao-usuario-mariana');
+  const waUsuario = require('../whatsappUsuario');
+  assert.notStrictEqual(waUsuario.sessaoId('mariana'), waUsuario.sessaoId('rafael'));
+});

@@ -22,10 +22,16 @@ test('pagina exata: De inteiro sem centavos e Por com centavos', () => {
   assert.equal(r.preco, 3725.9);
 });
 
-test('reconfirmacao do lote troca valor guardado pelo exato e limpa De/Por antigos', async () => {
+test('reconfirmacao do lote limpa De/Por antigos; centavo diferente exige nova aprovacao', async () => {
+  // OS-001A ajuste CTO: sem tolerancia. Aprovado 3.725,00 x atual 3.725,90
+  // nao troca em silencio: exige nova aprovacao.
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste({
+    titulo: 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s)',
+    preco: 3725, precoAntigo: 0, link: 'https://meli.la/2dtfgh7',
+  }, async () => ({ preco: 3725.9, precoAntigo: 4230 })), /nova aprovação/);
   const oferta = {
     titulo: 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s)',
-    preco: 3725, precoAntigo: 0,
+    preco: 3725.9, precoAntigo: 4230,
     link: 'https://meli.la/2dtfgh7',
     mensagemPronta: 'Geladeira Electrolux\n\nPor R$ 3.725,00!\n\nhttps://meli.la/2dtfgh7\n\nEsta oferta pode acabar a qualquer momento!',
   };

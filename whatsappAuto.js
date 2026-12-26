@@ -602,9 +602,9 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     var idAprovado=String(o.itemId||o.id||'').toUpperCase(), idAtual=String((produto&&(produto.itemId||produto.id))||'').toUpperCase();
     if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')===0&&idAprovado!==idAtual) throw new Error('O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
     var porAprovado=num(o.preco!=null?o.preco:(o.precoAtual!=null?o.precoAtual:o.precoPor));
-    if(porAprovado&&Math.abs(porAprovado-por)>0.99) throw new Error('O preço mudou desde a aprovação (aprovado R$ '+porAprovado.toFixed(2).replace('.',',')+', atual R$ '+por.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
+    if(porAprovado&&Math.round(porAprovado*100)!==Math.round(por*100)) /* OS-001A ajuste CTO: centavos inteiros, sem tolerancia */ throw new Error('O preço mudou desde a aprovação (aprovado R$ '+porAprovado.toFixed(2).replace('.',',')+', atual R$ '+por.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
     var deAprovado=num(o.precoAntigo||o.precoOriginal);
-    if(deAprovado>porAprovado&&!(de>por&&Math.abs(de-deAprovado)<=0.01)) throw new Error('O preço De mudou desde a aprovação; precisa de nova aprovação.');
+    if(deAprovado>porAprovado&&!(de>por&&Math.round(de*100)===Math.round(deAprovado*100))) throw new Error('O preço De mudou desde a aprovação; precisa de nova aprovação.');
     o.preco=por; o.precoAtual=por; o.precoPor=por;
     if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
     else{ o.precoAntigo=null; o.precoOriginal=null; }

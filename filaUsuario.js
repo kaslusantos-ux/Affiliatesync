@@ -204,7 +204,14 @@ function criarServicoFila(opcoes) {
           throw erro;
         }
       }
-      const r = await comFallback((repo) => repo.salvar(usuario, itens));
+      // OS-001A ajuste CTO: _usuario vem da sessao (parametro do servidor), nunca do navegador.
+      const itensCarimbados = (Array.isArray(itens) ? itens : []).map((item) => {
+        if (!item || typeof item !== 'object') return item;
+        const copia = Object.assign({}, item, { _usuario: usuario, usuario });
+        if (copia.oferta && typeof copia.oferta === 'object') copia.oferta = Object.assign({}, copia.oferta, { _usuario: usuario, usuario });
+        return copia;
+      });
+      const r = await comFallback((repo) => repo.salvar(usuario, itensCarimbados));
       await memoria.salvar(usuario, r.valor.fila);
       return {
         usuario,

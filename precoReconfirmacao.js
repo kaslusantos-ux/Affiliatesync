@@ -7,7 +7,8 @@
 // retornando só false, sem log. Aqui a análise é pura e explicável: quem
 // chama decide as consultas (itemId/shopId primeiro, keyword sem sortType
 // como reserva) e registra o motivo em português.
-const TOLERANCIA = 0.01;
+const TOLERANCIA = 0; // OS-001A ajuste CTO: comparacao em centavos inteiros, sem tolerancia
+function centavos(v){return Math.round(Number(v)*100);}
 
 function parsePreco(valor) {
   if (typeof valor === 'number') return Number.isFinite(valor) && valor > 0 ? valor : null;
@@ -105,7 +106,7 @@ function analisarConfirmacao(oferta, nodes) {
     const faixa = faixaAtual(node);
     if (!faixa) continue;
     // OS-001A: faixa nao comprova preco de variacao; so o minimo (Por exibido) confirma.
-    if (Math.abs(precoSalvo - faixa.min) <= TOLERANCIA) {
+    if (centavos(precoSalvo) === centavos(faixa.min)) {
       const variante = false;
       return Object.assign(base, {
         ok: true, codigo: variante ? 'confirmado_variante' : 'confirmado',
