@@ -67,10 +67,8 @@ function mesmoProduto(oferta, node) {
     if (String(ids.itemId) !== String(node.itemId)) return false;
     return !ids.shopId || !node.shopId || String(ids.shopId) === String(node.shopId);
   }
-  const a = normalizarTitulo(tituloDaOferta(oferta));
-  const b = normalizarTitulo(node.productName || node.titulo || node.nome);
-  if (!a || !b) return false;
-  return a === b || (Math.min(a.length, b.length) >= 20 && (a.startsWith(b) || b.startsWith(a)));
+  // OS-001A: titulo auxilia busca, nunca comprova identidade sem itemId/shopId.
+  return false;
 }
 
 function formatarReal(valor) {
@@ -106,8 +104,9 @@ function analisarConfirmacao(oferta, nodes) {
   for (const node of encontrados) {
     const faixa = faixaAtual(node);
     if (!faixa) continue;
-    if (precoSalvo >= faixa.min - TOLERANCIA && precoSalvo <= faixa.max + TOLERANCIA) {
-      const variante = Math.abs(precoSalvo - faixa.min) > TOLERANCIA;
+    // OS-001A: faixa nao comprova preco de variacao; so o minimo (Por exibido) confirma.
+    if (Math.abs(precoSalvo - faixa.min) <= TOLERANCIA) {
+      const variante = false;
       return Object.assign(base, {
         ok: true, codigo: variante ? 'confirmado_variante' : 'confirmado',
         itemId: node.itemId ? String(node.itemId) : ids.itemId,

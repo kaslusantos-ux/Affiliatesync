@@ -5,7 +5,7 @@ const DIR=process.env.CREDENCIAIS_DIR||path.join(__dirname,".credenciais-usuario
 const CHAVE=process.env.CREDENCIAIS_CHAVE||"affiliatesync-credenciais-v1";
 const CAMPOS=["mlEtiqueta","mlCookie","amazonTag","mlOauth"];
 const cache=new Map();
-function idSeguro(u){const id=typeof u==="string"?u:(u&&(u.id||u.email))||"lucas-barbara";return String(id).replace(/[^a-zA-Z0-9_-]/g,"_")||"lucas-barbara";}
+function idSeguro(u){const id=typeof u==="string"?u:(u&&(u.id||u.usuario||u.login||u.email))||"";return String(id).replace(/[^a-zA-Z0-9_-]/g,"_");} /* OS-001A: sem fallback para conta principal */
 function arquivo(u){return path.join(DIR,idSeguro(u)+".json");}
 function chave(){return crypto.createHash("sha256").update(CHAVE).digest();}
 function cifrar(v){if(!v)return "";const iv=crypto.randomBytes(12);const c=crypto.createCipheriv("aes-256-gcm",chave(),iv);const dados=Buffer.concat([c.update(String(v),"utf8"),c.final()]);return [iv,c.getAuthTag(),dados].map(function(b){return b.toString("base64");}).join(".");}
@@ -18,7 +18,7 @@ function decifrarObjeto(o){const c={};CAMPOS.forEach(function(k){c[k]=decifrar(o
 function cifrarObjeto(cred,atualizadoEm){const o={atualizadoEm:atualizadoEm};CAMPOS.forEach(function(k){o[k]=cifrar(cred[k]);});return o;}
 function lerArquivo(u){try{return decifrarObjeto(JSON.parse(fs.readFileSync(arquivo(u),"utf8")));}catch(e){return null;}}
 function gravarArquivo(u,cifrado){try{fs.mkdirSync(DIR,{recursive:true});fs.writeFileSync(arquivo(u),JSON.stringify(cifrado),{mode:384});}catch(e){}}
-function obter(u){const id=idSeguro(u);if(cache.has(id))return cache.get(id);const c=lerArquivo(u)||{mlEtiqueta:"",mlCookie:"",amazonTag:"",mlOauth:"",atualizadoEm:null};cache.set(id,c);return c;}
+function obter(u){const id=idSeguro(u);if(!id)return {mlEtiqueta:"",mlCookie:"",amazonTag:"",mlOauth:"",atualizadoEm:null};if(cache.has(id))return cache.get(id);const c=lerArquivo(u)||{mlEtiqueta:"",mlCookie:"",amazonTag:"",mlOauth:"",atualizadoEm:null};cache.set(id,c);return c;}
 function status(u){const c=obter(u);return statusDe(c,{atualizadoEm:c.atualizadoEm||null,persistencia:supabaseConfig()?"supabase":"arquivo"});}
 function supabaseConfig(){const url=String(process.env.SUPABASE_URL||'').trim().replace(/\/+$/,'').replace(/\/rest\/v1$/,'');const chave=String(process.env.SUPABASE_SERVICE_ROLE_KEY||'').trim();return (url&&chave)?{url:url,chave:chave}:null;}
 async function chamarSupabase(caminho,opcoes){const cfg=supabaseConfig();if(!cfg)return null;const r=await fetch(cfg.url+"/rest/v1/"+caminho,Object.assign({headers:{apikey:cfg.chave,Authorization:"Bearer "+cfg.chave,"Content-Type":"application/json"}},opcoes||{}));if(!r.ok)throw new Error("Falha ao acessar o armazenamento seguro ("+r.status+").");const t=await r.text();return t?JSON.parse(t):null;}

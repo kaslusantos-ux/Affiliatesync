@@ -47,7 +47,7 @@ function criarVerificador(opcoes) {
     }
     let credenciais;
     try {
-      credenciais = await obterCredenciais();
+      credenciais = await obterCredenciais(oferta);
     } catch (erro) {
       const resultado = { ok: false, codigo: 'sem_credenciais', precoSalvo, itemId: ids.itemId, shopId: ids.shopId, motivo: 'Não foi possível obter as credenciais da Shopee para reconfirmar o preço; oferta não enviada.' };
       registrar(Object.assign({ titulo, erro: String(erro && erro.message || erro) }, resultado));

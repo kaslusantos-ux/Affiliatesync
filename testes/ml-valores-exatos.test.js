@@ -41,14 +41,11 @@ test('reconfirmacao do lote troca valor guardado pelo exato e limpa De/Por antig
   assert.equal((t.match(/Por R\$/g) || []).length, 1);
 });
 
-test('fone: De exato 145 substitui 169 guardado; sem De exato sai so Por', async () => {
+test('OS-001A: De/Por mudou apos aprovacao exige nova aprovacao', async () => {
   const fone = { titulo: 'Fone Inova', preco: 67.6, precoAntigo: 169, link: 'https://meli.la/1CqM2Hn' };
-  await wa.__reconfirmarMlParaTeste(fone, async () => ({ preco: 67.6, precoAntigo: 145 }));
-  assert.equal(fone.precoAntigo, 145);
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste(fone, async () => ({ preco: 67.6, precoAntigo: 145 })), /nova aprovação/);
   const midea = { titulo: 'Climatizador Midea AKAF1', preco: 1129, precoAntigo: 0, link: 'https://meli.la/18jNT34' };
-  await wa.__reconfirmarMlParaTeste(midea, async () => ({ preco: 1189, precoAntigo: null }));
-  assert.equal(midea.preco, 1189);
-  assert.equal(midea.precoAntigo, null);
+  await assert.rejects(() => wa.__reconfirmarMlParaTeste(midea, async () => ({ preco: 1189, precoAntigo: null })), /nova aprovação/);
 });
 
 test('sem confirmacao do preco exato, bloqueia em vez de enviar errado', async () => {

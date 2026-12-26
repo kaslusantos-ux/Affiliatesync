@@ -10,7 +10,8 @@ const { criarVerificador } = require('./recheckPreco');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
 process.env.TZ = 'America/Sao_Paulo';
-whatsappAuto.definirVerificador(criarVerificador({ buscar: function (p) { return shopeeApi.buscarOfertasShopee(p); }, credenciais: async function () { return (await credenciaisShopee({ headers: {} })).credenciais; } })); // recheck: recheckPreco.jswhatsappAuto.definirVerificador(criarVerificador({ buscar: function (p) { return shopeeApi.buscarOfertasShopee(p); }, credenciais: async function () { return (await credenciaisShopee({ headers: {} })).credenciais; } }));
+const verificarShopeeOs001a = criarVerificador({ buscar: function (p) { return shopeeApi.buscarOfertasShopee(p); }, credenciais: async function (oferta) { const login = (oferta && (oferta._usuario || oferta.usuario)) || 'lucas-barbara'; const ambiente = login === 'lucas-barbara' && process.env.SHOPEE_APP_ID && process.env.SHOPEE_APP_SECRET ? { appId: process.env.SHOPEE_APP_ID, secret: process.env.SHOPEE_APP_SECRET } : null; return (await shopeeConta.resolverCredenciais(login, ambiente)).credenciais; } });
+whatsappAuto.definirVerificador(async function (oferta) { const texto = [oferta && oferta.link, oferta && oferta.linkAfiliado, oferta && oferta.loja, oferta && oferta.marketplace].filter(Boolean).join(' '); if (/meli\.la|mercadolivre/i.test(texto)) return { ok: true, codigo: 'ml_reconfirmado_no_envio' }; if (/shopee|shp\.ee/i.test(texto) || (oferta && (oferta.itemId || oferta.shopId))) return verificarShopeeOs001a(oferta); return { ok: false, codigo: 'sem_verificador_marketplace', motivo: 'Sem reconfirmação de preço para este marketplace; oferta não enviada.' }; });
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
@@ -323,20 +324,21 @@ app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, re
     const st = whatsappAuto.status();
     if (!corpo.simulacao && !st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
     if (!whatsappAuto.destinoTesteValido(st, await whatsappAuto.listarGrupos().catch(function () { return []; }))) return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
-    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, rota: 'teste-preview', textoPuro: true, ignorarPausa: true, pularVerificacaoPreco: true, verificarOferta: function (o) { return verificarOferta(o, req); } });
+    const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, rota: 'teste-preview', textoPuro: true, ignorarPausa: true, usuario: (req.conta && req.conta.login) || 'lucas-barbara' });
     return res.json(Object.assign({}, resultado, { textoPuro: true, grupoNome: whatsappAuto.normalizarNomeGrupo(st.grupoNome) })); } catch (e) { registrarErro('rota whatsapp-auto/teste-preview', e); if (res.headersSent) return; return res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/pausar', async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/retomar', async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
-app.get('/api/backup/semanal', async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
+app.get('/api/backup/semanal', exigirAdmin, async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
 const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
 setInterval(() => { despertadorLote.tick().catch(()=>{}); }, 60000);
 app.post('/api/resolver-link', async (req, res) => {
   try {
     const url = String((req.body && req.body.url) || '');
     const u = new URL(url);
-    if (!/(shopee|shp\.ee|mercadolivre|meli\.la)/i.test(u.hostname)) return res.status(400).json({ erro: 'Link não é da Shopee nem do Mercado Livre.' });
+    const dominioOk = (h) => /(^|\.)(shopee\.com\.br|shp\.ee|mercadolivre\.com\.br|mercadolibre\.com|meli\.la|mlstatic\.com)$/i.test(String(h||'')) && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1)/i.test(String(h||''));
+    if (u.protocol !== 'https:' || !dominioOk(u.hostname)) return res.status(400).json({ erro: 'Link não é da Shopee nem do Mercado Livre.' });
     let finalUrl = url, html = '';
     const urlsVisitadas = [url];
     try {
@@ -345,7 +347,9 @@ app.post('/api/resolver-link', async (req, res) => {
         const r = await fetch(urlAtual, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
         const destino = r.headers.get('location');
         if (r.status >= 300 && r.status < 400 && destino) {
-          urlAtual = new URL(destino, urlAtual).href;
+          const prox = new URL(destino, urlAtual);
+          if (prox.protocol !== 'https:' || !dominioOk(prox.hostname)) return res.status(400).json({ erro: 'Redirecionamento para domínio não permitido.' });
+          urlAtual = prox.href;
           urlsVisitadas.push(urlAtual);
           finalUrl = urlAtual;
           continue;
@@ -356,7 +360,7 @@ app.post('/api/resolver-link', async (req, res) => {
       }
     } catch (e) {}
         let proximoLink = '';
-    try { proximoLink = new URL(finalUrl).searchParams.get('next') || ''; if (proximoLink && finalUrl.indexOf('/verify/') >= 0) finalUrl = proximoLink; } catch (e) {}
+    try { proximoLink = new URL(finalUrl).searchParams.get('next') || ''; if (proximoLink && finalUrl.indexOf('/verify/') >= 0) { try { const pn = new URL(proximoLink, finalUrl); if (pn.protocol === 'https:' && dominioOk(pn.hostname)) finalUrl = pn.href; } catch (e) {} } } catch (e) {}
     const textoBase = urlsVisitadas.join(' ') + ' ' + finalUrl + ' ' + proximoLink + ' ' + html;
     let textoDecodificado = textoBase;
     try { textoDecodificado = decodeURIComponent(textoBase); } catch (e) {}
@@ -447,7 +451,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
 });
 
 alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
-whatsappUsuario.registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:req.headers['x-usuario-id']||'lucas-barbara',papel:'admin'})});try{require("./garimpoPlataformas").registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({id:loginAtual(req),usuario:loginAtual(req),papel:(req.session&&req.session.papel)||'admin'})});}catch(e){console.error("garimpo-plataformas",e.message);}app.listen(PORT, () => {
+whatsappUsuario.registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});try{require("./garimpoPlataformas").registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({id:loginAtual(req),usuario:loginAtual(req),papel:(req.session&&req.session.papel)||'admin'})});}catch(e){console.error("garimpo-plataformas",e.message);}app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });
 

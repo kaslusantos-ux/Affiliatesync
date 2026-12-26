@@ -21,7 +21,10 @@ const PRODUCT_OFFER_FIELDS = `
 `;
 
 function obterCredenciaisShopee(credenciais) {
-  if (credenciais && credenciais.appId && credenciais.secret) return { appId: String(credenciais.appId).trim(), secret: String(credenciais.secret).trim() };
+  // OS-001A: secret/appSecret unificados; credencial da conta nunca cai para ambiente de outra conta.
+  const segredo = credenciais && (credenciais.secret || credenciais.appSecret);
+  if (credenciais && credenciais.appId && segredo) { const s=String(segredo).trim(); return { appId: String(credenciais.appId).trim(), secret: s, appSecret: s }; }
+  if (credenciais) { const erro=new Error('Credenciais Shopee da conta incompletas.'); erro.code='SHOPEE_SEM_CREDENCIAIS'; throw erro; }
     const appId = process.env.SHOPEE_APP_ID?.trim();
     const appSecret = process.env.SHOPEE_APP_SECRET?.trim();
 
@@ -31,7 +34,7 @@ function obterCredenciaisShopee(credenciais) {
         throw erro;
     }
 
-    return { appId, appSecret };
+    return { appId, secret: appSecret, appSecret };
 }
 
 function gerarAssinaturaShopee(appId, timestamp, corpo, appSecret) {
@@ -46,7 +49,7 @@ async function chamarShopeeGraphQL(query, credenciais) {
         throw new TypeError('A consulta GraphQL deve ser uma string não vazia.');
     }
 
-    const { appId, appSecret } = obterCredenciaisShopee();
+    const { appId, appSecret } = obterCredenciaisShopee(credenciais);
     const timestamp = Math.floor(Date.now() / 1000).toString();
     const corpo = JSON.stringify({ query });
     const assinatura = gerarAssinaturaShopee(appId, timestamp, corpo, appSecret);
@@ -120,7 +123,7 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     return chamarShopeeGraphQL(query, credenciais);
 }
 
-async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = []) {
+async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
     if (typeof originUrl !== 'string' || originUrl.trim() === '') {
         throw new TypeError('originUrl deve ser uma string não vazia.');
     }
@@ -177,7 +180,7 @@ validarInteiro('limit', limit);
   const resultado = await chamarShopeeGraphQL(query, credenciais);
   const nodes = resultado && resultado.shopOfferV2 && Array.isArray(resultado.shopOfferV2.nodes) ? resultado.shopOfferV2.nodes : [];
   if (!nodes.length && keyword) {
-    const busca = await buscarOfertasShopee({ keyword, limit: 50 });
+    const busca = await buscarOfertasShopee({ keyword, limit: 50, credenciais });
     const produtos = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
     const mapa = {};
     produtos.forEach(function (p) { if (p.shopId && !mapa[p.shopId]) mapa[p.shopId] = { shopId: p.shopId, nome: p.shopName, comissao: p.commissionRate, imagem: p.imageUrl, link: p.offerLink, avaliacao: p.ratingStar }; });
@@ -195,7 +198,7 @@ async function testarCredenciaisShopee(credenciais) {
     const nodes = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
     const url = nodes[0] && (nodes[0].offerLink || nodes[0].productLink) ? nodes[0].offerLink || nodes[0].productLink : "https://shopee.com.br";
     const curto = await gerarLinkCurtoShopee(url, [], credenciais);
-    const link = curto && curto.dados && curto.dados.data && curto.dados.data.generateShortLink ? curto.dados.data.generateShortLink.shortLink : "";
+    const link = curto && curto.dados && curto.dados.shortLink ? curto.dados.shortLink : "";
     if (!link) throw new Error("sem link");
     return { ok: true };
   } catch (e) {

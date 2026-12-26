@@ -161,7 +161,7 @@ async function processarLote(opcoes) {
       continue;
     }
     let verificacao = null; if (opcoes.antesDeEnviar) {
-      verificacao = await opcoes.antesDeEnviar(item); const pode = verificacao === true || Boolean(verificacao && verificacao.ok);
+      verificacao = await opcoes.antesDeEnviar(item); const pode = verificacao === true || Boolean(verificacao && verificacao.ok === true);
       if (!pode) {
         resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "preco_nao_confirmado", motivoDetalhe: (verificacao && verificacao.motivo) || "Preço não confirmado na Shopee agora; oferta não enviada para não anunciar preço desatualizado.", codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
         continue;
