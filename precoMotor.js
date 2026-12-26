@@ -175,6 +175,32 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   };
 }
 
+
+// OS-001D: modelo de mensagem congelado no snapshot aprovado.
+// Cabecalho/rodape/urgencia/convite sao texto do usuario; preco, De,
+// percentual, cupom e link de afiliado continuam exclusivos do motor.
+// Convite (divulgacao) e diferenciado e nunca substitui o afiliado.
+function normalizarModeloMensagem(bruto) {
+  if (!bruto || typeof bruto !== 'object') return null;
+  const texto = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, n);
+  const links = (Array.isArray(bruto.conviteLinks) ? bruto.conviteLinks : [])
+    .map((l) => String(l || '').trim()).filter((l) => /^https:\/\//i.test(l)).slice(0, 3);
+  const modelo = {
+    id: bruto.id ? String(bruto.id) : null,
+    nome: bruto.nome ? texto(bruto.nome, 60) : null,
+    versao: Number(bruto.versao || 1),
+    cabecalho: texto(bruto.cabecalho, 280),
+    rodape: texto(bruto.rodape, 280),
+    urgencia: bruto.urgencia == null ? URGENCIA : texto(bruto.urgencia, 140),
+    conviteAtivo: bruto.conviteAtivo === true,
+    conviteTexto: texto(bruto.conviteTexto, 280),
+    conviteLinks: links
+  };
+  const vazio = !modelo.cabecalho && !modelo.rodape && !modelo.conviteAtivo &&
+    modelo.urgencia === URGENCIA;
+  return vazio && !modelo.id ? null : modelo;
+}
+
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
   const opts = opcoes || {};
@@ -270,6 +296,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     fonte: primeiro(oferta, ['fontePreco', 'fonte', 'origemPreco']) || opts.fonte || null,
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
     linkAfiliado: link || null,
+    modeloMensagem: normalizarModeloMensagem(oferta.modeloMensagem),
     imagem: primeiro(oferta, ['imagem', 'imageUrl', 'foto', 'imagemUrl']) || null
   };
 }
@@ -278,6 +305,8 @@ function montarMensagem(snapshotEntrada, extras) {
   const s = snapshotEntrada && snapshotEntrada.versao === 'os001b-1'
     ? snapshotEntrada : normalizarOferta(snapshotEntrada);
   const partes = [];
+  const modelo = s.modeloMensagem || null;
+  if (modelo && modelo.cabecalho) partes.push(modelo.cabecalho);
   if (s.titulo) partes.push('*' + s.titulo.replace(/\*/g, '') + '*');
   if (s.precoOriginalCentavos != null && s.precoCentavos != null && s.precoOriginalCentavos > s.precoCentavos) {
     partes.push('~De ' + formatarCentavos(s.precoOriginalCentavos) + '~');
@@ -300,7 +329,16 @@ function montarMensagem(snapshotEntrada, extras) {
   if (s.cupom && !extrasLimpos.some((e) => /cupom/i.test(e))) extrasLimpos.push('Cupom: ' + s.cupom);
   if (extrasLimpos.length) partes.push(extrasLimpos.join('\n'));
   if (s.linkAfiliado) partes.push(s.linkAfiliado);
-  partes.push('_' + URGENCIA + '_');
+  if (modelo && modelo.rodape) partes.push(modelo.rodape);
+  if (modelo && modelo.conviteAtivo && (modelo.conviteTexto || modelo.conviteLinks.length)) {
+    // Convite de divulgacao: bloco proprio, apos o link de afiliado,
+    // sem repetir o link aprovado da oferta.
+    const linksConvite = modelo.conviteLinks.filter((l) => l !== s.linkAfiliado);
+    const bloco = [modelo.conviteTexto].concat(linksConvite).filter(Boolean).join('\n');
+    if (bloco) partes.push(bloco);
+  }
+  const urgencia = modelo ? modelo.urgencia : URGENCIA;
+  if (urgencia) partes.push('_' + urgencia + '_');
   return partes.join('\n\n');
 }
 
@@ -355,5 +393,6 @@ module.exports = {
   semEmoji,
   normalizarOferta,
   montarMensagem,
-  compararAprovado
+  compararAprovado,
+  normalizarModeloMensagem
 };

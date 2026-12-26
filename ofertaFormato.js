@@ -170,7 +170,9 @@ function aplicarFormatoOferta(oferta) {
     // preenche o que falta) e a aprovada e montarMensagem(snapshot).
     const analiseFinal = analisarTexto(mensagem);
     const baseSnap = Object.assign({}, opcoes, { linkAfiliado: link || oferta.linkAfiliado });
-    if (analiseFinal.titulo) baseSnap.titulo = analiseFinal.titulo;
+    // Com modelo, a primeira linha e o cabecalho do usuario, nao o
+    // titulo: titulo estruturado da oferta manda.
+    if (analiseFinal.titulo && !(baseSnap.modeloMensagem && baseSnap.modeloMensagem.cabecalho)) baseSnap.titulo = analiseFinal.titulo;
     const temPreco = [baseSnap.precoCentavos, baseSnap.preco, baseSnap.precoPor, baseSnap.precoAtual, baseSnap.price, baseSnap.precoMin, baseSnap.faixaCentavos]
       .some((v) => v != null && v !== '' && Number(v && v.min != null ? v.min : v) > 0);
     if (!temPreco && analiseFinal.aPartirDeCentavos != null) {
