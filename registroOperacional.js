@@ -55,8 +55,8 @@ async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
 function lerLocal(opcoes) {
   try {
     const d = JSON.parse(fs.readFileSync(arquivoLocal(opcoes), 'utf8'));
-    return { aprovacoes: d.aprovacoes || {}, links: d.links || {}, auditoria: d.auditoria || [], controle: d.controle || {} };
-  } catch (e) { return { aprovacoes: {}, links: {}, auditoria: [], controle: {} }; }
+    return { aprovacoes: d.aprovacoes || {}, previas: d.previas || {}, links: d.links || {}, auditoria: d.auditoria || [], controle: d.controle || {} };
+  } catch (e) { return { aprovacoes: {}, previas: {}, links: {}, auditoria: [], controle: {} }; }
 }
 function gravarLocal(opcoes, dados) {
   fs.writeFileSync(arquivoLocal(opcoes), JSON.stringify(dados), { mode: 0o600 });
@@ -86,6 +86,51 @@ async function buscarAprovacao(id, opcoes) {
       snapshot: l.snapshot, mensagem: l.mensagem, versao: l.versao, aprovadoEm: l.aprovado_em } : null;
   }
   return lerLocal(opcoes).aprovacoes[id] || null;
+}
+// --- Previas integrais de aprovacao (OS-001D fechamento) ---
+// A previa final exibida fica registrada no servidor com usuario,
+// anuncio, snapshot, modelo/versao, mensagem e link. Aprovar exige
+// esta previa e qualquer divergencia do conteudo atual bloqueia.
+async function salvarPrevia(registro, opcoes) {
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'previas_aprovacao_ofertas?on_conflict=id', 'POST', {
+      id: registro.id, usuario: registro.usuario, marketplace: registro.marketplace,
+      item_id: registro.itemId, hash_integral: registro.hashIntegral,
+      snapshot: registro.snapshot, mensagem: registro.mensagem,
+      modelo_id: registro.modeloId, modelo_versao: registro.modeloVersao,
+      link_afiliado: registro.linkAfiliado, criado_em: registro.criadoEm,
+      aprovacao_id: registro.aprovacaoId || null
+    });
+  } else {
+    const d = lerLocal(opcoes); d.previas[registro.id] = registro; gravarLocal(opcoes, d);
+  }
+  return registro;
+}
+async function buscarPrevia(id, opcoes) {
+  if (!id) return null;
+  if (configSupabase((opcoes || {}).env)) {
+    const linhas = await chamarSupabase(opcoes,
+      'previas_aprovacao_ofertas?id=eq.' + encodeURIComponent(id) + '&select=*&limit=1');
+    const l = Array.isArray(linhas) && linhas[0];
+    return l ? { id: l.id, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
+      hashIntegral: l.hash_integral, snapshot: l.snapshot, mensagem: l.mensagem,
+      modeloId: l.modelo_id, modeloVersao: l.modelo_versao,
+      linkAfiliado: l.link_afiliado, criadoEm: l.criado_em,
+      aprovacaoId: l.aprovacao_id } : null;
+  }
+  return lerLocal(opcoes).previas[id] || null;
+}
+async function marcarPreviaAprovada(id, aprovacaoId, opcoes) {
+  if (!id) return null;
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes,
+      'previas_aprovacao_ofertas?id=eq.' + encodeURIComponent(id),
+      'PATCH', { aprovacao_id: aprovacaoId || null });
+  } else {
+    const d = lerLocal(opcoes);
+    if (d.previas[id]) { d.previas[id].aprovacaoId = aprovacaoId || null; gravarLocal(opcoes, d); return d.previas[id]; }
+  }
+  return null;
 }
 // --- Titularidade de links ---
 async function salvarLink(registro, opcoes) {
@@ -232,6 +277,6 @@ async function bloqueioGlobalAtivo(opcoes) {
 }
 
 module.exports = {
-  configSupabase, hash, salvarAprovacao, buscarAprovacao, salvarLink, buscarLink,
+  configSupabase, hash, salvarAprovacao, buscarAprovacao, salvarPrevia, buscarPrevia, marcarPreviaAprovada, salvarLink, buscarLink,
   registrarAuditoria, buscarAuditoriaPorChave, reservarEnvio, atualizarReserva, definirBloqueioGlobal, bloqueioGlobalAtivo
 };

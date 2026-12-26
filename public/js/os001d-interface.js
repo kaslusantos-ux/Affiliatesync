@@ -64,10 +64,10 @@
     links: '↗', estatisticas: '▥', configuracoes: '⚙', laboratorio: '⚗' };
   function montarSidebar() {
     var sidebar = document.querySelector('.sidebar');
-    if (!sidebar || sidebar.dataset.os001d) return;
+    if (!sidebar) return;
     sidebar.dataset.os001d = '1';
     var brand = sidebar.querySelector('.brand');
-    if (brand) {
+    if (brand && !brand.querySelector('.os001d-logo')) {
       brand.innerHTML = '<img class="os001d-logo" src="/icons/logo-vemdescontinhoai.png" ' +
         'alt="Logo Descontinhos da Babi"><div class="brand-text">' +
         '<strong>Descontinhos<br>da Babi</strong><small>Tecnologia AffiliateSync</small></div>';
@@ -83,25 +83,41 @@
       menu.querySelectorAll('.nav-item[data-page]').forEach(function (li) {
         itens[li.dataset.page] = li;
         var icone = li.querySelector('.nav-icon');
-        if (icone && ICONES[li.dataset.page]) icone.textContent = ICONES[li.dataset.page];
-        if (li.dataset.page === 'links') {
-          var rotulo = li.querySelector('.nav-label');
-          if (rotulo) rotulo.textContent = 'Meus links';
+        if (icone && ICONES[li.dataset.page] &&
+            icone.textContent !== ICONES[li.dataset.page]) {
+          icone.textContent = ICONES[li.dataset.page];
+        }
+        var rotulo = li.querySelector('.nav-label');
+        var nomePagina = { links: 'Meus links', laboratorio: 'Laboratório de Testes' }[li.dataset.page];
+        if (rotulo && nomePagina && rotulo.textContent !== nomePagina) {
+          rotulo.textContent = nomePagina;
         }
       });
       ['ofertas', 'contatos', 'templates', 'webhooks'].forEach(function (p) {
-        if (itens[p]) itens[p].style.display = 'none';
+        if (itens[p] && itens[p].style.display !== 'none') itens[p].style.display = 'none';
       });
+      // Ordem/visibilidade sincronizadas sem reordenar a cada mutacao:
+      // so mexe no DOM se a sequencia atual divergir da desejada.
+      var desejados = [];
       ordem.forEach(function (secao) {
-        var li = document.createElement('li');
-        li.className = 'os001d-section-label';
-        li.textContent = secao[0];
-        menu.appendChild(li);
-        secao[1].forEach(function (p) { if (itens[p]) menu.appendChild(itens[p]); });
+        var rotuloSecao = Array.prototype.find.call(
+          menu.querySelectorAll('.os001d-section-label'),
+          function (li) { return li.textContent === secao[0]; });
+        if (!rotuloSecao) {
+          rotuloSecao = document.createElement('li');
+          rotuloSecao.className = 'os001d-section-label';
+          rotuloSecao.textContent = secao[0];
+        }
+        desejados.push(rotuloSecao);
+        secao[1].forEach(function (p) { if (itens[p]) desejados.push(itens[p]); });
       });
       ['ofertas', 'contatos', 'templates', 'webhooks'].forEach(function (p) {
-        if (itens[p]) menu.appendChild(itens[p]);
+        if (itens[p]) desejados.push(itens[p]);
       });
+      var atuais = Array.prototype.slice.call(menu.children);
+      var mesmaOrdem = atuais.length === desejados.length &&
+        atuais.every(function (el, i) { return el === desejados[i]; });
+      if (!mesmaOrdem) desejados.forEach(function (el) { menu.appendChild(el); });
     }
     var footer = sidebar.querySelector('.sidebar-footer');
     if (footer && !footer.querySelector('.os001d-side-bottom')) {
@@ -134,7 +150,8 @@
       main.insertBefore(topo, main.firstChild);
     }
     var crumb = document.getElementById('os001dCrumbPagina');
-    if (crumb) crumb.textContent = PAGINAS[paginaAtual()] || paginaAtual();
+    var nomeCrumb = PAGINAS[paginaAtual()] || paginaAtual();
+    if (crumb && crumb.textContent !== nomeCrumb) crumb.textContent = nomeCrumb;
     var direita = document.getElementById('os001dHeadRight');
     var selo = document.getElementById('homologacaoSelo');
     if (direita && selo && selo.parentNode !== direita) {
@@ -155,7 +172,7 @@
   }
   function montarNavCelular() {
     var nav = document.getElementById('navCelular');
-    if (!nav || nav.dataset.os001d) return;
+    if (!nav) return;
     nav.dataset.os001d = '1';
     var rotulos = { dashboard: '⌂<span>Início</span>', garimpo: '⌕<span>Garimpo</span>',
       lotes: '▤<span>Lotes</span>' };
@@ -168,20 +185,35 @@
           if (typeof window.mudarAba === 'function') window.mudarAba('lotes');
         };
       }
-      if (rotulos[b.dataset.pagina] && b.parentNode === nav) {
+      if (rotulos[b.dataset.pagina] && b.parentNode === nav &&
+          b.innerHTML !== rotulos[b.dataset.pagina]) {
         b.innerHTML = rotulos[b.dataset.pagina];
       }
     });
     var mais = document.getElementById('navCelularMais');
-    if (mais) mais.innerHTML = '⋯<span>Mais</span>';
+    if (mais && mais.innerHTML !== '⋯<span>Mais</span>') mais.innerHTML = '⋯<span>Mais</span>';
     var menu = document.getElementById('navCelularMenu');
     if (menu) {
-      menu.querySelectorAll('button[data-pagina="lotes"]').forEach(function (b) { b.remove(); });
+      menu.querySelectorAll(
+        'button[data-pagina="lotes"],button[data-pagina="ofertas"],' +
+        'button[data-pagina="contatos"],button[data-pagina="templates"],' +
+        'button[data-pagina="webhooks"]').forEach(function (b) { b.remove(); });
       var nomes = { cupons: '▱ Cupons', links: '↗ Meus links',
-        estatisticas: '▥ Estatísticas', configuracoes: '⚙ Configurações' };
+        estatisticas: '▥ Estatísticas', configuracoes: '⚙ Configurações',
+        laboratorio: '⚗ Laboratório de Testes' };
+      var ordemMenu = ['cupons', 'links', 'estatisticas', 'configuracoes', 'laboratorio'];
+      var botoes = {};
       menu.querySelectorAll('button[data-pagina]').forEach(function (b) {
-        if (nomes[b.dataset.pagina]) b.textContent = nomes[b.dataset.pagina];
+        botoes[b.dataset.pagina] = b;
+        if (nomes[b.dataset.pagina] && b.textContent !== nomes[b.dataset.pagina]) {
+          b.textContent = nomes[b.dataset.pagina];
+        }
       });
+      var desejadosMenu = ordemMenu.map(function (p) { return botoes[p]; }).filter(Boolean);
+      var atuaisMenu = Array.prototype.slice.call(menu.children);
+      var mesmaOrdemMenu = atuaisMenu.length === desejadosMenu.length &&
+        atuaisMenu.every(function (el, i) { return el === desejadosMenu[i]; });
+      if (!mesmaOrdemMenu) desejadosMenu.forEach(function (el) { menu.appendChild(el); });
     }
   }
 
@@ -302,6 +334,7 @@
     raiz.querySelector('#os001dConviteAtivo').checked = m.conviteAtivo === true;
     raiz.querySelector('#os001dPadrao').checked = m.padrao === true;
     raiz.dataset.editando = m.id || '';
+    raiz.dataset.versaoEditando = m.id ? String(Number(m.versao || 1)) : '';
     atualizarPreview(raiz);
   }
   function atualizarPreview(raiz) {
@@ -384,13 +417,18 @@
     secao.querySelector('#os001dSalvar').addEventListener('click', function () {
       var dados = lerFormulario(secao);
       var id = secao.dataset.editando;
+      if (id) dados.versaoEsperada = Number(secao.dataset.versaoEditando || 0);
       chamar(id ? '/api/modelos-mensagens/' + encodeURIComponent(id) : '/api/modelos-mensagens',
         id ? 'PUT' : 'POST', dados)
-        .then(function () {
+        .then(function (j) {
           avisar('Modelo salvo. Ofertas já aprovadas não mudam.');
+          if (j.modelo) preencher(secao, j.modelo);
           return recarregarLista(secao);
         })
-        .catch(function (e) { avisar(e.message); });
+        .catch(function (e) {
+          avisar(e.message);
+          recarregarLista(secao);
+        });
     });
     atualizarPreview(secao);
     recarregarLista(secao);
@@ -447,11 +485,13 @@
         ? { modeloId: padrao.id, modeloVersao: Number(padrao.versao || 1) }
         : { semModelo: true };
       window.__os001dModeloInvalido = false;
+      window.__os001dModeloAviso = '';
       return;
     }
     if (escolha.tipo === 'sem') {
       window.__os001dModeloEscolhido = { semModelo: true };
       window.__os001dModeloInvalido = false;
+      window.__os001dModeloAviso = '';
       return;
     }
     var modelo = (modelos || []).find(function (m) { return m.id === escolha.id; });
@@ -489,6 +529,7 @@
       }
       localStorage.setItem('affiliatesyncModeloLoteEscolha', JSON.stringify(escolha));
       window.__os001dRevisaoVista = null;
+      window.__os001dPreviasSelecionadas = [];
       aplicarEscolha(escolha, modelosCache || []);
       mostrarAvisoModelo(caixa);
     });
@@ -516,15 +557,22 @@
       aplicarEscolha(escolha, modelos);
       mostrarAvisoModelo(caixa);
     }).catch(function () {
-      window.__os001dModeloEscolhido = { semModelo: true };
+      // Sem fallback silencioso: falha de carregamento bloqueia aprovar.
+      window.__os001dModeloEscolhido = null;
+      window.__os001dModeloInvalido = true;
+      window.__os001dModeloAviso =
+        'Não foi possível carregar os modelos. Aprovação bloqueada até recarregar — nada será substituído em silêncio.';
+      mostrarAvisoModelo(caixa);
     });
   }
   function mostrarAvisoModelo(caixa) {
     var aviso = caixa.querySelector('#os001dModeloAviso');
     if (aviso) {
-      aviso.textContent = window.__os001dModeloInvalido
-        ? 'O modelo escolhido não existe mais. Escolha outro antes de aprovar — nada será substituído em silêncio.'
+      var textoAviso = window.__os001dModeloInvalido
+        ? (window.__os001dModeloAviso ||
+          'O modelo escolhido não existe mais. Escolha outro antes de aprovar — nada será substituído em silêncio.')
         : '';
+      if (aviso.textContent !== textoAviso) aviso.textContent = textoAviso;
     }
   }
   function ofertasSelecionadas() {
@@ -536,8 +584,10 @@
   function chaveRevisao() {
     var sel = ofertasSelecionadas().map(function (it) {
       var p = it.p || it.oferta || it;
-      return (p.anuncioId || p.itemId || p.titulo || p.productName || '') + ':' +
-        (p.precoCentavos || p.preco || p.price || '');
+      return [p.anuncioId || p.itemId || '', p.shopId || p.lojaId || '',
+        p.variacaoId || p.modelId || '', p.titulo || p.productName || '',
+        p.precoCentavos || p.preco || p.price || '', p.precoAntigo || p.precoOriginal || '',
+        p.linkAfiliado || p.link || p.offerLink || ''].join(':');
     }).join('|');
     return sel + '::' + JSON.stringify(window.__os001dModeloEscolhido || {});
   }
@@ -567,7 +617,10 @@
             return '<div class="os001d-final">' + esc(r.mensagemFinal) + '</div>';
           }).join('');
       }
-      // Vincula a revisao a versao do modelo visualizado.
+      // Vincula a aprovacao as previas integrais registradas no servidor.
+      window.__os001dPreviasSelecionadas = resultados.map(function (r) {
+        return r.previaId || null;
+      });
       var primeiro = resultados[0] || {};
       if (primeiro.modeloId) {
         window.__os001dModeloEscolhido =
@@ -576,6 +629,8 @@
       window.__os001dRevisaoVista = chaveRevisao();
       return true;
     }).catch(function (e) {
+      window.__os001dPreviasSelecionadas = [];
+      window.__os001dRevisaoVista = null;
       if (alvo) alvo.innerHTML = '<p role="alert">' + esc(e.message) + '</p>';
       return false;
     });
@@ -586,7 +641,7 @@
     if (!botao || !/Aprovar selecionadas/.test(botao.textContent || '')) return;
     if (window.__os001dModeloInvalido) {
       e.preventDefault(); e.stopImmediatePropagation();
-      avisar('O modelo escolhido não existe mais. Escolha outro antes de aprovar.');
+      avisar(window.__os001dModeloAviso || 'O modelo escolhido não existe mais. Escolha outro antes de aprovar.');
       return;
     }
     if (window.__os001dRevisaoVista !== chaveRevisao()) {
@@ -599,47 +654,69 @@
 
   function montarDestinoRecolhivel() {
     var select = document.getElementById('waAutoGrupo');
-    if (!select || document.getElementById('os001dDestino')) return;
-    var caixa = document.createElement('div');
-    caixa.className = 'os001d-destino';
-    caixa.id = 'os001dDestino';
-    var rotuloAtual = select.value
-      ? select.options[select.selectedIndex].textContent : 'Selecionar grupo de destino';
-    caixa.innerHTML =
-      '<label><strong>Grupo de destino</strong></label>' +
-      '<button type="button" class="os001d-selectgroup" id="os001dDestinoBtn" ' +
-      'aria-expanded="false"><span id="os001dDestinoNome">' + esc(rotuloAtual) +
-      '</span><b>⌄</b></button>' +
-      '<div class="os001d-group-list" id="os001dDestinoLista" hidden>' +
-      Array.prototype.map.call(select.options, function (op) {
-        if (!op.value) return '';
-        return '<label class="os001d-checklabel"><input type="checkbox" ' +
-          'data-jid="' + esc(op.value) + '"' + (op.selected ? ' checked' : '') + '>' +
-          esc(op.textContent) + '</label>';
-      }).join('') + '</div>' +
-      '<p class="os001d-notice">Um único destino por lote. O envio para vários ' +
-      'grupos continua indisponível até as proteções operacionais serem aprovadas.</p>';
-    select.parentNode.insertBefore(caixa, select);
-    select.style.display = 'none';
-    var btn = caixa.querySelector('#os001dDestinoBtn');
-    var lista = caixa.querySelector('#os001dDestinoLista');
-    btn.addEventListener('click', function () {
-      var aberto = lista.hidden;
-      lista.hidden = !aberto;
-      btn.setAttribute('aria-expanded', String(aberto));
-      btn.querySelector('b').textContent = aberto ? '⌃' : '⌄';
-    });
-    lista.querySelectorAll('input[type=checkbox]').forEach(function (check) {
-      check.addEventListener('change', function () {
-        lista.querySelectorAll('input[type=checkbox]').forEach(function (outro) {
+    var caixa = document.getElementById('os001dDestino');
+    if (!select) {
+      if (caixa) caixa.remove();
+      return;
+    }
+    if (!caixa) {
+      caixa = document.createElement('div');
+      caixa.className = 'os001d-destino';
+      caixa.id = 'os001dDestino';
+      caixa.innerHTML =
+        '<label><strong>Grupo de destino</strong></label>' +
+        '<button type="button" class="os001d-selectgroup" id="os001dDestinoBtn" ' +
+        'aria-expanded="false"><span id="os001dDestinoNome">Selecionar grupo de destino</span><b>⌄</b></button>' +
+        '<div class="os001d-group-list" id="os001dDestinoLista" hidden></div>' +
+        '<p class="os001d-notice">Um único destino por lote. O envio para vários ' +
+        'grupos continua indisponível até as proteções operacionais serem aprovadas.</p>';
+      var btnNovo = caixa.querySelector('#os001dDestinoBtn');
+      var listaNova = caixa.querySelector('#os001dDestinoLista');
+      btnNovo.addEventListener('click', function () {
+        var aberto = listaNova.hidden;
+        listaNova.hidden = !aberto;
+        btnNovo.setAttribute('aria-expanded', String(aberto));
+        btnNovo.querySelector('b').textContent = aberto ? '⌃' : '⌄';
+      });
+      listaNova.addEventListener('change', function (e) {
+        var check = e.target;
+        if (!check || check.type !== 'checkbox') return;
+        var atual = document.getElementById('waAutoGrupo');
+        listaNova.querySelectorAll('input[type=checkbox]').forEach(function (outro) {
           if (outro !== check) outro.checked = false;
         });
-        select.value = check.checked ? check.dataset.jid : '';
+        if (atual) atual.value = check.checked ? check.dataset.jid : '';
         caixa.querySelector('#os001dDestinoNome').textContent = check.checked
           ? check.parentNode.textContent.trim() : 'Selecionar grupo de destino';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
+        caixa.dataset.assinatura = '';
+        if (atual) atual.dispatchEvent(new Event('change', { bubbles: true }));
       });
+    }
+    if (caixa.parentNode !== select.parentNode || caixa.nextSibling !== select) {
+      select.parentNode.insertBefore(caixa, select);
+    }
+    if (select.style.display !== 'none') select.style.display = 'none';
+    // Sincroniza com a lista REAL de grupos (options do select), mas so
+    // reescreve o DOM quando opcoes/selecao mudam: sem ciclo de update.
+    var opcoes = Array.prototype.map.call(select.options, function (op) {
+      return { valor: op.value, texto: op.textContent, selecionada: op.selected };
     });
+    var assinatura = JSON.stringify({ valor: select.value, opcoes: opcoes });
+    if (caixa.dataset.assinatura === assinatura) return;
+    caixa.dataset.assinatura = assinatura;
+    var lista = caixa.querySelector('#os001dDestinoLista');
+    lista.innerHTML = opcoes.filter(function (op) { return op.valor; })
+      .map(function (op) {
+        return '<label class="os001d-checklabel"><input type="checkbox" ' +
+          'data-jid="' + esc(op.valor) + '"' +
+          (op.valor === select.value ? ' checked' : '') + '>' +
+          esc(op.texto) + '</label>';
+      }).join('') ||
+      '<p class="os001d-notice">Nenhum grupo carregado ainda. Liste os grupos do número conectado.</p>';
+    var escolhida = opcoes.find(function (op) { return op.valor && op.valor === select.value; });
+    var nome = escolhida ? escolhida.texto : 'Selecionar grupo de destino';
+    var rotulo = caixa.querySelector('#os001dDestinoNome');
+    if (rotulo.textContent !== nome) rotulo.textContent = nome;
   }
 
   function verificar() {

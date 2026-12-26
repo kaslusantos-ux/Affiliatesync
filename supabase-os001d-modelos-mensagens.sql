@@ -57,3 +57,74 @@ revoke all on function public.definir_modelo_padrao(text, text) from public;
 revoke all on function public.definir_modelo_padrao(text, text) from anon;
 revoke all on function public.definir_modelo_padrao(text, text) from authenticated;
 grant execute on function public.definir_modelo_padrao(text, text) to service_role;
+
+-- OS-001D fechamento: edicao de modelo com concorrencia otimista (CAS).
+-- Confere a versao esperada sob trava, grava versao+1 e trata o padrao
+-- unico na mesma transacao. Conteudos diferentes nunca dividem versao.
+create or replace function public.atualizar_modelo_mensagem(
+  p_usuario text, p_id text, p_versao_esperada integer,
+  p_nome text, p_cabecalho text, p_rodape text, p_urgencia text,
+  p_convite_ativo boolean, p_convite_texto text, p_convite_links jsonb,
+  p_padrao boolean
+)
+returns setof public.modelos_mensagens
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  atual public.modelos_mensagens%rowtype;
+begin
+  select * into atual from public.modelos_mensagens
+   where usuario = p_usuario and id = p_id
+   for update;
+  if not found then
+    raise exception 'modelo_nao_encontrado';
+  end if;
+  if atual.versao <> p_versao_esperada then
+    raise exception 'modelo_conflito_versao';
+  end if;
+  if p_padrao then
+    update public.modelos_mensagens set padrao = false, atualizado_em = now()
+     where usuario = p_usuario and padrao and id <> p_id;
+  end if;
+  return query
+  update public.modelos_mensagens
+     set nome = p_nome, cabecalho = p_cabecalho, rodape = p_rodape,
+         urgencia = p_urgencia, convite_ativo = p_convite_ativo,
+         convite_texto = p_convite_texto, convite_links = p_convite_links,
+         padrao = p_padrao, versao = p_versao_esperada + 1,
+         atualizado_em = now()
+   where usuario = p_usuario and id = p_id
+     and versao = p_versao_esperada
+  returning *;
+end;
+$$;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from public;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from anon;
+revoke all on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) from authenticated;
+grant execute on function public.atualizar_modelo_mensagem(text, text, integer, text, text, text, text, boolean, text, jsonb, boolean) to service_role;
+
+-- OS-001D fechamento: previa integral registrada pelo servidor.
+-- Aprovar exige esta previa; qualquer divergencia de usuario, anuncio,
+-- snapshot, modelo/versao, mensagem ou link impede a aprovacao.
+create table if not exists public.previas_aprovacao_ofertas (
+  id text primary key,
+  usuario text not null,
+  marketplace text,
+  item_id text,
+  hash_integral text not null,
+  snapshot jsonb not null,
+  mensagem text not null,
+  modelo_id text,
+  modelo_versao integer,
+  link_afiliado text,
+  criado_em timestamptz not null default now(),
+  aprovacao_id text
+);
+create index if not exists previas_aprovacao_usuario_idx
+  on public.previas_aprovacao_ofertas (usuario);
+alter table public.previas_aprovacao_ofertas enable row level security;
+revoke all on public.previas_aprovacao_ofertas from anon;
+revoke all on public.previas_aprovacao_ofertas from authenticated;
+grant select, insert, update, delete on public.previas_aprovacao_ofertas to service_role;

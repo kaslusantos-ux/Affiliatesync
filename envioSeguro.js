@@ -259,6 +259,98 @@ async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
   aprovada.aprovadoPor = snap.usuario;
   return aprovada;
 }
+// OS-001D fechamento: previa integral registrada no servidor.
+// O hash cobre usuario, anuncio, snapshot completo, modelo e versao,
+// mensagem final e link. A versao do modelo isolada nunca e prova.
+function conteudoIntegralPrevia(snapshot, mensagem) {
+  const modelo = snapshot && snapshot.modeloMensagem ? snapshot.modeloMensagem : null;
+  return {
+    usuario: snapshot ? snapshot.usuario : null,
+    marketplace: snapshot ? snapshot.marketplace : null,
+    anuncioId: snapshot ? snapshot.anuncioId : null,
+    shopId: snapshot ? snapshot.shopId : null,
+    vendedorId: snapshot ? snapshot.vendedorId : null,
+    variacaoId: snapshot ? snapshot.variacaoId : null,
+    snapshot: snapshot || null,
+    modeloId: modelo ? modelo.id : null,
+    modeloVersao: modelo ? Number(modelo.versao || 1) : null,
+    modeloMensagem: modelo,
+    mensagem: mensagem || null,
+    linkAfiliado: snapshot ? snapshot.linkAfiliado : null
+  };
+}
+function hashIntegralPrevia(snapshot, mensagem) {
+  return crypto.createHash('sha256')
+    .update(canonicalizarJson(conteudoIntegralPrevia(snapshot, mensagem)))
+    .digest('hex');
+}
+async function registrarPreviaServidor(oferta, usuario, opcoes) {
+  const candidata = aprovarOferta(oferta, usuario);
+  const snap = candidata.precoSnapshot;
+  const mensagem = candidata.mensagemAprovada;
+  const modelo = snap.modeloMensagem || null;
+  const registro = {
+    id: 'prev_' + crypto.randomUUID(),
+    usuario: snap.usuario, marketplace: snap.marketplace,
+    itemId: snap.anuncioId || null,
+    hashIntegral: hashIntegralPrevia(snap, mensagem),
+    snapshot: snap, mensagem,
+    modeloId: modelo ? modelo.id : null,
+    modeloVersao: modelo ? Number(modelo.versao || 1) : null,
+    linkAfiliado: snap.linkAfiliado,
+    criadoEm: new Date().toISOString(), aprovacaoId: null
+  };
+  await registroOperacional.salvarPrevia(registro, opcoes);
+  return {
+    previaId: registro.id, mensagemFinal: mensagem,
+    modeloId: registro.modeloId, modeloVersao: registro.modeloVersao,
+    linkAfiliado: registro.linkAfiliado, hashIntegral: registro.hashIntegral
+  };
+}
+async function aprovarComPreviaServidor(oferta, usuario, previaId, opcoes) {
+  if (!previaId) {
+    throw erroCodigo('previa_ausente',
+      'Aprovacao bloqueada: confira a mensagem final completa antes de aprovar.',
+      { status: 409 });
+  }
+  const previa = await registroOperacional.buscarPrevia(String(previaId), opcoes);
+  if (!previa) {
+    throw erroCodigo('previa_nao_encontrada',
+      'Previa final nao encontrada no servidor; confira a mensagem final e aprove de novo.',
+      { status: 409 });
+  }
+  const candidata = aprovarOferta(oferta, usuario);
+  const snap = candidata.precoSnapshot;
+  const mensagem = candidata.mensagemAprovada;
+  const modelo = snap.modeloMensagem || null;
+  const divergencias = [];
+  if (previa.usuario !== snap.usuario) divergencias.push('usuario');
+  if ((previa.marketplace || null) !== (snap.marketplace || null) ||
+      (previa.itemId || null) !== (snap.anuncioId || null)) divergencias.push('anuncio');
+  if (!snapshotsIguais(previa.snapshot, snap)) divergencias.push('snapshot');
+  if ((previa.modeloId || null) !== (modelo ? modelo.id : null)) divergencias.push('modelo');
+  if ((previa.modeloVersao == null ? null : Number(previa.modeloVersao)) !==
+      (modelo ? Number(modelo.versao || 1) : null)) divergencias.push('modelo_versao');
+  const modeloPrevia = previa.snapshot && previa.snapshot.modeloMensagem
+    ? previa.snapshot.modeloMensagem : null;
+  if (!snapshotsIguais(modeloPrevia, modelo)) divergencias.push('modelo_conteudo');
+  if (previa.mensagem !== mensagem) divergencias.push('mensagem');
+  if ((previa.linkAfiliado || null) !== (snap.linkAfiliado || null)) divergencias.push('link');
+  if (previa.hashIntegral !== hashIntegralPrevia(previa.snapshot, previa.mensagem) ||
+      previa.hashIntegral !== hashIntegralPrevia(snap, mensagem)) {
+    divergencias.push('hash_integral');
+  }
+  if (divergencias.length) {
+    throw erroCodigo('previa_divergente',
+      'A oferta mudou depois da previa final (' + divergencias.join(', ') +
+      '); confira a mensagem final completa e aprove de novo.',
+      { status: 409, divergencias });
+  }
+  const aprovada = await registrarAprovacaoServidor(oferta, usuario, opcoes);
+  aprovada.previaId = previa.id;
+  await registroOperacional.marcarPreviaAprovada(previa.id, aprovada.aprovacaoId, opcoes);
+  return aprovada;
+}
 function aprovarOferta(oferta, usuario) {
   const o = Object.assign({}, oferta || {});
   const snap = motor.normalizarOferta(Object.assign({}, o, { _usuario: usuario || o._usuario || o.usuario }));
@@ -457,6 +549,9 @@ module.exports = {
   titularidadeLinkDuravel,
   formatarOferta,
   registrarAprovacaoServidor,
+  registrarPreviaServidor,
+  aprovarComPreviaServidor,
+  hashIntegralPrevia,
   aprovarOferta,
   validarAprovacao,
   garantirBloqueioGlobal,

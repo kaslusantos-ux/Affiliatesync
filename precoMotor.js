@@ -5,7 +5,8 @@
 // OFF somente comprovados para o mesmo anuncio/variacao; nunca deduzir
 // De de percentual, nunca preco de produto semelhante.
 
-const URGENCIA = 'Esta oferta pode acabar a qualquer momento!';
+const validacaoModelo = require('./validacaoModeloMensagem');
+const URGENCIA = validacaoModelo.URGENCIA_PADRAO;
 
 function parseCentavos(valor) {
   if (valor == null || valor === '') return null;
@@ -181,40 +182,9 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
 // percentual, cupom e link de afiliado continuam exclusivos do motor.
 // Convite (divulgacao) e diferenciado e nunca substitui o afiliado.
 function normalizarModeloMensagem(bruto) {
-  if (!bruto || typeof bruto !== 'object') return null;
-  const textoBruto = (v, n) => String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, n);
-  // Defesa no motor: texto de modelo com preco/desconto/cupom/link
-  // nunca entra na mensagem, mesmo se vier fora da rota de modelos.
-  const comercial = /R\$\s*[\d.,]+|\b\d{1,3}\s*%|\bcupom\b|https?:\/\/|www\./i;
-  const texto = (v, n) => { const t = textoBruto(v, n); return comercial.test(t) ? '' : t; };
-  // Convite somente destinos autorizados (mesma lista de
-  // modelosMensagens.HOSTS_CONVITE_AUTORIZADOS).
-  const hostsConvite = ['chat.whatsapp.com', 'whatsapp.com', 'instagram.com',
-    'facebook.com', 'youtube.com', 'youtu.be', 'tiktok.com', 'threads.net',
-    'x.com', 'twitter.com', 'kwai.com'];
-  const links = (Array.isArray(bruto.conviteLinks) ? bruto.conviteLinks : [])
-    .map((l) => String(l || '').trim())
-    .filter((l) => {
-      try {
-        const u = new URL(l);
-        return u.protocol === 'https:' && !u.username && !u.password &&
-          hostsConvite.some((h) => u.hostname === h || u.hostname.endsWith('.' + h));
-      } catch (e) { return false; }
-    }).slice(0, 3);
-  const modelo = {
-    id: bruto.id ? String(bruto.id) : null,
-    nome: bruto.nome ? texto(bruto.nome, 60) : null,
-    versao: Number(bruto.versao || 1),
-    cabecalho: texto(bruto.cabecalho, 280),
-    rodape: texto(bruto.rodape, 280),
-    urgencia: bruto.urgencia == null ? URGENCIA : texto(bruto.urgencia, 140),
-    conviteAtivo: bruto.conviteAtivo === true,
-    conviteTexto: texto(bruto.conviteTexto, 280),
-    conviteLinks: links
-  };
-  const vazio = !modelo.cabecalho && !modelo.rodape && !modelo.conviteAtivo &&
-    modelo.urgencia === URGENCIA;
-  return vazio && !modelo.id ? null : modelo;
+  // Mesma validacao central do cadastro de modelos: texto/link
+  // personalizado invalido bloqueia, nunca e apagado em silencio.
+  return validacaoModelo.normalizarSnapshotModelo(bruto);
 }
 
 function normalizarOferta(ofertaEntrada, opcoes) {

@@ -33,7 +33,7 @@ test('CRUD isolado por conta, padrao unico, duplicar e excluir promove padrao', 
   const copia = await modelos.duplicar('lucas-barbara', a.id, opcoes);
   assert.match(copia.nome, /copia/);
   assert.equal(copia.padrao, false);
-  const editado = await modelos.atualizar('lucas-barbara', copia.id, { rodape: 'Corre' }, opcoes);
+  const editado = await modelos.atualizar('lucas-barbara', copia.id, { rodape: 'Corre', versaoEsperada: copia.versao }, opcoes);
   assert.equal(editado.versao, copia.versao + 1);
   await modelos.excluir('lucas-barbara', b.id, opcoes);
   const restantes = await modelos.listar('lucas-barbara', opcoes);
@@ -59,7 +59,7 @@ test('mensagem com modelo: comercial do motor, convite diferenciado, urgencia ed
       id: 'mod_1', nome: 'Babi', versao: 2, cabecalho: 'Oferta do dia',
       rodape: 'Aproveite', urgencia: 'Corre que acaba!',
       conviteAtivo: true, conviteTexto: 'Entre no grupo',
-      conviteLinks: ['https://chat.whatsapp.com/abc', 'https://meli.la/fone']
+      conviteLinks: ['https://chat.whatsapp.com/abc']
     }
   });
   const msg = motor.montarMensagem(snap);
@@ -89,7 +89,7 @@ test('alterar modelo depois nao reescreve oferta aprovada', async () => {
     modeloMensagem: modelos.snapshotModelo(modelo)
   }, 'rafael', opcoesRegistro);
   assert.match(aprovada.mensagemAprovada, /Cabecalho original/);
-  await modelos.atualizar('rafael', modelo.id, { cabecalho: 'Cabecalho novo' }, opcoes);
+  await modelos.atualizar('rafael', modelo.id, { cabecalho: 'Cabecalho novo', versaoEsperada: modelo.versao }, opcoes);
   const validacao = envioSeguro.validarAprovacao(aprovada);
   assert.equal(validacao.ok, true);
   assert.equal(validacao.mensagem, aprovada.mensagemAprovada);
@@ -183,8 +183,12 @@ test('HTTP: CRUD de modelos isolado e aprovacao com modelo selecionado/padrao', 
     titulo: 'Fone HTTP', marketplace: 'mercadolivre', preco: 67.6,
     linkAfiliado: 'https://meli.la/http-modelo'
   };
+  const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta, modeloId });
+  assert.equal(previa.status, 200, previa.texto);
+  assert.ok(previa.json.previaId);
   const aprovada = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId });
+    { oferta, modeloId, previaId: previa.json.previaId });
   assert.equal(aprovada.status, 200, aprovada.texto);
   assert.match(aprovada.json.oferta.mensagemAprovada, /Achadinho do dia/);
   assert.match(aprovada.json.oferta.mensagemAprovada, /Grupo oficial/);
@@ -192,8 +196,11 @@ test('HTTP: CRUD de modelos isolado e aprovacao com modelo selecionado/padrao', 
   assert.equal(aprovada.json.oferta.precoSnapshot.modeloMensagem.id, modeloId);
 
   // Sem modeloId, o padrao da conta entra; modelo de outra conta bloqueia.
+  const ofertaPadrao = Object.assign({}, oferta, { linkAfiliado: 'https://meli.la/http-padrao' });
+  const previaPadrao = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaPadrao });
   const padrao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta: Object.assign({}, oferta, { linkAfiliado: 'https://meli.la/http-padrao' }) });
+    { oferta: ofertaPadrao, previaId: previaPadrao.json.previaId });
   assert.match(padrao.json.oferta.mensagemAprovada, /Achadinho do dia/);
   const alheio = await chamar('POST', '/api/ofertas/aprovar', 'mariana',
     { oferta, modeloId });

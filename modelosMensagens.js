@@ -11,9 +11,8 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { normalizarUrlSupabase } = require('./supabaseUrl');
-
-const URGENCIA_PADRAO = 'Esta oferta pode acabar a qualquer momento!';
-const LIMITES = { nome: 60, cabecalho: 280, rodape: 280, urgencia: 140, conviteTexto: 280 };
+const validacao = require('./validacaoModeloMensagem');
+const { URGENCIA_PADRAO, LIMITES } = validacao;
 
 function configSupabase(env) {
   const fonte = env || process.env;
@@ -26,9 +25,7 @@ function arquivoLocal(opcoes) {
   return op.arquivo || process.env.MODELOS_MENSAGENS_ARQUIVO ||
     path.join(__dirname, '.modelos-mensagens.json');
 }
-function erroModelo(mensagem, codigo) {
-  const e = new Error(mensagem); e.codigo = codigo || 'modelo_invalido'; return e;
-}
+const erroModelo = validacao.erroModelo;
 async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
   const op = opcoes || {};
   const cfg = configSupabase(op.env);
@@ -51,6 +48,14 @@ async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch (e) {}
   if (!r || !r.ok) {
+    const detalhe = String((dados && (dados.message || dados.details || dados.hint)) || '');
+    const conhecido = ['modelo_conflito_versao', 'modelo_nao_encontrado']
+      .find((codigo) => detalhe.includes(codigo));
+    if (conhecido === 'modelo_conflito_versao') {
+      throw erroModelo('O modelo foi alterado em outra tela. Recarregue e confira antes de salvar de novo.',
+        conhecido);
+    }
+    if (conhecido) throw erroModelo('Modelo nao encontrado nesta conta.', conhecido);
     throw erroModelo('Modelos recusaram a operacao (HTTP ' + (r && r.status) +
       '); verifique a migracao supabase-os001d-modelos-mensagens.sql neste ambiente.',
       'modelos_indisponiveis');
@@ -67,102 +72,14 @@ function gravarLocal(opcoes, dados) {
   fs.writeFileSync(arquivoLocal(opcoes), JSON.stringify(dados), { mode: 0o600 });
 }
 
-function textoLimpo(valor, limite) {
-  return String(valor == null ? '' : valor).replace(/\r\n/g, '\n').trim().slice(0, limite);
-}
-// Texto do modelo nao pode afirmar preco/desconto nem carregar link:
-// isso falsificaria a informacao comercial protegida pelo motor.
-// Destinos de divulgacao autorizados no convite (grupos/redes sociais).
-// Marketplace, encurtador e link de afiliado NUNCA entram no convite.
-const HOSTS_CONVITE_AUTORIZADOS = [
-  'chat.whatsapp.com', 'whatsapp.com', 'instagram.com', 'facebook.com',
-  'youtube.com', 'youtu.be', 'tiktok.com', 'threads.net', 'x.com',
-  'twitter.com', 'kwai.com'
-];
-function hostConviteAutorizado(hostname) {
-  const host = String(hostname || '').toLowerCase();
-  return HOSTS_CONVITE_AUTORIZADOS.some((h) => host === h || host.endsWith('.' + h));
-}
-// Texto do modelo nao pode afirmar condicao comercial nenhuma (preco,
-// desconto, cupom, Pix, parcelas, frete): isso e exclusivo do motor,
-// com prova da plataforma. Tambem nao carrega link em formato nenhum.
-const PADROES_COMERCIAIS = [
-  /R\$\s*[\d.,]+/i,                       // R$ 10,00
-  /\b\d+(?:[.,]\d+)?\s*(?:reais|conto)s?\b/i,
-  /\b\d{1,3}\s*%/i,                       // qualquer percentual
-  /\b(?:desconto|off|promocao|promoção|metade do preco|metade do preço)\b/i,
-  /\bde\s+\d+(?:[.,]\d+)?\s+por\s+\d/i,
-  /\bcupom\b/i,
-  /\b(?:no\s+)?pix\b/i,
-  /\b\d{1,2}\s*x\b[^\n]{0,20}\b(?:sem juros|parcel)/i,
-  /\b(?:sem juros|parcelado|parcelas|boleto|frete\s+gratis|frete\s+grátis)\b/i
-];
-const PADRAO_LINK_TEXTO =
-  /(?:https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|com\.br|net|org|io|me|la|ee|app|link|site|online|store|shop)\b)/i;
-function validarTextoComercial(campo, texto) {
-  if (!texto) return;
-  if (PADROES_COMERCIAIS.some((re) => re.test(texto))) {
-    throw erroModelo('O campo ' + campo + ' nao pode conter preco, desconto, cupom ' +
-      'ou condicao de pagamento: a informacao comercial vem somente do motor de precos.');
-  }
-  if (PADRAO_LINK_TEXTO.test(texto)) {
-    throw erroModelo('O campo ' + campo + ' nao pode conter link. ' +
-      'Links de divulgacao ficam no convite, separados do link de afiliado.');
-  }
-}
-function normalizarLinksConvite(links) {
-  const lista = Array.isArray(links) ? links : String(links || '').split(/[\n,]+/);
-  const limpos = [];
-  for (const bruto of lista) {
-    const link = String(bruto || '').trim();
-    if (!link) continue;
-    let url;
-    try { url = new URL(link); } catch (e) {
-      throw erroModelo('Link de convite invalido: ' + link);
-    }
-    if (url.protocol !== 'https:') throw erroModelo('Link de convite precisa ser https: ' + link);
-    if (url.username || url.password || !hostConviteAutorizado(url.hostname)) {
-      throw erroModelo('Link de convite fora dos destinos autorizados ' +
-        '(grupos e redes sociais): ' + link + '. Marketplace, encurtador e ' +
-        'link de afiliado nao entram no convite.');
-    }
-    if (!limpos.includes(link)) limpos.push(link);
-  }
-  if (limpos.length > 3) throw erroModelo('No maximo 3 links de convite por modelo.');
-  return limpos;
-}
-function validarModelo(entrada) {
-  const e = entrada || {};
-  const modelo = {
-    nome: textoLimpo(e.nome, LIMITES.nome),
-    cabecalho: textoLimpo(e.cabecalho, LIMITES.cabecalho),
-    rodape: textoLimpo(e.rodape, LIMITES.rodape),
-    urgencia: e.urgencia == null ? URGENCIA_PADRAO : textoLimpo(e.urgencia, LIMITES.urgencia),
-    conviteAtivo: e.conviteAtivo === true,
-    conviteTexto: textoLimpo(e.conviteTexto, LIMITES.conviteTexto),
-    conviteLinks: normalizarLinksConvite(e.conviteLinks),
-    padrao: e.padrao === true
-  };
-  if (!modelo.nome) throw erroModelo('Informe o nome do modelo.');
-  validarTextoComercial('cabecalho', modelo.cabecalho);
-  validarTextoComercial('rodape', modelo.rodape);
-  validarTextoComercial('urgencia', modelo.urgencia);
-  validarTextoComercial('convite', modelo.conviteTexto);
-  return modelo;
-}
+// Validacao central compartilhada com o motor (validacaoModeloMensagem.js).
+const validarModelo = (entrada) => validacao.validarModeloMensagem(entrada);
+
 // Versao congelada que entra no snapshot aprovado: mudar o modelo
 // depois nunca reescreve oferta ja aprovada.
 function snapshotModelo(modelo) {
   if (!modelo) return null;
-  return {
-    id: modelo.id || null, nome: modelo.nome || null,
-    versao: Number(modelo.versao || 1),
-    cabecalho: modelo.cabecalho || '', rodape: modelo.rodape || '',
-    urgencia: modelo.urgencia == null ? URGENCIA_PADRAO : modelo.urgencia,
-    conviteAtivo: modelo.conviteAtivo === true,
-    conviteTexto: modelo.conviteTexto || '',
-    conviteLinks: Array.isArray(modelo.conviteLinks) ? modelo.conviteLinks.slice() : []
-  };
+  return validacao.normalizarSnapshotModelo(modelo);
 }
 function daLinha(l) {
   return {
@@ -261,17 +178,31 @@ async function criar(usuario, entrada, opcoes) {
 }
 async function atualizar(usuario, id, entrada, opcoes) {
   const u = usuarioValido(usuario);
-  const atual = await buscar(u, id, opcoes);
-  if (!atual) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
-  const dados = validarModelo(Object.assign({}, atual, entrada));
-  const modelo = Object.assign({}, atual, dados, {
-    id: atual.id, usuario: u, versao: Number(atual.versao || 1) + 1,
-    atualizadoEm: new Date().toISOString()
-  });
+  const corpo = Object.assign({}, entrada || {});
+  const versaoEsperada = Number(
+    corpo.versaoEsperada != null ? corpo.versaoEsperada : corpo.versao);
+  delete corpo.versaoEsperada; delete corpo.versao;
+  const versaoValida = Number.isInteger(versaoEsperada) && versaoEsperada >= 1;
+  const semVersao = () => erroModelo(
+    'Informe a versao do modelo que voce esta editando; ' +
+    'sem ela a edicao e bloqueada para nao sobrescrever outra tela.',
+    'modelo_versao_esperada_ausente');
+  const conflito = () => erroModelo(
+    'O modelo foi alterado em outra tela. Recarregue e confira antes de salvar de novo.',
+    'modelo_conflito_versao');
   if (!configSupabase((opcoes || {}).env)) {
+    // CAS local: conferir versao e gravar na mesma transacao sincrona.
     return transacaoLocal(opcoes, (modelos) => {
       const i = modelos.findIndex((m) => m.id === id && m.usuario === u);
       if (i < 0) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+      const atual = modelos[i];
+      if (!versaoValida) throw semVersao();
+      if (Number(atual.versao || 1) !== versaoEsperada) throw conflito();
+      const dados = validarModelo(Object.assign({}, atual, corpo));
+      const modelo = Object.assign({}, atual, dados, {
+        id: atual.id, usuario: u, versao: versaoEsperada + 1,
+        atualizadoEm: new Date().toISOString()
+      });
       if (modelo.padrao) {
         modelos.forEach((m) => { if (m.usuario === u && m.id !== id) m.padrao = false; });
       }
@@ -279,10 +210,23 @@ async function atualizar(usuario, id, entrada, opcoes) {
       return modelo;
     });
   }
-  const querPadrao = modelo.padrao === true;
-  await persistir(Object.assign({}, modelo, { padrao: false }), opcoes);
-  if (querPadrao) await definirPadraoRemoto(u, id, opcoes);
-  return modelo;
+  const atual = await buscar(u, id, opcoes);
+  if (!atual) throw erroModelo('Modelo nao encontrado nesta conta.', 'modelo_nao_encontrado');
+  if (!versaoValida) throw semVersao();
+  if (Number(atual.versao || 1) !== versaoEsperada) throw conflito();
+  const dados = validarModelo(Object.assign({}, atual, corpo));
+  // CAS no Supabase: RPC transacional confere a versao sob trava,
+  // grava versao+1 e trata o padrao unico na mesma transacao.
+  const linhas = await chamarSupabase(opcoes, 'rpc/atualizar_modelo_mensagem', 'POST', {
+    p_usuario: u, p_id: id, p_versao_esperada: versaoEsperada,
+    p_nome: dados.nome, p_cabecalho: dados.cabecalho, p_rodape: dados.rodape,
+    p_urgencia: dados.urgencia, p_convite_ativo: dados.conviteAtivo,
+    p_convite_texto: dados.conviteTexto, p_convite_links: dados.conviteLinks,
+    p_padrao: dados.padrao
+  });
+  const linha = Array.isArray(linhas) ? linhas[0] : linhas;
+  if (!linha) throw conflito();
+  return daLinha(linha);
 }
 async function duplicar(usuario, id, opcoes) {
   const u = usuarioValido(usuario);
@@ -342,6 +286,7 @@ async function excluir(usuario, id, opcoes) {
 
 module.exports = {
   URGENCIA_PADRAO, LIMITES, validarModelo, snapshotModelo,
-  HOSTS_CONVITE_AUTORIZADOS, hostConviteAutorizado,
+  HOSTS_CONVITE_AUTORIZADOS: validacao.HOSTS_CONVITE_AUTORIZADOS,
+  hostConviteAutorizado: validacao.hostConviteAutorizado,
   listar, buscar, padraoDoUsuario, criar, atualizar, duplicar, definirPadrao, excluir
 };

@@ -324,8 +324,11 @@ test('HTTP: destino, aprovacao, simulacao Shopee e bloqueio sem sucesso falso', 
     itemId: '555', shopId: '987',
     linkAfiliado: 'https://s.shopee.com.br/http-fechamento'
   };
+  const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaBase, semModelo: true });
+  assert.equal(previa.status, 200, previa.texto);
   const aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta: ofertaBase });
+    { oferta: ofertaBase, semModelo: true, previaId: previa.json.previaId });
   assert.equal(aprovacao.status, 200, aprovacao.texto);
   const oferta = aprovacao.json.oferta;
   assert.ok(oferta.aprovacaoId);

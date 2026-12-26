@@ -194,17 +194,17 @@ test('HTTP: mensagem final antes de aprovar, versao vinculada, sem substituicao'
 
   // Modelo muda depois da previa: aprovar com a versao vista bloqueia.
   await chamar('PUT', '/api/modelos-mensagens/' + modelo.id, 'lucas-barbara',
-    { cabecalho: 'Achadinho novo' });
+    { cabecalho: 'Achadinho novo', versaoEsperada: modelo.versao });
   const desatualizada = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId: modelo.id, modeloVersao: modelo.versao });
+    { oferta, modeloId: modelo.id, modeloVersao: modelo.versao, previaId: previa.json.previaId });
   assert.equal(desatualizada.status, 409, desatualizada.texto);
-  assert.equal(desatualizada.json.codigo, 'modelo_alterado');
+  assert.equal(desatualizada.json.codigo, 'previa_divergente');
 
   // Nova previa + aprovacao com a versao atual: mensagem identica.
   const previa2 = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
     'lucas-barbara', { oferta, modeloId: modelo.id });
   const aprovada = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta, modeloId: modelo.id, modeloVersao: previa2.json.modeloVersao });
+    { oferta, modeloId: modelo.id, modeloVersao: previa2.json.modeloVersao, previaId: previa2.json.previaId });
   assert.equal(aprovada.status, 200, aprovada.texto);
   assert.equal(aprovada.json.oferta.mensagemAprovada, previa2.json.mensagemFinal,
     'mensagem final vista = mensagem aprovada');
@@ -216,9 +216,11 @@ test('HTTP: mensagem final antes de aprovar, versao vinculada, sem substituicao'
   assert.equal(sumido.json.codigo, 'modelo_nao_encontrado');
 
   // Sem modelo explicito: formato padrao, sem convite do padrao da conta.
+  const ofertaSem = Object.assign({}, oferta, { linkAfiliado: 'https://meli.la/http-sem' });
+  const previaSem = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaSem, semModelo: true });
   const semModelo = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta: Object.assign({}, oferta, { linkAfiliado: 'https://meli.la/http-sem' }),
-      semModelo: true });
+    { oferta: ofertaSem, semModelo: true, previaId: previaSem.json.previaId });
   assert.equal(semModelo.status, 200, semModelo.texto);
   assert.doesNotMatch(semModelo.json.oferta.mensagemAprovada, /Grupo oficial/);
 
@@ -248,8 +250,8 @@ test('interface principal do prototipo: casca, temas, abas, destino, revisao', (
     'max-width:1150px', 'max-width:760px', '#navCelularCriar']) {
     assert.ok(css.includes(trecho), trecho);
   }
-  assert.match(html, /os001d-interface\.js\?v=os001d-2/);
-  assert.match(html, /os001d\.css\?v=os001d-2/);
+  assert.match(html, /os001d-interface\.js\?v=os001d-3/);
+  assert.match(html, /os001d\.css\?v=os001d-3/);
   // Backup operacional inclui a nova tabela.
   const server = fs.readFileSync(path.join(raiz, 'server.js'), 'utf8');
   assert.match(server, /'modelos_mensagens'/);
