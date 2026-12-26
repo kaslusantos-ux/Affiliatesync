@@ -113,3 +113,27 @@ test('Garimpo sem erro tecnico no frontend e backend', () => {
   // OS-001A hibrida: backend diferencia sem credenciais / invalidas / indisponivel.
   assert.ok(back.includes('classificarErroMarketplace'));
 });
+
+test('400 com codigo 23514 explica trava antiga do banco sem vazar detalhe', async () => {
+  process.env.SUPABASE_URL = 'https://exemplo.supabase.co';
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'chave-ficticia';
+  const fetchOriginal = global.fetch;
+  global.fetch = async (url, opcoes) => {
+    if (!opcoes || !opcoes.method || opcoes.method === 'GET') return { ok: true, status: 200, text: async () => '[]' };
+    return { ok: false, status: 400, text: async () => JSON.stringify({ code: '23514', message: 'detalhe interno ficticio ssid=segredo' }) };
+  };
+  try {
+    await assert.rejects(
+      () => cred.salvarAsync('usuario-trava', { mlEtiqueta: 'etiqueta-ficticia', mlCookie: 'ssid=ficticio' }),
+      (e) => /trava antiga/.test(e.message) && !/segredo/.test(e.message) && e.codigoTecnico === '23514'
+    );
+    assert.equal(cred.status('usuario-trava').mlCookie, false);
+  } finally { global.fetch = fetchOriginal; }
+});
+
+test('migracao homologacao credenciais ML corrige trava lote_estado', () => {
+  const sql = fs.readFileSync(path.join(__dirname, '..', 'supabase-homologacao-credenciais-ml.sql'), 'utf8');
+  assert.ok(sql.includes('drop constraint if exists lote_estado_id_check'));
+  assert.ok(sql.includes("credenciais:[a-z0-9_-]+"));
+  assert.ok(sql.includes('revoke all on public.lote_estado from anon, authenticated'));
+});
