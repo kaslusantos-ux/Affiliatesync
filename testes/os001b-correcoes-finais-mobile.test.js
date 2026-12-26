@@ -99,12 +99,18 @@ test('card Garimpo: relogio com faixa = A partir de em todos os cards', () => {
   assert.doesNotMatch(indexHtml, /"<br>Por R\$ "\+Number\(p\.price\)/);
 });
 
-test('painel homologacao: fora da main-content, observer, so homologacao', () => {
-  assert.match(painelJs, /m\.parentNode\.insertBefore\(faixa, m\)/);
+test('painel homologacao: flutuante recolhivel fora do fluxo, observer, so homologacao', () => {
+  // Regressao tablet: como irmao da .main-content no body flex, o painel
+  // virava terceira coluna, deslocava o conteudo e travava a rolagem.
+  assert.match(painelJs, /position:fixed/);
+  assert.match(painelJs, /document\.body\.appendChild\(faixa\)/);
+  assert.doesNotMatch(painelJs, /insertBefore\(faixa/);
+  assert.match(painelJs, /homologacaoSimulacaoToggle/);
+  assert.match(painelJs, /aria-expanded/);
+  assert.match(painelJs, /max-width:768px/);
   assert.match(painelJs, /MutationObserver\(posicionar\)/);
   assert.match(painelJs, /if \(!d \|\| !d\.homologacao\) return;/);
-  assert.doesNotMatch(painelJs, /main\.insertBefore\(faixa, main\.firstChild\)/);
-  assert.match(indexHtml, /homologacao-simulacao\.js\?v=os001b-final/);
+  assert.match(indexHtml, /homologacao-simulacao\.js\?v=os001c-tablet/);
 });
 
 test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => {
