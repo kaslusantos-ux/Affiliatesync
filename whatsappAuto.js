@@ -580,6 +580,7 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
       return !/^(De|Por)( apenas)?:?\s+R\$/i.test(limpa);
     }).join('\n').replace(/\n{3,}/g,'\n\n');
   }
+  function erroCodigo(codigo,msg,extra){var e=new Error(msg);e.codigo=codigo;if(extra)Object.assign(e,extra);return e;}
   async function reconfirmar(o, buscar, usuarioOpcoes){
     if(o&&(o.simuladaHomologacao===true||o.origem==='simulacao-homologacao'))return o;
     var link=linkMl(o);
@@ -601,26 +602,39 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     }catch(e){ produto=null; }
     var por=num(produto&&(produto.preco!=null?produto.preco:produto.precoAtual));
     if(!por){
-      throw new Error('Preço do Mercado Livre não confirmado agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');
+      throw erroCodigo('preco_nao_encontrado','Preço do Mercado Livre não confirmado (não encontrado) agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');
     }
     var de=num(produto&&(produto.precoAntigo||produto.precoOriginal));
     // OS-001A: identidade e preco aprovado nao mudam em silencio.
     var idAprovado=String(o.itemId||o.id||'').toUpperCase(), idAtual=String((produto&&(produto.itemId||produto.id))||'').toUpperCase();
-    if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')===0&&idAprovado!==idAtual) throw new Error('O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
+    if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')===0&&idAprovado!==idAtual) throw erroCodigo('identidade_divergente','O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
     var porAprovado=num(o.preco!=null?o.preco:(o.precoAtual!=null?o.precoAtual:o.precoPor));
-    if(porAprovado&&Math.round(porAprovado*100)!==Math.round(por*100)) /* OS-001A ajuste CTO: centavos inteiros, sem tolerancia */ throw new Error('O preço mudou desde a aprovação (aprovado R$ '+porAprovado.toFixed(2).replace('.',',')+', atual R$ '+por.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
+    if(porAprovado&&Math.round(porAprovado*100)!==Math.round(por*100)) /* OS-001A ajuste CTO: centavos inteiros, sem tolerancia */ throw erroCodigo('preco_alterado','O preço mudou desde a aprovação (aprovado R$ '+porAprovado.toFixed(2).replace('.',',')+', atual R$ '+por.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
     var deAprovado=num(o.precoAntigo||o.precoOriginal);
-    if(deAprovado>porAprovado&&!(de>por&&Math.round(de*100)===Math.round(deAprovado*100))) throw new Error('O preço De mudou desde a aprovação; precisa de nova aprovação.');
+    if(deAprovado>porAprovado&&!(de>por)){
+      // De nao lido na reconfirmacao != De alterado: Por/condicao
+      // comprovados permitem nova versao somente com Por, mediante
+      // nova aprovacao; nunca modificar a aprovada em silencio.
+      console.log('[ml-valores-exatos] de_nao_reconfirmado deAprovado='+deAprovado+' deAtual=ausente fonteDe='+(produto&&produto.fonteDe||'ausente'));
+      throw erroCodigo('de_nao_reconfirmado','O preço De não foi reconfirmado na página do anúncio (não é prova de mudança); precisa de nova aprovação, podendo aprovar nova versão somente com o Por.',{novaVersaoSomentePor:{preco:por,condicaoPagamento:(produto&&produto.condicaoPagamento)||null,precoAlternativo:(produto&&produto.precoAlternativo)||null,parcelas:(produto&&produto.parcelas)||null}});
+    }
+    if(deAprovado>porAprovado&&de>por&&Math.round(de*100)!==Math.round(deAprovado*100)){
+      console.log('[ml-valores-exatos] de_alterado deAprovado='+deAprovado+' deAtual='+de+' fonteDe='+(produto&&produto.fonteDe||'pagina-ml'));
+      throw erroCodigo('de_alterado','O preço De mudou desde a aprovação (aprovado R$ '+deAprovado.toFixed(2).replace('.',',')+', atual R$ '+de.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
+    }
     o.preco=por; o.precoAtual=por; o.precoPor=por;
     if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
     else{ o.precoAntigo=null; o.precoOriginal=null; }
     // OS-001B: condicao de pagamento reconfirmada junto com o preco.
     var condAprovada=o.condicaoPagamento&&(o.condicaoPagamento.tipo||o.condicaoPagamento);
     var condAtual=produto&&produto.condicaoPagamento&&(produto.condicaoPagamento.tipo||produto.condicaoPagamento);
-    if(String(condAprovada||'')!==String(condAtual||'')) throw new Error('A condição de pagamento mudou desde a aprovação; precisa de nova aprovação.');
+    if(String(condAprovada||'')!==String(condAtual||'')){
+      if(condAprovada&&!condAtual) throw erroCodigo('condicao_nao_reconfirmada','A condição de pagamento aprovada não foi reconfirmada na página do anúncio; precisa de nova aprovação.');
+      throw erroCodigo('condicao_alterada','A condição de pagamento mudou desde a aprovação; precisa de nova aprovação.');
+    }
     var parcAprovada=o.condicaoPagamento&&o.condicaoPagamento.parcelas;
     var parcAtual=produto&&produto.condicaoPagamento&&produto.condicaoPagamento.parcelas;
-    if(JSON.stringify(parcAprovada||null)!==JSON.stringify(parcAtual||null)) throw new Error('O parcelamento mudou desde a aprovação; precisa de nova aprovação.');
+    if(JSON.stringify(parcAprovada||null)!==JSON.stringify(parcAtual||null)) throw erroCodigo(parcAprovada&&!parcAtual?'condicao_nao_reconfirmada':'condicao_alterada','O parcelamento não foi reconfirmado igual ao aprovado; precisa de nova aprovação.');
     o.condicaoPagamento=(produto&&produto.condicaoPagamento)||null;
     o.precoAlternativo=(produto&&produto.precoAlternativo)||null;
     o.parcelas=(produto&&produto.parcelas)||(parcAtual||null);

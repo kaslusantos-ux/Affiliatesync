@@ -164,6 +164,15 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
         return { ok: false, codigo: 'condicao_nao_reconfirmada', motivo: 'A condição Pix constava só no texto antigo e não foi reconfirmada na plataforma; oferta pulada e exige nova aprovação.' };
       }
       if (snapPre.erroPreco) return { ok: false, codigo: snapPre.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
+      // Shopee: IDs confirmam o produto, nao a origem do link. Sem
+      // link curto de afiliado da conta (ou origem registrada), bloqueia.
+      if (snapPre.marketplace === 'shopee') {
+        const linkAprovado = snapPre.linkAfiliado || '';
+        const origemConta = item.oferta.linkAfiliadoOrigem || item.oferta.origemLinkAfiliado;
+        if (!/s\.shopee\.com\.br|shp\.ee/i.test(linkAprovado) && !origemConta) {
+          return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vínculo do link de afiliado Shopee com a conta não comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovação.' };
+        }
+      }
       if (typeof verificar === 'function') {
         try {
           const r = await verificar(item.oferta);
@@ -200,6 +209,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
       status: r.pulada ? 'preco_nao_confirmado' : r.status,
       pulada: Boolean(r.pulada),
       motivo: r.motivo,
+      codigo: r.codigo || null,
       motivoDetalhe: r.motivoDetalhe,
       payload: r.payload || null,
       // Mensagem final completa para comparar com a previa; oferta
@@ -207,6 +217,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
       mensagemFinal,
       mensagemAnterior: oferta.__mensagemAnterior || null,
       formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior),
+      linkAprovado: ((String(oferta.__mensagemAnterior || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
+      linkFinal: ((String(mensagemFinal || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
       exigeNovaAprovacao: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
     };
   });

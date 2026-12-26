@@ -154,7 +154,13 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
   const opts = opcoes || {};
-  const link = String(primeiro(oferta, ['linkAfiliado', 'offerLink', 'link', 'url', 'linkOriginal']) || opts.linkOriginal || '').trim();
+  // Link de afiliado aprovado e preservado: link curto da conta
+  // (s.shopee/meli.la/shp.ee) vence offerLink longo do produto; nunca
+  // substituir silenciosamente o link aprovado.
+  const candidatosLink = ['linkAfiliado', 'link', 'offerLink', 'url', 'linkOriginal']
+    .map((c) => String(oferta[c] || '').trim()).filter(Boolean);
+  const linkCurtoConta = candidatosLink.find((u) => /s\.shopee\.com\.br|shp\.ee|meli\.la/i.test(u));
+  const link = String(linkCurtoConta || candidatosLink[0] || opts.linkOriginal || '').trim();
   const marketplace = marketplaceDaOferta(oferta, link);
   const variacaoId = primeiro(oferta, ['variacaoId', 'variationId', 'modelId', 'skuId']);
   const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio', 'catalogoId']);
@@ -228,7 +234,8 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     percentualFonte,
     condicaoPagamento: condicaoInfo.condicao,
     precoAlternativoCentavos: condicaoInfo.condicao ? condicaoInfo.condicao.precoAlternativoCentavos : null,
-    erroPreco: condicaoInfo.erro,
+    erroPreco: condicaoInfo.erro || (oferta.condicaoIndeterminada === true && !condicaoInfo.condicao
+      ? 'condicao_pagamento_indeterminada' : null),
     cupom: cupom || null,
     fonte: primeiro(oferta, ['fontePreco', 'fonte', 'origemPreco']) || opts.fonte || null,
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
