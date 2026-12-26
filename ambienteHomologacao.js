@@ -1,0 +1,101 @@
+'use strict';
+// OS-001A (decisao CTO 2026-12-26): homologacao e simulacao.
+// - Envio real bloqueado em todos os caminhos quando HOMOLOGACAO=1.
+// - Ofertas simuladas claramente identificadas, sem API externa e sem
+//   link de afiliado real; nunca podem ser enviadas de verdade, nem
+//   fora da homologacao.
+// - Erros de marketplace diferenciados: sem credenciais, credenciais
+//   invalidas e marketplace indisponivel (logs e interface).
+
+function ehHomologacao(env) {
+  return String((env || process.env).HOMOLOGACAO || '') === '1';
+}
+
+function erroEnvioRealBloqueado(rota) {
+  const erro = new Error('Homologação: envio real bloqueado. Use a simulação; nada foi enviado ao WhatsApp.');
+  erro.codigo = 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO';
+  erro.rota = rota || '';
+  console.log('[homologacao] envio_real_bloqueado rota=' + (rota || 'desconhecida'));
+  return erro;
+}
+
+function bloquearEnvioRealSeHomologacao(rota, env) {
+  if (ehHomologacao(env)) throw erroEnvioRealBloqueado(rota);
+}
+
+function ehOfertaSimulada(oferta) {
+  return Boolean(oferta && (oferta.simuladaHomologacao === true || oferta.origem === 'simulacao-homologacao'));
+}
+
+function ofertasSimuladas() {
+  const base = [
+    {
+      id: 'simulacao-homologacao-shopee-1',
+      marketplace: 'shopee', plataforma: 'shopee', loja: '[SIMULAÇÃO] Shopee',
+      titulo: '[SIMULAÇÃO] Organizador de cozinha (homologação)',
+      preco: 39.9, precoPor: 39.9, price: 39.9,
+      // Shopee: somente Por, nunca De.
+      precoAntigo: null, precoOriginal: null,
+      link: 'https://example.invalid/afiliatesync-simulacao/sim-1',
+      mensagemPronta: '*[SIMULAÇÃO] Organizador de cozinha (homologação)*\n\nPor R$ 39,90\n\nhttps://example.invalid/afiliatesync-simulacao/sim-1\n\n_Esta oferta pode acabar a qualquer momento!_'
+    },
+    {
+      id: 'simulacao-homologacao-ml-1',
+      marketplace: 'mercadolivre', plataforma: 'mercadolivre', loja: '[SIMULAÇÃO] Mercado Livre',
+      titulo: '[SIMULAÇÃO] Fone de ouvido (homologação)',
+      preco: 67.6, precoPor: 67.6, price: 67.6,
+      precoAntigo: 145, precoOriginal: 145,
+      link: 'https://example.invalid/afiliatesync-simulacao/sim-2',
+      mensagemPronta: '*[SIMULAÇÃO] Fone de ouvido (homologação)*\n\n~De R$ 145,00~\nPor R$ 67,60\n\nhttps://example.invalid/afiliatesync-simulacao/sim-2\n\n_Esta oferta pode acabar a qualquer momento!_'
+    },
+    {
+      id: 'simulacao-homologacao-sem-preco-1',
+      marketplace: 'shopee', plataforma: 'shopee', loja: '[SIMULAÇÃO] Shopee',
+      titulo: '[SIMULAÇÃO] Produto sem preço confirmado (deve ser pulado)',
+      preco: 0, precoPor: 0, price: 0,
+      precoAntigo: null, precoOriginal: null,
+      link: 'https://example.invalid/afiliatesync-simulacao/sim-3',
+      mensagemPronta: '*[SIMULAÇÃO] Produto sem preço confirmado (deve ser pulado)*\n\nhttps://example.invalid/afiliatesync-simulacao/sim-3'
+    }
+  ];
+  return base.map((o) => Object.assign({}, o, {
+    productName: o.titulo,
+    productLink: o.link, offerLink: o.link, linkAfiliado: o.link,
+    imagem: '', imageUrl: '',
+    simuladaHomologacao: true,
+    origem: 'simulacao-homologacao'
+  }));
+}
+
+function classificarErroMarketplace(plataforma, erro) {
+  const nome = plataforma === 'mercadolivre' ? 'Mercado Livre' : plataforma === 'amazon' ? 'Amazon' : 'Shopee';
+  const codigoBruto = String((erro && (erro.codigo || erro.code)) || '');
+  const msg = String((erro && erro.message) || erro || '');
+  const http = Number(erro && (erro.httpStatus || erro.status)) || 0;
+  let codigo, mensagem, httpStatus;
+  if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
+      /cole (etiqueta|a tag)|credenciais .*incompletas|ainda nao salvo|ainda não salvo|nao conectada|não conectada|defina shopee_app/i.test(msg)) {
+    codigo = 'sem_credenciais'; httpStatus = 403;
+    mensagem = nome + ' sem credenciais neste ambiente. Cadastre as credenciais em Configurações > Minhas credenciais (neste ambiente) e tente de novo. Nada foi inventado.';
+  } else if (/CREDENCIAIS_INVALIDAS|expirado/i.test(codigoBruto) || http === 401 || http === 403 ||
+      /expirad|recusad|assinatura|unauthorized|forbidden|invalid.*(credential|signature|token)|credenciais invalidas|credenciais inválidas/i.test(msg)) {
+    codigo = 'credenciais_invalidas'; httpStatus = 401;
+    mensagem = 'Credenciais da ' + nome + ' inválidas ou expiradas neste ambiente. Confira e cadastre novamente em Configurações > Minhas credenciais. Nada foi inventado.';
+    if (nome === 'Mercado Livre') mensagem = 'Credenciais do Mercado Livre inválidas ou expiradas neste ambiente. Atualize etiqueta e cookie em Configurações > Minhas credenciais. Nada foi inventado.';
+  } else {
+    codigo = 'marketplace_indisponivel'; httpStatus = 502;
+    mensagem = nome + ' indisponível agora. Tente de novo em alguns minutos. Nada foi inventado.';
+    if (nome === 'Mercado Livre') mensagem = 'Mercado Livre indisponível agora. Tente de novo em alguns minutos. Nada foi inventado.';
+  }
+  console.log('[marketplace] plataforma=' + plataforma + ' codigo=' + codigo);
+  return { codigo, mensagem, httpStatus };
+}
+
+module.exports = {
+  ehHomologacao,
+  erroEnvioRealBloqueado,
+  bloquearEnvioRealSeHomologacao,
+  ehOfertaSimulada,
+  ofertasSimuladas,
+  classificarErroMarketplace
+};

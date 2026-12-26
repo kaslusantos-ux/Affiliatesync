@@ -202,6 +202,13 @@ async function testarCredenciaisShopee(credenciais) {
     if (!link) throw new Error("sem link");
     return { ok: true };
   } catch (e) {
+    // OS-001A: diferenciar sem credenciais / invalidas / indisponivel.
+    if (e && (e.code === 'SHOPEE_SEM_CREDENCIAIS' || e.codigo === 'SHOPEE_SEM_CREDENCIAIS')) throw e;
+    if (e && (e.code === 'SHOPEE_RESPOSTA_INVALIDA' || /fetch|timeout|abort|network|ECONN|ENOTFOUND/i.test(String(e.message || e)))) {
+      const erro = new Error('Shopee indisponível agora.');
+      erro.codigo = 'SHOPEE_INDISPONIVEL';
+      throw erro;
+    }
     const erro = new Error("Nao conseguimos confirmar sua Shopee. Confira se copiou o App ID e o Secret completos, sem espacos, e tente de novo.");
     erro.codigo = "CREDENCIAIS_INVALIDAS";
     throw erro;

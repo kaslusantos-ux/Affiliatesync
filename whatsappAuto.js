@@ -11,6 +11,7 @@ const loteEstado = require('./loteEstado'); const filaUsuario = require('./filaU
 const sessaoCriptografada = require('./sessaoCriptografada');
 const ofertaFormato = require('./ofertaFormato');
 const alertasAcesso = require('./alertasAcesso');
+const ambienteHomologacao = require('./ambienteHomologacao');
 
 const DIR = path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
@@ -140,6 +141,7 @@ function desconectarSocket() {
   qrDataUrl = null;
 }
 async function conectar() {
+  ambienteHomologacao.bloquearEnvioRealSeHomologacao('whatsapp-auto/conectar');
   const cfg = lerConfig();
   if (!cfg.enabled) throw new Error('Envio automatico desligado. Ligue a chave primeiro, ciente do risco de banimento.');
   if (sock && (estadoConexao === 'conectado' || estadoConexao === 'aguardando_qr')) return status();
@@ -241,7 +243,7 @@ function repositorioLocal(cfg, modo, itens) {
   return {
     fonte: "local",
     async garantirItens(lista) {
-      return lista.map((item) => ({ id: item.id, status: lerLog().some((r) => r.chave === item.id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa" || r.status === "simulada")) ? "enviada" : "pendente" }));
+      return lista.map((item) => ({ id: item.id, status: lerLog().some((r) => r.chave === item.id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa" || (modo !== "simulacao" && r.status === "simulada"))) ? "enviada" : "pendente" }));
     },
     async reivindicar(id) {
       if (lerLog().some((r) => r.chave === id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa"))) return false;
@@ -257,11 +259,13 @@ function repositorioLocal(cfg, modo, itens) {
   };
 }
 
-function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(function(x){return x.status==='enviada'||x.status==='simulada';}).length;var puladas=r.filter(function(x){return x.pulada;}).length;var erros=r.filter(function(x){return x.status==='erro';}).length;var restantesHoje=Math.max(0,e.limiteDiario-e.contadorDiario);var mensagem=(!enviadas&&restantesHoje===0)?'Nada foi enviado: limite diario atingido. '+e.selecionadas+' selecionada(s), limite de '+e.limiteDiario+' por dia, contador diario do servidor em '+e.contadorDiario+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.':'Lote concluido: '+enviadas+' enviada(s), '+puladas+' pulada(s) e '+erros+' erro(s), de '+e.selecionadas+' selecionada(s). Limite diario: '+e.limiteDiario+'; contador diario: '+e.contadorDiario+'; restantes hoje: '+restantesHoje+'.';return{selecionadas:e.selecionadas,enviadas:enviadas,puladas:puladas,erros:erros,limiteDiario:e.limiteDiario,contadorDiario:e.contadorDiario,restantesHoje:restantesHoje,mensagem:mensagem};;}async function enviarOfertaPreview(oferta, opcoes) {   opcoes = opcoes || {};   if (processando) throw new Error('Ja existe um envio em andamento. Aguarde concluir.');   if (estadoConexao !== 'conectado' || !sock) throw new Error('WhatsApp desconectado: reconecte antes de enviar a oferta.');   var grupoJid = String(opcoes.grupoJid || '').trim();   var grupoNome = String(opcoes.grupoNome || '').trim();   if (!grupoJid.endsWith('@g.us') || !grupoNome) throw new Error('Destino explicito nao informado para o envio manual.');   var grupos = await listarGrupos();   var grupo = grupos.find(function (g) { return g.jid === grupoJid; });   if (!grupo) throw new Error('Grupo de destino nao encontrado na lista atual do WhatsApp.');   if (normalizarNomeGrupo(grupo.nome) !== normalizarNomeGrupo(grupoNome)) throw new Error('Destino divergente: confira o grupo selecionado antes de enviar.');   var ofertaEnvio = Object.assign({}, oferta || {});   if (!ofertaEnvio.thumbnailBuffer && ofertaEnvio.imagem) {     try {       var thumbUrl = String(ofertaEnvio.imagem).replace(/_tn\.(jpg|jpeg|png|webp)$/i, '.$1');       var thumbResp = await fetch(thumbUrl);       if (thumbResp.ok) {         var thumbBuf = Buffer.from(await thumbResp.arrayBuffer());         if (thumbBuf.length > 500) ofertaEnvio.thumbnailBuffer = thumbBuf;       }     } catch (e) {}   }   var verificadorPreview = opcoes.verificarOferta || verificarOferta;
+function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(function(x){return x.status==='enviada'||x.status==='simulada';}).length;var puladas=r.filter(function(x){return x.pulada;}).length;var erros=r.filter(function(x){return x.status==='erro';}).length;var restantesHoje=Math.max(0,e.limiteDiario-e.contadorDiario);var mensagem=(!enviadas&&restantesHoje===0)?'Nada foi enviado: limite diario atingido. '+e.selecionadas+' selecionada(s), limite de '+e.limiteDiario+' por dia, contador diario do servidor em '+e.contadorDiario+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.':'Lote concluido: '+enviadas+' enviada(s), '+puladas+' pulada(s) e '+erros+' erro(s), de '+e.selecionadas+' selecionada(s). Limite diario: '+e.limiteDiario+'; contador diario: '+e.contadorDiario+'; restantes hoje: '+restantesHoje+'.';return{selecionadas:e.selecionadas,enviadas:enviadas,puladas:puladas,erros:erros,limiteDiario:e.limiteDiario,contadorDiario:e.contadorDiario,restantesHoje:restantesHoje,mensagem:mensagem};;}async function enviarOfertaPreview(oferta, opcoes) {   opcoes = opcoes || {};   if (!opcoes.simulacao) ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-manual-preview');   if (!opcoes.simulacao && ambienteHomologacao.ehOfertaSimulada(oferta)) throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');   if (opcoes.simulacao) { var payloadSim = montarPayloadOferta(Object.assign({}, oferta || {}), { textoPuro: true }); return { ok: true, simulada: true, preview: false, grupoJid: null, grupoNome: '[SIMULAÇÃO] nenhum grupo', texto: payloadSim.text || payloadSim.caption || '' }; }   if (processando) throw new Error('Ja existe um envio em andamento. Aguarde concluir.');   if (estadoConexao !== 'conectado' || !sock) throw new Error('WhatsApp desconectado: reconecte antes de enviar a oferta.');   var grupoJid = String(opcoes.grupoJid || '').trim();   var grupoNome = String(opcoes.grupoNome || '').trim();   if (!grupoJid.endsWith('@g.us') || !grupoNome) throw new Error('Destino explicito nao informado para o envio manual.');   var grupos = await listarGrupos();   var grupo = grupos.find(function (g) { return g.jid === grupoJid; });   if (!grupo) throw new Error('Grupo de destino nao encontrado na lista atual do WhatsApp.');   if (normalizarNomeGrupo(grupo.nome) !== normalizarNomeGrupo(grupoNome)) throw new Error('Destino divergente: confira o grupo selecionado antes de enviar.');   var ofertaEnvio = Object.assign({}, oferta || {});   if (!ofertaEnvio.thumbnailBuffer && ofertaEnvio.imagem) {     try {       var thumbUrl = String(ofertaEnvio.imagem).replace(/_tn\.(jpg|jpeg|png|webp)$/i, '.$1');       var thumbResp = await fetch(thumbUrl);       if (thumbResp.ok) {         var thumbBuf = Buffer.from(await thumbResp.arrayBuffer());         if (thumbBuf.length > 500) ofertaEnvio.thumbnailBuffer = thumbBuf;       }     } catch (e) {}   }   var verificadorPreview = opcoes.verificarOferta || verificarOferta;
    if (!opcoes.simulacao) { if (!verificadorPreview) throw new Error('Reconfirmação de preço indisponível; envio bloqueado.'); var vr = await verificadorPreview(ofertaEnvio); if (!(vr === true || (vr && vr.ok === true))) throw new Error((vr && vr.motivo) || 'Preço não confirmado agora; envio bloqueado.'); }
    var payload = await prepararPreviewHq(montarPayloadOferta(ofertaEnvio, { textoPuro: true }));   if (!payload || !payload.linkPreview) throw new Error('Preview clicavel nao foi gerado; envio bloqueado para nao mandar a foto antiga.');   processando = true;   try {     var resultado = await sock.sendMessage(grupoJid, payload);     registrarLog({ modo: 'real', usuario: ofertaEnvio._usuario || null, ofertaId: ofertaEnvio.id || null, titulo: ofertaEnvio.titulo || '', grupoJid: grupoJid, grupoNome: grupo.nome, status: 'enviada', rota: opcoes.rota || 'manual-preview', link: ofertaEnvio.linkAfiliado || ofertaEnvio.link || '' });     return { ok: true, preview: true, grupoJid: grupoJid, grupoNome: grupo.nome, mensagemId: resultado && resultado.key ? resultado.key.id : null };   } finally { processando = false; } } async function enviarLote(ofertas, opcoes) { const cfg = lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
   
   const modo = simulacao ? "simulacao" : "real";
+  if (!simulacao) ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote');
+  if (!simulacao && (ofertas || []).some((o) => ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
   if (processando) throw new Error("Ja existe um lote em andamento.");
   if (!simulacao) {
     if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== "1") throw new Error("Envio real bloqueado nesta etapa. Use a simulacao.");
@@ -282,9 +286,10 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
       limiteDiario: cfg.limiteDiario,
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
-      deveParar: () => pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado),
+      deveParar: () => !simulacao && (pararFila || (!(opcoes && opcoes.ignorarPausa) && lerConfig().pausado)),
       antesDeEnviar: async (item) => {
         // OS-001A: resultado estruturado, ok===true; sem verificador nao envia real.
+        if (ambienteHomologacao.ehOfertaSimulada(item.oferta)) return Number(item.oferta.preco) > 0 ? true : { ok: false, codigo: 'simulacao_sem_preco', motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' };
         if (simulacao && opcoes && opcoes.pularVerificacaoPreco) return true;
         const verificador = (opcoes && opcoes.verificarOferta) || verificarOferta;
         if (!verificador) return simulacao ? true : { ok: false, codigo: 'sem_verificador', motivo: 'Reconfirmação de preço indisponível; oferta não enviada.' };
@@ -341,7 +346,7 @@ function aplicarPreviewCompartilhadoLucas3(oferta, opcoes) { oferta = oferta || 
   function brl(v){return 'R$ '+numero(v).toFixed(2).replace('.',',');}
   function campos(o={}){return [o.linkAfiliado,o.link,o.url,o.urlOriginal,o.mensagemPreview,Array.isArray(o.texto)?o.texto.join(' '):o.texto,o.mensagem,o.marketplace,o.loja].filter(Boolean).join(' ');}
   function meliDe(o={}){const m=campos(o).match(/https?:\/\/(?:www\.)?meli\.la\/[^\s"'<>]+/i);return m?m[0]:'';}
-  function validar(o={}){if(ehMl(campos(o))&&!meliDe(o))throw new Error('Envio bloqueado: link meli.la da Bárbara não foi gerado. Não será enviado link longo do Mercado Livre.');}
+  function validar(o={}){if(o&&(o.simuladaHomologacao===true||o.origem==='simulacao-homologacao'))return;if(ehMl(campos(o))&&!meliDe(o))throw new Error('Envio bloqueado: link meli.la da Bárbara não foi gerado. Não será enviado link longo do Mercado Livre.');}
   function normalizar(texto,o={}){if(!o||(!o.link&&!o.linkAfiliado&&!o.preco&&!o.titulo&&!o.nome))return String(texto||'');
     let t=String(texto||'');
     const meli=meliDe(o);
@@ -576,6 +581,7 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     }).join('\n').replace(/\n{3,}/g,'\n\n');
   }
   async function reconfirmar(o, buscar, usuarioOpcoes){
+    if(o&&(o.simuladaHomologacao===true||o.origem==='simulacao-homologacao'))return o;
     var link=linkMl(o);
     if(!link) return o;
     var produto=null;

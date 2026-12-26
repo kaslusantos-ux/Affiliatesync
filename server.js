@@ -24,7 +24,7 @@ const shopeeConta = require('./shopee-conta');
 const { paginaMinhaShopee } = require('./shopee-conta-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
-const garimpoRelevancia = require('./garimpoRelevancia'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
+const garimpoRelevancia = require('./garimpoRelevancia'); const ambienteHomologacao = require('./ambienteHomologacao'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
 
 const ENV_FILE = path.resolve(__dirname, '.env');
 if (typeof process.loadEnvFile === 'function' && fs.existsSync(ENV_FILE)) {
@@ -99,8 +99,14 @@ async function credenciaisShopee(req) {
   return shopeeConta.resolverCredenciais(login, ambiente);
 }
 function responderErroShopee(res, erro) {
-  if (erro && erro.codigo === "SHOPEE_NAO_CONECTADA") return res.status(403).json({ ok: false, codigo: erro.codigo, erro: erro.message });
-  return res.status(502).json({ ok: false, erro: "Nao conseguimos falar com a Shopee agora. Tente de novo em instantes." });
+  const c = ambienteHomologacao.classificarErroMarketplace('shopee', erro);
+  return res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem });
+}
+function responderErroDadosShopee(res, resultado) {
+  const erros = (resultado && resultado.dados && resultado.dados.errors) || [];
+  const texto = erros.map((e) => (e && (e.message || e.extensions && e.extensions.code)) || '').join(' ');
+  const c = ambienteHomologacao.classificarErroMarketplace('shopee', { message: texto, httpStatus: resultado && resultado.httpStatus });
+  return res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem });
 }
 
 const tentativasLogin = new Map();
@@ -289,6 +295,11 @@ app.get('/api/teste-shopee', (req, res) => {
   res.json(oferta);
 });
 
+// --- Homologacao (OS-001A): simulacao, envio real bloqueado ---
+app.get('/api/homologacao/status', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); const h = ambienteHomologacao.ehHomologacao(); res.json({ ok: true, homologacao: h, envioRealBloqueado: h, whatsapp: h ? 'desconectado-de-proposito' : 'normal' }); });
+app.get('/api/homologacao/ofertas-simuladas', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); res.json({ ok: true, simulacao: true, ofertas: ambienteHomologacao.ofertasSimuladas() }); });
+app.post('/api/homologacao/carregar-simuladas', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const existentes = new Set((atual.fila || []).map((i) => String((i.p || i.oferta || i).id || ''))); const novas = ambienteHomologacao.ofertasSimuladas().filter((o) => !existentes.has(o.id)).map((o) => ({ p: o, oferta: o, titulo: o.titulo, estado: 'pendente', selecionada: true, simuladaHomologacao: true, aprovadoEm: new Date().toISOString() })); const salva = await filaUsuario.salvarFila(usuario, (atual.fila || []).concat(novas)); console.log('[homologacao] ofertas_simuladas_carregadas=' + novas.length); res.json({ ok: true, simulacao: true, adicionadas: novas.length, fila: salva.fila }); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel carregar as ofertas simuladas.' }); } });
+
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
 app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); const st=whatsappAuto.status(); st.despertador=despertador.avaliar({agendamento:(st.config&&st.config.agendamento)||{},rodando:!!(st.processador&&st.processador.rodando)}); res.json(st); });
 app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
@@ -312,16 +323,17 @@ app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida
   try {
     const corpo = req.body || {};
     res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { usuario: loginAtual(req), simulacao: !!corpo.simulacao, rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
-  } catch (e) { res.status(400).json({ erro: e.message }); }
+  } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); }
 });
 
-app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; oferta._usuario = loginAtual(req); oferta.usuario = loginAtual(req); const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim link_visivel=shopee'); return res.json({ ok: true, preview: true, motivo: 'ok', texto: resultado.payload.text, url: resultado.link, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/enviar-manual-preview', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta; if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ ok: false, erro: 'Envie exatamente uma oferta.' }); oferta._usuario = loginAtual(req); const rota = String(corpo.rota || 'manual-preview').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'manual-preview'; const resultado = await whatsappAuto.enviarOfertaPreview(oferta, { grupoJid: corpo.grupoJid, grupoNome: corpo.grupoNome, rota }); return res.json(resultado); } catch (erro) { const msg = String(erro && erro.message || erro); return res.status(/desconectado/i.test(msg) ? 409 : 400).json({ ok: false, erro: msg }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
+app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; oferta._usuario = loginAtual(req); oferta.usuario = loginAtual(req); const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim link_visivel=shopee'); return res.json({ ok: true, preview: true, motivo: 'ok', texto: resultado.payload.text, url: resultado.link, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/enviar-manual-preview', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta; if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ ok: false, erro: 'Envie exatamente uma oferta.' }); oferta._usuario = loginAtual(req); const rota = String(corpo.rota || 'manual-preview').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'manual-preview'; const resultado = await whatsappAuto.enviarOfertaPreview(oferta, { grupoJid: corpo.grupoJid, grupoNome: corpo.grupoNome, rota, simulacao: !!corpo.simulacao }); return res.json(resultado); } catch (erro) { const msg = String(erro && erro.message || erro); return res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : /desconectado/i.test(msg) ? 409 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: msg }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
     const oferta = corpo.oferta;
     if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ erro: 'Envie exatamente uma oferta.' });
     if (![oferta.loja, oferta.mercado, oferta.marketplace, oferta.link].some(function (campo) { return /shopee/i.test(String(campo || '')); })) return res.status(400).json({ erro: 'O teste de preview aceita somente oferta Shopee.' });
     const st = whatsappAuto.status();
+    if (String(process.env.HOMOLOGACAO || '') === '1' && !corpo.simulacao) return res.status(403).json({ ok: false, codigo: 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO', erro: 'Homologação: envio real bloqueado. Use a simulação; nada foi enviado ao WhatsApp.' });
     if (!corpo.simulacao && !st.conectado) return res.status(409).json({ erro: 'WhatsApp nao conectado. Nada foi enviado.' });
     if (!whatsappAuto.destinoTesteValido(st, await whatsappAuto.listarGrupos().catch(function () { return []; }))) return res.status(409).json({ erro: 'Destino nao e AffiliateSync_TESTE. Nada foi enviado.', grupoNome: st.grupoNome || '' });
     const resultado = await whatsappAuto.enviarLote([oferta], { simulacao: !!corpo.simulacao, rota: 'teste-preview', textoPuro: true, ignorarPausa: true, usuario: (req.conta && req.conta.login) || 'lucas-barbara' });
@@ -329,7 +341,7 @@ app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, re
 });
 app.post('/api/whatsapp-auto/pausar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/retomar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
-app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { usuario: loginAtual(req), simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(400).json({ erro: e.message }); } });
+app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { usuario: loginAtual(req), simulacao: req.body.simulacao !== false, manual: true })); } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); } });
 app.get('/api/backup/semanal', exigirAdmin, async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
 const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
 setInterval(() => { despertadorLote.tick().catch(()=>{}); }, 60000);
@@ -375,7 +387,7 @@ app.post('/api/resolver-link', async (req, res) => {
 });
 app.get("/minha-shopee", (req, res) => { if (!sessaoValida(req)) return res.redirect("/login"); const nome = req.conta ? req.conta.nome : "Lucas"; res.type("html").send(paginaMinhaShopee(nome)); });
 app.get("/api/minha-shopee/status", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); try { const login = loginAtual(req); const status = await shopeeConta.statusDaConta(login); res.json({ conectado: status.conectado, fallbackAdmin: login === "lucas-barbara" && !status.conectado }); } catch (erro) { return responderErroShopee(res, erro); } });
-app.post("/api/minha-shopee/conectar", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); const appId = String((req.body || {}).appId || "").trim(); const secret = String((req.body || {}).secret || "").trim(); if (!appId || !secret) return res.status(400).json({ erro: "Cole o App ID e o Secret completos." }); try { await shopeeApi.testarCredenciaisShopee({ appId, secret }); await shopeeConta.salvarCredenciais(loginAtual(req), appId, secret); res.json({ conectado: true }); } catch (erro) { res.status(400).json({ erro: erro.message }); } });
+app.post("/api/minha-shopee/conectar", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); const appId = String((req.body || {}).appId || "").trim(); const secret = String((req.body || {}).secret || "").trim(); if (!appId || !secret) return res.status(400).json({ erro: "Cole o App ID e o Secret completos." }); try { await shopeeApi.testarCredenciaisShopee({ appId, secret }); await shopeeConta.salvarCredenciais(loginAtual(req), appId, secret); res.json({ conectado: true }); } catch (erro) { return responderErroShopee(res, erro); } });
 app.post("/api/minha-shopee/remover", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); try { await shopeeConta.removerCredenciais(loginAtual(req)); res.json({ conectado: false }); } catch (erro) { return responderErroShopee(res, erro); } });
 
 app.get('/api/shopee/status', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Faca login.' }); try { const login=loginAtual(req); const status=await shopeeConta.statusDaConta(login); const fallback=login==='lucas-barbara' && Boolean(process.env.SHOPEE_APP_ID && process.env.SHOPEE_APP_SECRET); res.json({ configurada: status.conectado || fallback, conectado: status.conectado, fallbackAdmin: fallback && !status.conectado }); } catch (erro) { return responderErroShopee(res, erro); } });
@@ -416,7 +428,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
       shopId
     });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
-      return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
+      return responderErroDadosShopee(res, resultado);
     }
     try { const q = typeof req.query.q === 'string' ? req.query.q : ''; const nodes = resultado.dados && resultado.dados.data && resultado.dados.data.productOfferV2 && resultado.dados.data.productOfferV2.nodes; if (q.trim() && Array.isArray(nodes)) { resultado.dados.data.productOfferV2.nodes = garimpoRelevancia.filtrarERanquear(nodes, q, limit); } } catch (e) {}
     return res.status(resultado.httpStatus).json(resultado.dados);
@@ -442,7 +454,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   try {
     const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais);
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
-      return res.status(502).json({ erro: 'Erro retornado pela Shopee.', dados: resultado.dados });
+      return responderErroDadosShopee(res, resultado);
     }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {

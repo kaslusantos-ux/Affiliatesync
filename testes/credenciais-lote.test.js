@@ -110,5 +110,6 @@ test('Garimpo sem erro tecnico no frontend e backend', () => {
   const front = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'garimpo-plataformas.js'), 'utf8');
   const back = fs.readFileSync(path.join(__dirname, '..', 'garimpoPlataformas.js'), 'utf8');
   assert.ok(front.includes('Nao foi possivel buscar agora'));
-  assert.ok(back.includes('Nao foi possivel buscar agora'));
+  // OS-001A hibrida: backend diferencia sem credenciais / invalidas / indisponivel.
+  assert.ok(back.includes('classificarErroMarketplace'));
 });
