@@ -10,7 +10,7 @@ const motor = require('../precoMotor');
 const fmt = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/a', 'lucas-barbara', 'mercadolivre', 'MLB1'], ['https://s.shopee.com.br/p9', 'lucas-barbara', 'shopee', '9'], ['https://s.shopee.com.br/b', 'mariana', 'shopee', null], ['https://s.shopee.com.br/a', 'mariana', 'shopee', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://meli.la/a', 'lucas-barbara', 'mercadolivre', 'MLB1'], ['https://s.shopee.com.br/p9', 'lucas-barbara', 'shopee', '9', '8'], ['https://s.shopee.com.br/b', 'mariana', 'shopee', '2'], ['https://s.shopee.com.br/a', 'mariana', 'shopee', '1']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor' }); } }
 const loteAtual = require('../loteAtual');
 
 test('centavos inteiros: 67,60 e 1.299,90', () => {
@@ -161,8 +161,8 @@ test('simulacao da fila selecionada: valida pula, invalida nao para', async () =
 
 test('simulacao da fila usa reconfirmacao: preco mudou pula com motivo', async () => {
   const fila = [
-    { marketplace: 'shopee', titulo: 'A', preco: 10, link: 'https://s.shopee.com.br/a', selecionada: true },
-    { marketplace: 'shopee', titulo: 'B', preco: 20, link: 'https://s.shopee.com.br/b', selecionada: true }
+    { marketplace: 'shopee', itemId: '1', titulo: 'A', preco: 10, link: 'https://s.shopee.com.br/a', selecionada: true },
+    { marketplace: 'shopee', itemId: '2', titulo: 'B', preco: 20, link: 'https://s.shopee.com.br/b', selecionada: true }
   ];
   const verificar = async (o) => o.titulo === 'A'
     ? { ok: false, codigo: 'preco_mudou', motivo: 'Preço mudou; precisa de nova aprovação.' }

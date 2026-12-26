@@ -118,6 +118,8 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
   const link = String(d.link || '').trim();
   const usuario = String(d.usuario || '').trim().toLowerCase();
   if (!link || !usuario) return null;
+  // Sem identidade do anuncio nao ha titularidade comprovavel.
+  if (d.itemId == null || String(d.itemId).trim() === '') return null;
   if (!urlMarketplaceAutorizada(link, d.marketplace)) return null;
   const reg = {
     link, usuario, marketplace: d.marketplace || null,
@@ -135,8 +137,16 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
   return salvo;
 }
 function identidadeCompativel(registrado, esperado) {
-  if (registrado == null || registrado === '') return true;
+  // Estrito: identidade ausente em qualquer lado NAO comprova nada.
+  if (registrado == null || registrado === '') return false;
   if (esperado == null || esperado === '') return false;
+  return String(registrado).toUpperCase() === String(esperado).toUpperCase();
+}
+function identidadeOpcionalCompativel(registrado, esperado) {
+  const temReg = registrado != null && registrado !== '';
+  const temEsp = esperado != null && esperado !== '';
+  if (!temReg && !temEsp) return true;
+  if (!temReg || !temEsp) return false;
   return String(registrado).toUpperCase() === String(esperado).toUpperCase();
 }
 async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {
@@ -148,10 +158,9 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   const id = identidade || {};
   // Link registrado para um produto nao serve para outro produto.
   if (!identidadeCompativel(reg.itemId, id.itemId)) return false;
-  if (!identidadeCompativel(reg.shopId, id.shopId)) return false;
-  if (!identidadeCompativel(reg.variacao, id.variacao)) return false;
-  if (reg.vendedor && id.vendedor &&
-      String(reg.vendedor).toLowerCase() !== String(id.vendedor).toLowerCase()) return false;
+  if (!identidadeOpcionalCompativel(reg.shopId, id.shopId)) return false;
+  if (!identidadeOpcionalCompativel(reg.variacao, id.variacao)) return false;
+  if (!identidadeOpcionalCompativel(reg.vendedor, id.vendedor)) return false;
   return true;
 }
 function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
@@ -161,8 +170,9 @@ function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
     try { if (op.comprovarLink(link, usuario, marketplace) === true) return true; } catch (e) {}
   }
   const reg = (op.registro || lerRegistro())[chaveLink(link)];
-  return Boolean(reg && reg.usuario === String(usuario || '').trim().toLowerCase() &&
-    (!marketplace || !reg.marketplace || reg.marketplace === marketplace));
+  return Boolean(reg && reg.itemId != null && String(reg.itemId).trim() !== '' &&
+    reg.usuario === String(usuario || '').trim().toLowerCase() &&
+    marketplace && reg.marketplace === marketplace);
 }
 
 // Etapas formais da oferta.
@@ -185,10 +195,29 @@ function formatarOferta(oferta, usuario) {
 async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
   const aprovada = aprovarOferta(oferta, usuario);
   const snap = aprovada.precoSnapshot;
-  const versao = Number((oferta && oferta.aprovacaoVersao) || 0) + 1;
-  const id = 'apr_' + crypto.createHash('sha256')
+  // Re-salvar oferta inalterada preserva a aprovacao existente (mesmo
+  // id/versao/horario): nao gera nova aprovacao nem nova chave de
+  // idempotencia, o que reabriria duplicidade.
+  const idDeterministico = 'apr_' + crypto.createHash('sha256')
     .update([snap.usuario, snap.marketplace, snap.anuncioId || snap.itemId || '',
-      JSON.stringify(snap), aprovada.mensagemAprovada, versao].join('|')).digest('hex').slice(0, 40);
+      JSON.stringify(snap), aprovada.mensagemAprovada].join('|')).digest('hex').slice(0, 40);
+  const candidatos = [oferta && oferta.aprovacaoId, idDeterministico].filter(Boolean);
+  for (const candidato of candidatos) {
+    let existente = null;
+    try { existente = await registroOperacional.buscarAprovacao(candidato, opcoes); } catch (e) { existente = null; }
+    if (existente && existente.usuario === snap.usuario &&
+        existente.mensagem === aprovada.mensagemAprovada &&
+        JSON.stringify(existente.snapshot) === JSON.stringify(snap)) {
+      aprovada.aprovacaoId = existente.id;
+      aprovada.aprovacaoVersao = existente.versao;
+      aprovada.aprovadoEm = existente.aprovadoEm;
+      aprovada.aprovadoPor = snap.usuario;
+      aprovada.aprovacaoPreservada = true;
+      return aprovada;
+    }
+  }
+  const versao = Number((oferta && oferta.aprovacaoVersao) || 0) + 1;
+  const id = idDeterministico;
   const registro = {
     id, usuario: snap.usuario, marketplace: snap.marketplace,
     itemId: snap.anuncioId || snap.itemId || null,
@@ -247,6 +276,18 @@ function validarAprovacao(oferta) {
 // validado pelo servidor, aprovacao registrada no servidor, titularidade
 // duravel do link vinculada a identidade, reconfirmacao com dados
 // comparaveis (true/ok:true sozinhos NAO bastam) e compararAprovado.
+async function garantirBloqueioGlobal(opcoes) {
+  let bloqueado = false;
+  try { bloqueado = await registroOperacional.bloqueioGlobalAtivo(opcoes || {}); }
+  catch (e) { throw erroCodigo(e.codigo || 'registro_indisponivel', e.message); }
+  if (bloqueado) throw erroCodigo('bloqueio_global_disparos',
+    'Bloqueio global de disparos ativo; nenhum envio real autorizado.');
+  return true;
+}
+async function finalizarReserva(chaveIdempotencia, estado, detalhe, opcoes) {
+  if (!chaveIdempotencia) return null;
+  return registroOperacional.atualizarReserva(chaveIdempotencia, estado, detalhe || {}, opcoes);
+}
 async function autorizarEnvio(opcoes) {
   const op = opcoes || {};
   const oferta = op.oferta || {};
@@ -344,11 +385,22 @@ async function autorizarEnvio(opcoes) {
     (oferta.aprovacaoId ? oferta.aprovacaoId + '|' + String(op.destinoJid || '') : null);
   if (op.simulacao !== true && chaveIdempotencia && op.verificarDuplicidade !== false) {
     try {
-      const anteriores = await registroOperacional.buscarAuditoriaPorChave(chaveIdempotencia, op);
-      const impeditivo = anteriores.find((e) => ['enviada', 'enviando', 'duvidosa'].includes(e.estado));
-      if (impeditivo) {
-        return { ok: false, codigo: impeditivo.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
-          motivo: 'Envio ja registrado como ' + impeditivo.estado + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
+      if (op.reservar === true) {
+        // Reserva atomica: so um concorrente consegue; os demais
+        // bloqueiam aqui, antes de qualquer transporte.
+        const reserva = await registroOperacional.reservarEnvio(
+          { usuario, aprovacaoId: oferta.aprovacaoId || null, destino: op.destinoJid || null, chaveIdempotencia }, op);
+        if (!reserva.reservado) {
+          return { ok: false, codigo: reserva.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
+            motivo: 'Envio ja reservado/registrado como ' + (reserva.estado || 'enviando') + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
+        }
+      } else {
+        const anteriores = await registroOperacional.buscarAuditoriaPorChave(chaveIdempotencia, op);
+        const impeditivo = anteriores.find((e) => ['enviada', 'enviando', 'duvidosa'].includes(e.estado));
+        if (impeditivo) {
+          return { ok: false, codigo: impeditivo.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
+            motivo: 'Envio ja registrado como ' + impeditivo.estado + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
+        }
       }
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
   }
@@ -373,5 +425,7 @@ module.exports = {
   registrarAprovacaoServidor,
   aprovarOferta,
   validarAprovacao,
+  garantirBloqueioGlobal,
+  finalizarReserva,
   autorizarEnvio
 };

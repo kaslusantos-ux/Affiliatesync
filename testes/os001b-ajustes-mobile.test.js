@@ -12,7 +12,7 @@ const motor = require('../precoMotor');
 const formato = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', null], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', null], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', '111', '222'], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890'], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', 'MLB1']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor' }); } }
 const garimpo = require('../garimpoPlataformas');
 const ml = require('../mercadolivreApi');
 
@@ -122,7 +122,7 @@ test('fluxo interface: fila antiga legada -> simulacao mostra mensagem final', a
 test('simulacao: condicionado sem prova pula sem parar o lote', async () => {
   const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', [
     { titulo: 'Sem prova', preco: 10, somentePix: true, link: 'https://meli.la/a', selecionada: true },
-    { titulo: 'Valida', preco: 20, link: 'https://meli.la/b', marketplace: 'mercadolivre', selecionada: true }
+    { titulo: 'Valida', preco: 20, itemId: 'MLB1', link: 'https://meli.la/b', marketplace: 'mercadolivre', selecionada: true }
   ], async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) }))); 
   assert.equal(r.simuladas, 1);
   assert.equal(r.puladas, 1);

@@ -11,7 +11,7 @@ const path = require('node:path');
 const motor = require('../precoMotor');
 const ambiente = require('../ambienteHomologacao');
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
 const ml = require('../mercadolivreApi');
 
 const raiz = path.join(__dirname, '..');

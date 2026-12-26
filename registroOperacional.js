@@ -25,7 +25,7 @@ function arquivoLocal(opcoes) {
 function erroRegistro(mensagem, codigo) {
   const e = new Error(mensagem); e.codigo = codigo || 'registro_indisponivel'; return e;
 }
-async function chamarSupabase(opcoes, caminho, metodo, corpo) {
+async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
   const op = opcoes || {};
   const cfg = configSupabase(op.env);
   if (!cfg) return null;
@@ -38,7 +38,7 @@ async function chamarSupabase(opcoes, caminho, metodo, corpo) {
       headers: {
         apikey: cfg.chave, Authorization: 'Bearer ' + cfg.chave,
         'Content-Type': 'application/json',
-        Prefer: 'return=representation,resolution=merge-duplicates'
+        Prefer: prefer || 'return=representation,resolution=merge-duplicates'
       },
       body: corpo === undefined ? undefined : JSON.stringify(corpo)
     });
@@ -139,6 +139,51 @@ async function buscarAuditoriaPorChave(chaveIdempotencia, opcoes) {
   }
   return lerLocal(opcoes).auditoria.filter((e) => e.chaveIdempotencia === chaveIdempotencia);
 }
+// --- Reserva atomica de envio (anti-duplicidade concorrente) ---
+// id deterministico da chave de idempotencia: o INSERT com
+// ignore-duplicates so cria a reserva para UM concorrente; os demais
+// recebem representacao vazia e sao bloqueados. Local: check+insert
+// sincrono no mesmo processo.
+function idReserva(chave) { return 'res_' + hash(chave); }
+async function reservarEnvio(evento, opcoes) {
+  const chave = evento && evento.chaveIdempotencia;
+  if (!chave) return { reservado: false, estado: null };
+  const reg = { id: idReserva(chave), usuario: evento.usuario || null,
+    aprovacaoId: evento.aprovacaoId || null, destino: evento.destino || null,
+    estado: 'enviando', chaveIdempotencia: chave, detalhe: evento.detalhe || {},
+    criadoEm: new Date().toISOString() };
+  if (configSupabase((opcoes || {}).env)) {
+    const linhas = await chamarSupabase(opcoes, 'envios_auditoria?on_conflict=id', 'POST', {
+      id: reg.id, usuario: reg.usuario, aprovacao_id: reg.aprovacaoId,
+      destino: reg.destino, estado: reg.estado, chave_idempotencia: chave,
+      detalhe: reg.detalhe, criado_em: reg.criadoEm
+    }, 'return=representation,resolution=ignore-duplicates');
+    if (!Array.isArray(linhas) || !linhas.length) {
+      const anteriores = await buscarAuditoriaPorChave(chave, opcoes);
+      const atual = anteriores.find((e) => e.id === reg.id) || anteriores[0];
+      return { reservado: false, estado: atual ? atual.estado : 'enviando', registro: atual || null };
+    }
+    return { reservado: true, estado: 'enviando', registro: reg };
+  }
+  const d = lerLocal(opcoes);
+  const existente = d.auditoria.find((e) => e.id === reg.id || e.chaveIdempotencia === chave);
+  if (existente) return { reservado: false, estado: existente.estado, registro: existente };
+  d.auditoria.push(reg); d.auditoria = d.auditoria.slice(-5000); gravarLocal(opcoes, d);
+  return { reservado: true, estado: 'enviando', registro: reg };
+}
+async function atualizarReserva(chave, estado, detalhe, opcoes) {
+  if (!chave) return null;
+  const id = idReserva(chave);
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'envios_auditoria?id=eq.' + encodeURIComponent(id), 'PATCH',
+      { estado, detalhe: detalhe || {} });
+  } else {
+    const d = lerLocal(opcoes);
+    const reg = d.auditoria.find((e) => e.id === id);
+    if (reg) { reg.estado = estado; reg.detalhe = detalhe || {}; gravarLocal(opcoes, d); return reg; }
+  }
+  return null;
+}
 // --- Bloqueio global de disparos ---
 async function definirBloqueioGlobal(bloqueado, opcoes) {
   const reg = { bloqueado: bloqueado === true, atualizadoEm: new Date().toISOString() };
@@ -164,5 +209,5 @@ async function bloqueioGlobalAtivo(opcoes) {
 
 module.exports = {
   configSupabase, hash, salvarAprovacao, buscarAprovacao, salvarLink, buscarLink,
-  registrarAuditoria, buscarAuditoriaPorChave, definirBloqueioGlobal, bloqueioGlobalAtivo
+  registrarAuditoria, buscarAuditoriaPorChave, reservarEnvio, atualizarReserva, definirBloqueioGlobal, bloqueioGlobalAtivo
 };

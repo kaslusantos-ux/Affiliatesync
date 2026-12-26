@@ -43,6 +43,9 @@ async function atualizarGrupos(u) {
 }
 async function enviar(u, papel, jid, texto, oficial, opcoes) {
   ambienteHomologacao.bloquearEnvioRealSeHomologacao(oficial ? 'meu-whatsapp/oficial' : 'meu-whatsapp/teste');
+  // Bloqueio global vale para TODO transporte real, inclusive teste
+  // com texto nao-oferta e lote multi-grupo (que passa por aqui).
+  await require("./envioSeguro").garantirBloqueioGlobal(opcoes || {});
   u = limpar(u);
   const op = opcoes || {};
   const oferta = op.oferta || (texto && typeof texto === 'object' ? texto : null);
@@ -74,7 +77,7 @@ async function enviar(u, papel, jid, texto, oficial, opcoes) {
     const autorizacao = await envioSeguro.autorizarEnvio({
       usuario: u, oferta, destinoJid: jid, destinosValidos: e.grupos.map((g) => g.id),
       verificar, comprovarLink: op.comprovarLink, registro: op.registroLink,
-      payloadTexto: textoFinal || undefined
+      reservar: true, payloadTexto: textoFinal || undefined
     });
     if (!autorizacao.ok) { const erro = new Error(autorizacao.motivo); erro.codigo = autorizacao.codigo; throw erro; }
     textoFinal = autorizacao.mensagem;
@@ -83,23 +86,18 @@ async function enviar(u, papel, jid, texto, oficial, opcoes) {
   // Auditoria/idempotencia: registra 'enviando' antes; falha de
   // transporte vira 'duvidosa' (sem retentativa automatica).
   const chaveIdempotencia = oferta && oferta.aprovacaoId ? oferta.aprovacaoId + '|' + jid : null;
-  if (pareceOferta && chaveIdempotencia) {
-    await require('./registroOperacional').registrarAuditoria(
-      { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'enviando', chaveIdempotencia });
-  }
+  // Reserva atomica ja feita em autorizarEnvio (estado 'enviando').
   try {
     await e.sock.sendMessage(jid, { text: textoFinal });
   } catch (erroEnvio) {
     if (pareceOferta && chaveIdempotencia) {
-      await require('./registroOperacional').registrarAuditoria(
-        { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'duvidosa', chaveIdempotencia,
-          detalhe: { erro: String(erroEnvio && erroEnvio.message || erroEnvio).slice(0, 160) } }).catch(() => {});
+      await require("./envioSeguro").finalizarReserva(chaveIdempotencia, 'duvidosa',
+        { erro: String(erroEnvio && erroEnvio.message || erroEnvio).slice(0, 160) }).catch(() => {});
     }
     throw erroEnvio;
   }
   if (pareceOferta && chaveIdempotencia) {
-    await require('./registroOperacional').registrarAuditoria(
-      { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'enviada', chaveIdempotencia }).catch(() => {});
+    await require("./envioSeguro").finalizarReserva(chaveIdempotencia, 'enviada', {}).catch(() => {});
   }
   if (!oficial) gravar(u, { testeOk: true, testeEm: new Date().toISOString(), testeGrupo: jid, testeGrupos: [...new Set([...(reg.testeGrupos || []), jid])] });
   return { ok: true, oficial: !!oficial, jid };

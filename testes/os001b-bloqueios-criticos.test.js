@@ -140,7 +140,7 @@ test('P0 links: hostname real, indicador do cliente nao prova titularidade, isol
     { comprovarLink: (l, u, m) => envioSeguro.titularidadeLinkComprovada(l, u, m) });
   assert.equal(r1.simuladas, 0);
   assert.equal(r1.resultados[0].codigo, 'link_afiliado_nao_comprovado');
-  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://s.shopee.com.br/isolamento', usuario: 'mariana', marketplace: 'shopee' });
+  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://s.shopee.com.br/isolamento', usuario: 'mariana', marketplace: 'shopee', itemId: '7' });
   assert.equal(envioSeguro.titularidadeLinkComprovada('https://s.shopee.com.br/isolamento', 'mariana', 'shopee'), true);
   assert.equal(envioSeguro.titularidadeLinkComprovada('https://s.shopee.com.br/isolamento', 'rafael', 'shopee'), false);
 });
