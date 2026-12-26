@@ -119,13 +119,13 @@ async function comServidorSimulado(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'os001a-'));
   const salt = 'saltsimulado'; const hash = crypto.scryptSync('senha-operador-123', salt, 64).toString('hex');
   fs.writeFileSync(path.join(dir, 'contas.json'), JSON.stringify({ mariana: { senhaHash: salt + ':' + hash } }));
-  const porta = 18700 + Math.floor(Math.random() * 200);
+  const porta = await new Promise((resolve, reject) => { const srv = require('net').createServer(); srv.once('error', reject); srv.listen(0, '127.0.0.1', () => { const p = srv.address().port; srv.close(() => resolve(p)); }); });
   const env = Object.assign({}, process.env, { PORT: String(porta), PANEL_PASSWORD: 'senha-admin-simulada', CONTAS_ARQUIVO: path.join(dir, 'contas.json'), HOMOLOGACAO: '1', NODE_ENV: 'test' });
   delete env.SUPABASE_URL; delete env.SUPABASE_SERVICE_ROLE_KEY; delete env.SHOPEE_APP_ID; delete env.SHOPEE_APP_SECRET;
   const proc = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'] });
   const base = 'http://127.0.0.1:' + porta;
   try {
-    for (let i = 0; i < 50; i++) { try { const r = await fetch(base + '/saude'); if (r.ok) break; } catch (e) {} await new Promise((r) => setTimeout(r, 200)); }
+    for (let i = 0; i < 150; i++) { try { const r = await fetch(base + '/saude'); if (r.ok) break; } catch (e) {} await new Promise((r) => setTimeout(r, 200)); }
     async function login(usuario, senha) {
       const r = await fetch(base + '/login', { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ usuario, senha }).toString() });
       const cookie = (r.headers.get('set-cookie') || '').split(';')[0];

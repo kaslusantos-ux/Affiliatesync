@@ -19,7 +19,8 @@
         '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">' +
         '<button type="button" id="btnCarregarSimuladas" class="btn-oficial-grande">Carregar ofertas simuladas em Lotes</button>' +
         '<button type="button" id="btnSimuladaGerador" class="btn-oficial-sec">Abrir simulada no Gerador</button>' +
-        '<button type="button" id="btnSimularLote" class="btn-oficial-grande">Simular lote completo</button></div>' +
+        '<button type="button" id="btnSimularLote" class="btn-oficial-grande">Simular lote completo</button>' +
+        '<button type="button" id="btnSimularFila" class="btn-oficial-grande">Simular fila selecionada</button></div>' +
         '<div id="homologacaoSimulacaoStatus" style="margin-top:8px"></div>';
       main.insertBefore(faixa, main.firstChild);
 
@@ -41,6 +42,21 @@
           .then(function (r) { return r.json(); })
           .then(function (r) {
             if (!r.ok) throw new Error(r.erro || 'Falha na simulação.');
+            var linhas = (r.resultados || []).map(function (x) {
+              return x.status + ' · ' + x.titulo + (x.motivoDetalhe ? ' — ' + x.motivoDetalhe : '');
+            });
+            mostrar(r.mensagem + ' ' + linhas.join(' | '));
+          })
+          .catch(function (e) { mostrar(e.message); });
+      });
+
+
+      el('btnSimularFila').addEventListener('click', function () {
+        mostrar('Simulando a fila selecionada, sem WhatsApp...');
+        fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.erro || 'Falha na simulação da fila.');
             var linhas = (r.resultados || []).map(function (x) {
               return x.status + ' · ' + x.titulo + (x.motivoDetalhe ? ' — ' + x.motivoDetalhe : '');
             });

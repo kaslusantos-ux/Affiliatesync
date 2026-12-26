@@ -43,8 +43,8 @@ test('reconfirmacao do lote limpa De/Por antigos; centavo diferente exige nova a
     imagem: 'https://http2.mlstatic.com/D_NQ_NP_geladeira.jpg',
   }), { textoPuro: true });
   const t = p.text || p.caption || '';
-  assert.match(t, /~De R\$ 4\.230,00~\nPor R\$ 3\.725,90/);
-  assert.equal((t.match(/Por R\$/g) || []).length, 1);
+  assert.match(t, /~De R\$ 4\.230,00~\nPor \*R\$ 3\.725,90\* \(12% OFF\)/);
+  assert.equal((t.match(/Por \*R\$/g) || []).length, 1);
 });
 
 test('OS-001A: De/Por mudou apos aprovacao exige nova aprovacao', async () => {

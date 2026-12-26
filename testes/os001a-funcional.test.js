@@ -43,7 +43,7 @@ test('1. Gerador: fone simulado mantem De R$ 145,00 e Por R$ 67,60', () => {
   const fone = amb.ofertasSimuladas().find((o) => o.marketplace === 'mercadolivre');
   const msg = gerarNoGerador(fone);
   assert.match(msg, /~De R\$ 145,00~/);
-  assert.match(msg, /Por R\$ 67,60/);
+  assert.match(msg, /Por \*R\$ 67,60\*/);
   assert.equal(msg, fone.mensagemPronta);
 });
 
@@ -51,7 +51,7 @@ test('1b. Gerador: Shopee simulada continua somente Por', () => {
   const shopee = amb.ofertasSimuladas().find((o) => o.marketplace === 'shopee' && o.preco > 0);
   const msg = gerarNoGerador({ ...shopee, precoAntigo: 99.9 });
   assert.doesNotMatch(msg, /De R\$/);
-  assert.match(msg, /Por R\$ 39,90/);
+  assert.match(msg, /Por \*R\$ 39,90\*/);
 });
 
 test('2. Lotes Ver mensagem: item simulado tem msg e fallback mensagemPronta', () => {

@@ -9,7 +9,7 @@ let lotePainelRefs=null,lotePainelAlvo=null,lotePainelObservador=null,lotePainel
 async function api(url,metodo,corpo){const r=await fetch(url,{method:metodo||"GET",headers:{"Content-Type":"application/json"},body:corpo?JSON.stringify(corpo):undefined});let d=null;try{d=await r.json();}catch(e){}if(!r.ok||!d||d.ok===false)throw new Error((d&&(d.erro||d.mensagem))||("Erro "+r.status));return d;}
 function modal(titulo,msg){let a=document.getElementById("modal-lote-status");if(a)a.remove();const o=document.createElement("div");o.id="modal-lote-status";o.className="modal-overlay active";o.style.zIndex="9999";o.style.paddingBottom="96px";o.innerHTML='<div class="modal-card"><h3></h3><p class="modal-envio-destino"></p><button class="btn-oficial-grande modal-envio-ok">OK</button></div>';o.querySelector("h3").textContent=titulo;o.querySelector("p").textContent=msg;o.querySelector("button").onclick=function(){o.remove();};document.body.appendChild(o);}
 function nomeDestino(){const st=ultimoStatus||{};const sel=window.__gruposDestinoSelecionados||[];if(sel.length)return sel.map(function(g){return g.nome;}).join(", ");if(st.gruposNomes&&st.gruposNomes.length)return st.gruposNomes.join(", ");if(!st.grupoJid)return"NAO SALVO no servidor";const g=ultimosGrupos.find(function(x){return x.id===st.grupoJid;});return g?g.nome:"salvo no servidor";}
-function resumoLote(){const l=ultimoLote||{};const r=l.resumo||l;const total=r.total||r.quantidade||0;const enviadas=r.enviadas||0;const pendentes=(r.pendentes!==undefined?r.pendentes:Math.max(0,total-enviadas));const erros=r.erros||0;return {total:total,enviadas:enviadas,pendentes:pendentes,erros:erros};}
+function numSeguro(v){const n=Number(v);return Number.isFinite(n)&&n>0?n:0;}function resumoLote(){const l=ultimoLote||{};const r=l.resumo||l;const total=numSeguro(r.total!=null?r.total:(r.totalSelecionado!=null?r.totalSelecionado:r.quantidade));const enviadas=numSeguro(r.enviadas);const pendentes=(r.pendentes!=null?numSeguro(r.pendentes):Math.max(0,total-enviadas));const erros=numSeguro(r.erros);return {total:total,enviadas:enviadas,pendentes:pendentes,erros:erros};}
 function lotePainelEstilo(){
   if(document.getElementById("lote-painel-estilo"))return;
   const css=[
@@ -115,8 +115,8 @@ function lotePainelAtualizarCards(erro){
   refs.intervalo.textContent=(st.intervaloSegundos||120)+"s";
   const prox=st.proximoEnvioEm||st.proximoEnvio||(ultimoLote&&ultimoLote.proximoEnvioEm);
   refs.proximo.textContent=prox?new Date(prox).toLocaleString("pt-BR"):"aguardando clique/sem agendamento";
-  const hoje=st.contadorHoje||0;
-  const limite=st.limiteDiario||100;
+  const hoje=numSeguro(st.contadorHoje!=null?st.contadorHoje:(st.contadorDiario!=null?st.contadorDiario:st.enviadosHoje));
+  const limite=numSeguro(st.limiteDiario)||100;
   const pctHoje=limite>0?Math.min(100,Math.round(hoje/limite*100)):0;
   refs.hoje.textContent=hoje+"/"+limite;
   refs.hojeSub.textContent="enviadas hoje • "+pctHoje+"% do limite";
