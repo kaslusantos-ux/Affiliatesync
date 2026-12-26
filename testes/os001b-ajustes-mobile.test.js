@@ -1,0 +1,134 @@
+'use strict';
+// OS-001B ajustes pos-homologacao mobile: fluxo real Garimpo -> fila
+// persistida -> Lotes -> simulacao, reproduzindo os casos do Lucas
+// (relogio Shopee com faixa; Galaxy A17 ML somente no Pix).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const motor = require('../precoMotor');
+const formato = require('../ofertaFormato');
+const ambiente = require('../ambienteHomologacao');
+const garimpo = require('../garimpoPlataformas');
+const ml = require('../mercadolivreApi');
+
+const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+
+function extrairFuncao(nome) {
+  const i = indexHtml.indexOf('function ' + nome);
+  assert.ok(i >= 0, nome + ' existe no front');
+  let profundidade = 0, fim = -1;
+  for (let j = indexHtml.indexOf('{', i); j < indexHtml.length; j++) {
+    if (indexHtml[j] === '{') profundidade++;
+    else if (indexHtml[j] === '}') { profundidade--; if (!profundidade) { fim = j + 1; break; } }
+  }
+  return eval('(' + indexHtml.slice(i, fim) + ')');
+}
+
+const relogio = {
+  productName: 'Relógio digital', price: 13.99, priceMin: 13.99, priceMax: 28.99,
+  itemId: 111, shopId: 222, offerLink: 'https://s.shopee.com.br/relogio'
+};
+const galaxy = {
+  titulo: 'Samsung Galaxy A17', marketplace: 'mercadolivre', preco: 920.55,
+  precoAntigo: 1499, percentualOff: 38, percentualComprovado: true,
+  condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, fonte: 'pagina-ml' },
+  precoAlternativo: 969, link: 'https://meli.la/galaxy', itemId: 'MLB1234567890'
+};
+
+test('front: limparMensagemOferta nao gera Por apenas; faixa vira A partir de', () => {
+  const limpar = extrairFuncao('limparMensagemOferta');
+  const msg = limpar('🔥 Relógio digital\nPor R$ 13,99\nhttps://s.shopee.com.br/relogio', relogio);
+  assert.match(msg, /A partir de \*R\$ 13,99\*/);
+  assert.doesNotMatch(msg, /Por apenas/);
+  assert.doesNotMatch(msg, /🔥/);
+});
+
+test('front: limparMensagemOferta preserva Pix, alternativo e percentual', () => {
+  const limpar = extrairFuncao('limparMensagemOferta');
+  const msg = limpar('Samsung Galaxy A17\nDe R$ 1.499,00\nPor apenas: *R$ 920,55!*\nhttps://meli.la/galaxy', galaxy);
+  assert.match(msg, /~De R\$ 1\.499,00~/);
+  assert.match(msg, /Por \*R\$ 920,55\* \(38% OFF\) no Pix/);
+  assert.match(msg, /ou R\$ 969,00 nos demais meios/);
+  assert.doesNotMatch(msg, /Por apenas/);
+});
+
+test('front: fila antiga nao e reescrita em silencio no cache', () => {
+  assert.doesNotMatch(indexHtml, /fila\.forEach\(function\(it\)\{if\(it\.msg\)\{var novo=limparMensagemOferta/);
+  assert.match(indexHtml, /nao e reescrita em silencio no cache/);
+});
+
+test('front: whatsappAutoOfertasSelecionadas preserva faixa e Pix ate Lotes', () => {
+  const i = indexHtml.indexOf('function whatsappAutoOfertasSelecionadas');
+  const trecho = indexHtml.slice(i, i + 1400);
+  for (const campo of ['priceMin', 'priceMax', 'condicaoPagamento', 'precoAlternativo', 'precoAntigo']) {
+    assert.ok(trecho.includes(campo), campo);
+  }
+});
+
+test('garimpo norm: faixa Shopee sobrevive com mensagem A partir de', () => {
+  const r = garimpo.norm({ nome: 'Relógio digital', preco: 13.99, priceMin: 13.99, priceMax: 28.99, itemId: 111, shopId: 222, link: 'https://s.shopee.com.br/relogio' }, 'shopee');
+  assert.equal(r.priceMax, 28.99);
+  assert.match(r.mensagemPronta, /A partir de \*R\$ 13,99\*/);
+  assert.equal(r.precoSnapshot.tipoPreco, 'a_partir_de');
+});
+
+test('ML html: Pix, alternativo, De e percentual da pagina exata', () => {
+  const html = '<s class="andes-money-amount--previous"><span class="andes-money-amount__fraction">1.499</span>' +
+    '<span class="andes-money-amount__cents">00</span></s>' +
+    '<span class="andes-money-amount__fraction">920</span><span class="andes-money-amount__cents">55</span>' +
+    ' 38% OFF R$ 920,55 no Pix ou R$ 969,00 nos demais meios de pagamento';
+  const r = ml.extrairPrecosMlHtml(html);
+  assert.equal(r.preco, 920.55);
+  assert.equal(r.precoAntigo, 1499);
+  assert.equal(r.condicaoPagamento.tipo, 'pix');
+  assert.equal(r.precoAlternativo, 969);
+  assert.equal(r.percentualOff, 38);
+});
+
+test('motor: preco condicionado sem condicao comprovada bloqueia', () => {
+  const snap = motor.normalizarOferta({ titulo: 'X', preco: 920.55, somentePix: true, linkAfiliado: 'https://meli.la/x' });
+  assert.equal(snap.erroPreco, 'condicao_pagamento_nao_comprovada');
+  assert.doesNotMatch(motor.montarMensagem(snap), /920/);
+});
+
+test('motor: mudanca de condicao/alternativo exige nova aprovacao', () => {
+  const aprovado = motor.normalizarOferta(galaxy);
+  const atual = motor.normalizarOferta(Object.assign({}, galaxy, { precoAlternativo: 979, condicaoPagamento: { tipo: 'pix', precoAlternativo: 979 } }));
+  const cmp = motor.compararAprovado(aprovado, atual);
+  assert.equal(cmp.exigeNovaAprovacao, true);
+  assert.ok(cmp.divergencias.includes('preco_alternativo'));
+});
+
+test('fluxo interface: fila antiga legada -> simulacao mostra mensagem final', async () => {
+  const filaAntiga = [
+    { p: relogio, msg: '*Relógio digital*\n\nPor apenas: *R$ 13,99!*\n\nhttps://s.shopee.com.br/relogio', selecionada: true },
+    { p: Object.assign({}, galaxy, { productName: galaxy.titulo }), msg: '*Samsung Galaxy A17*\n\nPor apenas: *R$ 920,55!*\n\nhttps://meli.la/galaxy', selecionada: true }
+  ];
+  const r = await ambiente.simularFilaSelecionada('lucas-barbara', filaAntiga, async () => ({ ok: true }));
+  assert.equal(r.simuladas, 2);
+  assert.match(r.resultados[0].mensagemFinal, /A partir de \*R\$ 13,99\*/);
+  assert.match(r.resultados[1].mensagemFinal, /Por \*R\$ 920,55\* \(38% OFF\) no Pix/);
+  assert.match(r.resultados[1].mensagemFinal, /ou R\$ 969,00/);
+  assert.equal(r.resultados[0].formatoAlterado, true);
+  assert.match(r.resultados[0].mensagemAnterior, /Por apenas/);
+  for (const x of r.resultados) assert.doesNotMatch(x.mensagemFinal, /Por apenas/);
+});
+
+test('simulacao: condicionado sem prova pula sem parar o lote', async () => {
+  const r = await ambiente.simularFilaSelecionada('lucas-barbara', [
+    { titulo: 'Sem prova', preco: 10, somentePix: true, link: 'https://meli.la/a' },
+    { titulo: 'Valida', preco: 20, link: 'https://meli.la/b', marketplace: 'mercadolivre' }
+  ], async () => ({ ok: true }));
+  assert.equal(r.simuladas, 1);
+  assert.equal(r.puladas, 1);
+});
+
+test('formatador central: texto legado com Pix nao perde a condicao', () => {
+  const msg = formato.formatarMensagemOferta(
+    '*Samsung Galaxy A17*\n\n~De R$ 1.499,00~\nPor apenas: *R$ 920,55!* no Pix\nou R$ 969,00 nos demais meios\n\nhttps://meli.la/galaxy',
+    { marketplace: 'mercadolivre' });
+  assert.match(msg, /Por \*R\$ 920,55\*.*no Pix/);
+  assert.match(msg, /ou R\$ 969,00/);
+  assert.doesNotMatch(msg, /Por apenas/);
+});

@@ -5,6 +5,21 @@
   'use strict';
   function el(id) { return document.getElementById(id); }
   function mostrar(texto) { var s = el('homologacaoSimulacaoStatus'); if (s) s.textContent = texto; }
+  function escapar(t) { return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function mostrarResultados(r) {
+    var s = el('homologacaoSimulacaoStatus'); if (!s) return;
+    var html = '<p>' + escapar(r.mensagem) + '</p>';
+    (r.resultados || []).forEach(function (x) {
+      html += '<p><strong>' + escapar(x.status) + ' · ' + escapar(x.titulo) + '</strong>' +
+        (x.motivoDetalhe ? ' — ' + escapar(x.motivoDetalhe) : '') + '</p>';
+      if (x.mensagemFinal) {
+        html += '<p>Mensagem final completa' + (x.formatoAlterado ? ' (formato atualizado: confira e aprove de novo)' : '') +
+          ':</p><pre style="white-space:pre-wrap;background:rgba(0,0,0,.35);padding:10px;border-radius:10px">' +
+          escapar(x.mensagemFinal) + '</pre>';
+      }
+    });
+    s.innerHTML = html;
+  }
   fetch('/api/homologacao/status', { credentials: 'same-origin' })
     .then(function (r) { return r.json(); })
     .then(function (d) {
@@ -42,10 +57,7 @@
           .then(function (r) { return r.json(); })
           .then(function (r) {
             if (!r.ok) throw new Error(r.erro || 'Falha na simulação.');
-            var linhas = (r.resultados || []).map(function (x) {
-              return x.status + ' · ' + x.titulo + (x.motivoDetalhe ? ' — ' + x.motivoDetalhe : '');
-            });
-            mostrar(r.mensagem + ' ' + linhas.join(' | '));
+            mostrarResultados(r);
           })
           .catch(function (e) { mostrar(e.message); });
       });
@@ -53,14 +65,11 @@
 
       el('btnSimularFila').addEventListener('click', function () {
         mostrar('Simulando a fila selecionada, sem WhatsApp...');
-        fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+        fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ofertas: (window.whatsappAutoOfertasSelecionadas ? window.whatsappAutoOfertasSelecionadas() : []) }) })
           .then(function (r) { return r.json(); })
           .then(function (r) {
             if (!r.ok) throw new Error(r.erro || 'Falha na simulação da fila.');
-            var linhas = (r.resultados || []).map(function (x) {
-              return x.status + ' · ' + x.titulo + (x.motivoDetalhe ? ' — ' + x.motivoDetalhe : '');
-            });
-            mostrar(r.mensagem + ' ' + linhas.join(' | '));
+            mostrarResultados(r);
           })
           .catch(function (e) { mostrar(e.message); });
       });

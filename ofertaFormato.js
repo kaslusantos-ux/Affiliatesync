@@ -24,7 +24,7 @@ function tituloSemPreco(linha) {
 function analisarTexto(texto) {
   const bruto = String(texto || '').trim();
   const link = linkOriginalDe(bruto, null);
-  let titulo = '', de = null, por = null, aPartirDe = null, percentual = null;
+  let titulo = '', de = null, por = null, aPartirDe = null, percentual = null, condicaoPix = false, alternativo = null;
   const extras = [];
   for (const linhaBruta of bruto.split('\n')) {
     const linha = motor.semEmoji(linhaBruta.replace(/https?:\/\/[^\s)]+/g, '').replace(/\s{2,}/g, ' '));
@@ -40,7 +40,14 @@ function analisarTexto(texto) {
     const mPartir = limpa.match(/^a partir de:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);
     if (mPartir) { if (aPartirDe == null) aPartirDe = motor.parseCentavos(mPartir[1]); continue; }
     const mPor = limpa.match(/^por(?:\s+apenas)?:?\s*R\$\s*([\d.]+(?:,\d{2})?)/i);
-    if (mPor) { if (por == null) por = motor.parseCentavos(mPor[1]); continue; }
+    if (mPor) { if (por == null) por = motor.parseCentavos(mPor[1]); if (/\bpix\b/i.test(limpa)) condicaoPix = true; continue; }
+    const mAlt = limpa.match(/^ou\s+R\$\s*([\d.]+(?:,\d{2})?)/i);
+    if (mAlt) { if (alternativo == null) alternativo = motor.parseCentavos(mAlt[1]); continue; }
+    if (/\bpix\b/i.test(limpa) && /R\$/.test(limpa)) {
+      const mPix = limpa.match(/R\$\s*([\d.]+(?:,\d{2})?)/);
+      if (mPix && por == null) por = motor.parseCentavos(mPix[1]);
+      condicaoPix = true; continue;
+    }
     if (/cupom|pix|boleto|parcela|cartão|cartao|frete|economize|sem juros/i.test(linha)) {
       if (!extras.includes(linha)) extras.push(linha);
       continue;
@@ -59,7 +66,7 @@ function analisarTexto(texto) {
     if (!titulo) { titulo = motor.semEmoji(linha.replace(/^[^\p{L}\p{N}*]+/u, '').replace(/[*_]/g, '')); continue; }
     if (!extras.includes(linha)) extras.push(linha);
   }
-  return { titulo, deCentavos: de, porCentavos: por, aPartirDeCentavos: aPartirDe, percentual, extras, link };
+  return { titulo, deCentavos: de, porCentavos: por, aPartirDeCentavos: aPartirDe, percentual, condicaoPix, alternativoCentavos: alternativo, extras, link };
 }
 
 function formatarMensagemOferta(texto, opcoes) {
@@ -94,6 +101,10 @@ function formatarMensagemOferta(texto, opcoes) {
     oferta.percentualOff = analise.percentual;
     oferta.percentualComprovado = true;
   }
+  if (!oferta.condicaoPagamento && analise.condicaoPix) {
+    oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-oferta',
+      precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo };
+  }
   oferta.linkAfiliado = link || oferta.linkAfiliado;
   const snapshot = motor.normalizarOferta(oferta);
   if (!snapshot.precoCentavos && !link) return bruto;
@@ -105,7 +116,10 @@ function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
   const link = linkOriginalDe(oferta.msg || oferta.mensagemPronta || oferta.mensagemPreview || oferta.mensagem || oferta.texto || oferta.caption || '', oferta.link || oferta.url || oferta.linkAfiliado);
   for (const campo of ['titulo', 'nome']) { const semPreco = typeof oferta[campo] === 'string' ? tituloSemPreco(oferta[campo]) : null; if (semPreco) oferta[campo] = semPreco.titulo; }
-  const opcoes = Object.assign({}, oferta, { linkOriginal: link });
+  const aninhado = (oferta.p && typeof oferta.p === 'object') ? oferta.p
+    : (oferta.oferta && typeof oferta.oferta === 'object') ? oferta.oferta : {};
+  const opcoes = Object.assign({}, aninhado, oferta, { linkOriginal: link });
+  if (!opcoes.titulo && aninhado.productName) opcoes.titulo = aninhado.productName;
   let mensagem = null;
   for (const campo of ['msg', 'mensagemPronta', 'mensagemPreview', 'mensagem', 'texto', 'caption']) {
     if (typeof oferta[campo] === 'string' && oferta[campo].trim()) {
@@ -121,7 +135,7 @@ function aplicarFormatoOferta(oferta) {
   if (mensagem != null) {
     // Snapshot + mensagem aprovada: disparo regenera os mesmos bytes
     // enquanto preco/identidade/link nao mudarem (compararAprovado).
-    oferta.precoSnapshot = motor.normalizarOferta(Object.assign({}, oferta, { linkAfiliado: link || oferta.linkAfiliado }));
+    oferta.precoSnapshot = motor.normalizarOferta(Object.assign({}, opcoes, { linkAfiliado: link || oferta.linkAfiliado }));
     oferta.mensagemAprovada = mensagem;
   }
   return oferta;

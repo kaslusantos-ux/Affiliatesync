@@ -19,3 +19,22 @@ try{buscar=buscarLinkMl;norm=normLinkMl;registrarRotas=module.exports.registrarR
 
 /* PR30 faixa variacoes: priceMin!=priceMax => Por minimo, sem De */
 ;(function(){function aplicarFaixa(p){if(!p||typeof p!=='object')return p;var mn=Number(p.priceMin||p.precoMin||p.price_min||p.preco_minimo||0);var mx=Number(p.priceMax||p.precoMax||p.price_max||p.preco_maximo||0);if(mn>0&&mx>0&&Math.abs(mx-mn)>0.005){p.faixaPreco=true;p.preco=mn;p.price=mn;p.precoOriginal=null;p.precoAntigo=null;p.originalPrice=null;if(typeof p.mensagem==='string')p.mensagem=p.mensagem.replace(/~De\s+R\$\s*[0-9.]+,[0-9]{2}~\n?/gi,'').replace(/\n{3,}/g,'\n\n');console.log('[faixa-pr30] sem De min='+mn+' max='+mx);}return p;}module.exports.__aplicarFaixaPr30=aplicarFaixa;var normBaseFaixa=module.exports.norm;if(typeof normBaseFaixa==='function')module.exports.norm=function(p,plat){var bruto=Object.assign({},p);var r=normBaseFaixa(p,plat);if(r&&typeof r==='object'){r.priceMin=bruto.priceMin||bruto.precoMin||bruto.price_min;r.priceMax=bruto.priceMax||bruto.precoMax||bruto.price_max;}return aplicarFaixa(r);}; var buscarBaseFaixa=module.exports.buscar;if(typeof buscarBaseFaixa==='function')module.exports.buscar=async function(){var r=await buscarBaseFaixa.apply(this,arguments);try{if(r&&Array.isArray(r.produtos))r.produtos=r.produtos.map(aplicarFaixa);}catch(e){}return r;};})();
+
+/* OS-001B ajustes mobile: norm preserva faixa, condicao de pagamento,
+   preco alternativo e identidade; mensagem reconstruida pelo motor. */
+;(function(){var normBase=module.exports.norm;module.exports.norm=function(p,plat){
+  var r=normBase(p,plat); if(!r||typeof r!=='object')return r;
+  p=p||{};
+  ['priceMin','priceMax','precoMin','precoMax','itemId','shopId','variacaoId','modelId',
+   'condicaoPagamento','precoAlternativo','percentualOff','percentualComprovado','fontePreco'
+  ].forEach(function(k){ if(r[k]==null&&p[k]!=null)r[k]=p[k]; });
+  var mn=Number(r.priceMin||r.precoMin||0), mx=Number(r.priceMax||r.precoMax||0);
+  if(mn>0&&mx>mn&&!(r.variacaoId||r.modelId)){ r.faixaPreco=true; r.tipoPreco='a_partir_de'; r.preco=mn; r.price=mn; r.precoAntigo=null; r.precoOriginal=null; }
+  try{
+    var f=require('./ofertaFormato');
+    var oferta=Object.assign({},r,{titulo:r.titulo||r.nome||r.productName,linkAfiliado:r.linkAfiliado||r.link||r.productLink,marketplace:plat||r.marketplace||r.plataforma});
+    f.aplicarFormatoOferta(oferta);
+    if(oferta.mensagemAprovada){ r.mensagemPronta=oferta.mensagemAprovada; r.mensagemPreview=oferta.mensagemAprovada; r.msg=oferta.mensagemAprovada; r.precoSnapshot=oferta.precoSnapshot; }
+  }catch(e){}
+  return r;
+}; try{norm=module.exports.norm;}catch(e){}})();

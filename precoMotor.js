@@ -92,6 +92,42 @@ function percentualComprovado(oferta) {
   return provado ? Math.round(n) : null;
 }
 
+// Condicao de pagamento (ex.: preco somente no Pix). Preco condicionado
+// sem condicao comprovada bloqueia a oferta: nunca divulgar sem informar.
+function condicaoPagamentoDaOferta(oferta, precoCentavos) {
+  const bruto = primeiro(oferta, ['condicaoPagamento', 'condicaoPreco', 'paymentCondition']);
+  let tipo = null, fonte = null, alternativo = null;
+  if (bruto && typeof bruto === 'object') {
+    tipo = bruto.tipo || bruto.type || bruto.meio || null;
+    fonte = bruto.fonte || bruto.source || null;
+    alternativo = parseCentavos(bruto.precoAlternativoCentavos != null ? bruto.precoAlternativoCentavos / 100 : (bruto.precoAlternativo != null ? bruto.precoAlternativo : bruto.alternativo));
+  } else if (typeof bruto === 'string' && bruto.trim()) {
+    tipo = bruto.trim();
+  }
+  if (!tipo) tipo = primeiro(oferta, ['condicaoPagamentoTipo', 'meioPagamentoPreco', 'precoCondicao']);
+  if (!fonte) fonte = primeiro(oferta, ['fonteCondicaoPagamento', 'condicaoPagamentoFonte']);
+  if (alternativo == null) {
+    const altCent = primeiro(oferta, ['precoAlternativoCentavos']);
+    alternativo = altCent != null ? parseCentavos(Number(altCent) / 100)
+      : parseCentavos(primeiro(oferta, ['precoAlternativo', 'precoSemPix', 'precoOutrosMeios', 'precoCartao']));
+  }
+  const indicadoCondicionado = oferta.precoCondicionado === true || oferta.somentePix === true ||
+    oferta.precoSomentePix === true || /pix/i.test(String(tipo || ''));
+  if (!tipo && !indicadoCondicionado) return { condicao: null, erro: null };
+  const rotulo = /pix/i.test(String(tipo || '')) ? 'Pix' : (tipo ? semEmoji(String(tipo)) : null);
+  if (!rotulo || precoCentavos == null) return { condicao: null, erro: 'condicao_pagamento_nao_comprovada' };
+  return {
+    condicao: {
+      tipo: rotulo.toLowerCase() === 'pix' ? 'pix' : rotulo,
+      rotulo,
+      precoCentavos,
+      precoAlternativoCentavos: alternativo != null && alternativo !== precoCentavos ? alternativo : null,
+      fonte: fonte || null
+    },
+    erro: null
+  };
+}
+
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
   const opts = opcoes || {};
@@ -130,14 +166,16 @@ function normalizarOferta(ofertaEntrada, opcoes) {
 
   let percentualOff = null;
   if (tipoPreco === 'por' && precoCentavos != null) {
-    if (precoOriginalCentavos != null) {
+    // Percentual comprovado pela plataforma manda sobre o calculado
+    // (ex.: ML exibe 38% OFF onde o calculo arredondaria 39%).
+    percentualOff = percentualComprovado(oferta);
+    if (percentualOff == null && precoOriginalCentavos != null) {
       percentualOff = Math.round((1 - precoCentavos / precoOriginalCentavos) * 100);
       if (percentualOff <= 0 || percentualOff >= 100) percentualOff = null;
-    } else {
-      percentualOff = percentualComprovado(oferta);
     }
   }
 
+  const condicaoInfo = condicaoPagamentoDaOferta(oferta, precoCentavos);
   const cupomBruto = primeiro(oferta, ['cupom', 'cupomCodigo', 'coupon']);
   const cupom = cupomBruto && !/^(nenhum|sem cupom)$/i.test(String(cupomBruto).trim())
     ? semEmoji(String(cupomBruto).replace(/^cupom:?\s*/i, '')) : null;
@@ -155,6 +193,9 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     faixaCentavos: temFaixa ? { min: faixaMin, max: faixaMax } : null,
     tipoPreco,
     percentualOff,
+    condicaoPagamento: condicaoInfo.condicao,
+    precoAlternativoCentavos: condicaoInfo.condicao ? condicaoInfo.condicao.precoAlternativoCentavos : null,
+    erroPreco: condicaoInfo.erro,
     cupom: cupom || null,
     fonte: primeiro(oferta, ['fontePreco', 'fonte', 'origemPreco']) || opts.fonte || null,
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
@@ -172,15 +213,19 @@ function montarMensagem(snapshotEntrada, extras) {
   if (s.precoOriginalCentavos != null && s.precoCentavos != null && s.precoOriginalCentavos > s.precoCentavos) {
     precos.push('~De ' + formatarCentavos(s.precoOriginalCentavos) + '~');
   }
-  if (s.precoCentavos != null) {
+  if (s.precoCentavos != null && !s.erroPreco) {
     const rotulo = s.tipoPreco === 'a_partir_de' ? 'A partir de' : 'Por';
     const pct = s.percentualOff ? ' (' + s.percentualOff + '% OFF)' : '';
-    precos.push(rotulo + ' *' + formatarCentavos(s.precoCentavos) + '*' + pct);
+    const cond = s.condicaoPagamento ? ' no ' + s.condicaoPagamento.rotulo : '';
+    precos.push(rotulo + ' *' + formatarCentavos(s.precoCentavos) + '*' + pct + cond);
+    if (s.condicaoPagamento && s.precoAlternativoCentavos != null) {
+      precos.push('ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' nos demais meios de pagamento');
+    }
   }
   if (precos.length) partes.push(precos.join('\n'));
   const extrasLimpos = (Array.isArray(extras) ? extras : [])
     .map((e) => semEmoji(e))
-    .filter((e) => e && !/por apenas|#publicidade|link de afiliado/i.test(e));
+    .filter((e) => e && !/por apenas|#publicidade|link de afiliado/i.test(e) && !(s.condicaoPagamento && /pix/i.test(e)));
   if (s.cupom && !extrasLimpos.some((e) => /cupom/i.test(e))) extrasLimpos.push('Cupom: ' + s.cupom);
   if (extrasLimpos.length) partes.push(extrasLimpos.join('\n'));
   if (s.linkAfiliado) partes.push(s.linkAfiliado);
@@ -200,6 +245,11 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   else if (a.precoCentavos !== b.precoCentavos) divergencias.push('preco');
   if ((a.precoOriginalCentavos || null) !== (b.precoOriginalCentavos || null)) divergencias.push('preco_original');
   if (a.tipoPreco !== b.tipoPreco) divergencias.push('tipo_preco');
+  const condA = a.condicaoPagamento ? a.condicaoPagamento.tipo : null;
+  const condB = b.condicaoPagamento ? b.condicaoPagamento.tipo : null;
+  if (condA !== condB) divergencias.push('condicao_pagamento');
+  if ((a.precoAlternativoCentavos || null) !== (b.precoAlternativoCentavos || null)) divergencias.push('preco_alternativo');
+  if (a.erroPreco || b.erroPreco) divergencias.push('condicao_pagamento_nao_comprovada');
   if (a.linkAfiliado && b.linkAfiliado && a.linkAfiliado !== b.linkAfiliado) divergencias.push('link');
   return {
     ok: divergencias.length === 0,

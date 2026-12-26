@@ -614,6 +614,13 @@ instalar();var timer=setInterval(instalar,1000);if(timer&&timer.unref)timer.unre
     o.preco=por; o.precoAtual=por; o.precoPor=por;
     if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
     else{ o.precoAntigo=null; o.precoOriginal=null; }
+    // OS-001B: condicao de pagamento reconfirmada junto com o preco.
+    var condAprovada=o.condicaoPagamento&&(o.condicaoPagamento.tipo||o.condicaoPagamento);
+    var condAtual=produto&&produto.condicaoPagamento&&(produto.condicaoPagamento.tipo||produto.condicaoPagamento);
+    if(String(condAprovada||'')!==String(condAtual||'')) throw new Error('A condição de pagamento mudou desde a aprovação; precisa de nova aprovação.');
+    o.condicaoPagamento=(produto&&produto.condicaoPagamento)||null;
+    o.precoAlternativo=(produto&&produto.precoAlternativo)||null;
+    if(produto&&produto.percentualOff){o.percentualOff=produto.percentualOff;o.percentualComprovado=true;}
     var cupom=String(o.cupom||o.codigoCupom||o.coupon||'').trim();
     if(/^(nenhum|sem cupom)$/i.test(cupom))cupom='';
     if(!cupom){var mc=String(o.mensagemPronta||o.mensagem||o.mensagemPreview||o.texto||'').match(/^[ \t]*Cupom:[ \t]*([A-Za-z0-9_-]+)[ \t]*$/im);if(mc&&!/^(nenhum|sem)$/i.test(mc[1]))cupom=mc[1];}

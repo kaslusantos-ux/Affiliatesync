@@ -118,8 +118,15 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
   const loteEstado = require('./loteEstado');
   const ofertaFormato = require('./ofertaFormato');
   const lista = (Array.isArray(ofertas) ? ofertas : []).map((o) => {
-    const base = (o && (o.p || o.oferta)) || o || {};
-    return Object.assign({}, base, o && o.msg && !base.msg ? { msg: o.msg } : {}, { _usuario: usuario || base._usuario || 'homologacao' });
+    const base = (o && (o.p || o.oferta)) || {};
+    // Fila antiga {p,msg}: campos do produto (faixa, Pix, identidade)
+    // sobrevivem; msg persistida entra como mensagem anterior, sem
+    // reescrita silenciosa fora da simulacao.
+    const mesclada = Object.assign({}, base, o || {}, { _usuario: usuario || base._usuario || 'homologacao' });
+    delete mesclada.p; delete mesclada.oferta;
+    if (!mesclada.titulo && base.productName) mesclada.titulo = base.productName;
+    mesclada.__mensagemAnterior = (o && o.msg) || base.msg || null;
+    return mesclada;
   });
   const itens = lista.map((o, i) => ({ id: 'simulacao-fila:' + i + ':' + String(o.id || o.itemId || o.link || o.titulo || i), oferta: o }));
   const repo = {
@@ -134,6 +141,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
     itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
     aguardar: async () => {},
     antesDeEnviar: async (item) => {
+      const snapPre = require('./precoMotor').normalizarOferta(item.oferta);
+      if (snapPre.erroPreco) return { ok: false, codigo: snapPre.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
       if (typeof verificar === 'function') {
         try {
           const r = await verificar(item.oferta);
@@ -144,6 +153,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
         }
       }
       const snap = require('./precoMotor').normalizarOferta(item.oferta);
+      if (snap.erroPreco) return { ok: false, codigo: snap.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
       return snap.precoCentavos != null
         ? { ok: true }
         : { ok: false, codigo: 'sem_preco_confirmado', motivo: 'Oferta sem preço confirmado; pulada sem interromper o lote.' };
@@ -155,14 +165,23 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
     }
   });
   const porId = new Map(itens.map((i) => [i.id, i.oferta]));
-  const resultados = saida.resultados.map((r) => ({
-    titulo: (porId.get(r.id) || {}).titulo || (porId.get(r.id) || {}).nome || '',
-    status: r.pulada ? 'preco_nao_confirmado' : r.status,
-    pulada: Boolean(r.pulada),
-    motivo: r.motivo,
-    motivoDetalhe: r.motivoDetalhe,
-    payload: r.payload || null
-  }));
+  const resultados = saida.resultados.map((r) => {
+    const oferta = porId.get(r.id) || {};
+    const mensagemFinal = (r.payload && (r.payload.text || r.payload.caption)) || null;
+    return {
+      titulo: oferta.titulo || oferta.nome || oferta.productName || '',
+      status: r.pulada ? 'preco_nao_confirmado' : r.status,
+      pulada: Boolean(r.pulada),
+      motivo: r.motivo,
+      motivoDetalhe: r.motivoDetalhe,
+      payload: r.payload || null,
+      // Mensagem final completa para comparar com a previa; oferta
+      // antiga alterada pelo novo padrao exige nova aprovacao.
+      mensagemFinal,
+      mensagemAnterior: oferta.__mensagemAnterior || null,
+      formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
+    };
+  });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
   return { ok: true, simulacao: true, filaSelecionada: true, simuladas, puladas, resultados,
