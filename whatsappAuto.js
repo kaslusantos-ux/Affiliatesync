@@ -13,7 +13,7 @@ const ofertaFormato = require('./ofertaFormato');
 const alertasAcesso = require('./alertasAcesso');
 const ambienteHomologacao = require('./ambienteHomologacao');
 
-const DIR = path.join(__dirname, '.whatsapp-auto');
+const DIR = process.env.WHATSAPP_AUTO_DIR || path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
 const ARQ_CONFIG = path.join(DIR, 'config.json');
 const ARQ_LOG = path.join(DIR, 'log.json');
@@ -46,7 +46,17 @@ function registrarLog(entrada) {
 }
 function hojeLocal() { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
 function enviadosHoje() {
-  return lerLog().filter(function (e) { return e.modo === 'real' && (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') && String(e.em).slice(0, 10) === hojeLocal(); }).length;
+  // Contador pelo desfecho final de cada item (ultimo estado por chave),
+  // nao por cada linha do log: bloqueado/falha previa nao consome limite.
+  const ultimoPorChave = {};
+  lerLog().forEach(function (e) {
+    if (e.modo !== 'real' || !e.chave) return;
+    if (!(e.chave in ultimoPorChave)) ultimoPorChave[e.chave] = e;
+  });
+  return Object.values(ultimoPorChave).filter(function (e) {
+    return (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') &&
+      String(e.em).slice(0, 10) === hojeLocal();
+  }).length;
 }
 function mensagemLimpa(msg) {
   const texto = String(msg || '').replace(/Vem[ ]*Descontinho[ ]*A./gi, 'Descontinhos da Babi').split('\n').map(function (l) { return l.trim(); }).filter(Boolean).join('\n\n');
@@ -54,8 +64,18 @@ function mensagemLimpa(msg) {
   const semLinhaFinal = texto.split('\n').filter(function (l) { return l.trim() !== LINHA_FINAL_OFERTA; }).join('\n');
   return semLinhaFinal.replace(/\n+$/, '') + '\n\n' + LINHA_FINAL_OFERTA;
 }
-function chaveDedupe(modo, grupoJid, oferta) {
-  return crypto.createHash('sha256').update([modo, grupoJid, oferta.titulo || '', oferta.link || ''].join('|')).digest('hex');
+// Idempotencia do item do lote: usuario + aprovacao + destino efetivo,
+// em namespace novo (os001c:) para nenhuma chave legada titulo/link
+// bloquear aprovacao nova, outro destino ou outra conta. Sem aprovacao
+// o item nasce bloqueavel pela autorizacao, sem colidir com enviados.
+function chaveItemLote(modo, usuario, destinoJid, oferta) {
+  const o = oferta || {};
+  const identidade = o.aprovacaoId
+    ? 'aprovacao:' + o.aprovacaoId
+    : 'sem-aprovacao:' + String((o.precoSnapshot && o.precoSnapshot.linkAfiliado) || o.linkAfiliado || o.link || '') +
+      '|' + String(o.titulo || '');
+  return 'os001c:' + crypto.createHash('sha256')
+    .update([modo, usuario || '', destinoJid || '', identidade].join('|')).digest('hex');
 }
 function marcarDuvidosas(){const log=lerLog();let mudou=false;log.forEach(function(e){if(e.status==='enviando'){e.status='duvidosa';mudou=true;}});if(mudou)gravarJson(ARQ_LOG,log);}
 marcarDuvidosas();
@@ -269,21 +289,43 @@ async function salvarConfigRemota(cfg) {
 }
 
 // Reserva local: mesma interface, sobre log.json. So sem Supabase.
-function repositorioLocal(cfg, modo, itens) {
+// Estado do item e o ULTIMO registro da chave; destino registrado e o
+// destino efetivo escolhido, nunca o grupo padrao da configuracao.
+function repositorioLocal(cfg, modo, itens, destino) {
   const porId = {};
   itens.forEach((item) => { porId[item.id] = item; });
+  function ultimoStatus(id) {
+    const entrada = lerLog().find((r) => r.chave === id);
+    return entrada ? entrada.status : null;
+  }
+  function registrarItem(id, status, detalhe) {
+    registrarLog({
+      usuario: porId[id].oferta._usuario || null,
+      titulo: porId[id].oferta.titulo,
+      aprovacaoId: porId[id].oferta.aprovacaoId || null,
+      grupoJid: destino ? destino.jid : null,
+      grupoNome: destino ? destino.nome : null,
+      status, modo, chave: id, detalhe: detalhe || undefined
+    });
+  }
   return {
     fonte: "local",
     async garantirItens(lista) {
-      return lista.map((item) => ({ id: item.id, status: lerLog().some((r) => r.chave === item.id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa" || (modo !== "simulacao" && r.status === "simulada"))) ? "enviada" : "pendente" }));
+      return lista.map((item) => {
+        const ultimo = ultimoStatus(item.id);
+        const status = ultimo === "enviada" || ultimo === "enviando" || ultimo === "duvidosa"
+          ? ultimo : "pendente";
+        return { id: item.id, status, usuario: item.oferta._usuario || null };
+      });
     },
     async reivindicar(id) {
-      if (lerLog().some((r) => r.chave === id && (r.status === "enviada" || r.status === "enviando" || r.status === "duvidosa"))) return false;
-      if (modo === "real") registrarLog({ usuario: porId[id].oferta._usuario || null, titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status: "enviando", modo, chave: id });
+      const ultimo = ultimoStatus(id);
+      if (ultimo === "enviada" || ultimo === "enviando" || ultimo === "duvidosa") return false;
+      if (modo === "real") registrarItem(id, "enviando");
       return true;
     },
     async atualizarItem(id, status, detalhe) {
-      registrarLog({ usuario: porId[id].oferta._usuario || null, titulo: porId[id].oferta.titulo, grupo: cfg.grupoNome, status, modo, chave: id, detalhe: detalhe || undefined });
+      registrarItem(id, status, detalhe);
     },
     async marcarDuvidosas() { marcarDuvidosas(); return 0; },
     async contador() { return enviadosHoje(); },
@@ -291,7 +333,51 @@ function repositorioLocal(cfg, modo, itens) {
   };
 }
 
-function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(function(x){return x.status==='enviada'||x.status==='simulada';}).length;var puladas=r.filter(function(x){return x.pulada;}).length;var erros=r.filter(function(x){return x.status==='erro';}).length;var restantesHoje=Math.max(0,e.limiteDiario-e.contadorDiario);var mensagem=(!enviadas&&restantesHoje===0)?'Nada foi enviado: limite diario atingido. '+e.selecionadas+' selecionada(s), limite de '+e.limiteDiario+' por dia, contador diario do servidor em '+e.contadorDiario+' e 0 restantes hoje. Nenhuma oferta foi disparada agora.':'Lote concluido: '+enviadas+' enviada(s), '+puladas+' pulada(s) e '+erros+' erro(s), de '+e.selecionadas+' selecionada(s). Limite diario: '+e.limiteDiario+'; contador diario: '+e.contadorDiario+'; restantes hoje: '+restantesHoje+'.';return{selecionadas:e.selecionadas,enviadas:enviadas,puladas:puladas,erros:erros,limiteDiario:e.limiteDiario,contadorDiario:e.contadorDiario,restantesHoje:restantesHoje,mensagem:mensagem};;}async function enviarOfertaPreview(oferta, opcoes) {
+// Sucesso so existe quando o resultado individual comprova o envio.
+// Bloqueada, duvidosa, erro e pendente sao desfechos distintos e nunca
+// entram na conta de enviadas nem geram mensagem de sucesso.
+function resumoFeedbackLote(e) {
+  const r = e.resultados || [];
+  const contar = (status) => r.filter((x) => x.status === status).length;
+  const enviadas = contar('enviada');
+  const simuladas = contar('simulada');
+  const duvidosas = contar('duvidosa');
+  const erros = contar('erro');
+  const bloqueadas = r.filter((x) => x.pulada &&
+    !['pendente', 'pausado'].includes(x.status)).length;
+  const pendentes = r.filter((x) => x.status === 'pendente' || x.status === 'pausado').length;
+  const restantesHoje = Math.max(0, e.limiteDiario - e.contadorDiario);
+  const destinoTxt = e.grupoNome ? ' Destino: ' + e.grupoNome + '.' : '';
+  let mensagem;
+  if (e.simulacao) {
+    mensagem = 'Simulacao concluida (nada foi enviado): ' + simuladas + ' simulada(s), ' +
+      bloqueadas + ' bloqueada(s), ' + pendentes + ' pendente(s) e ' + erros +
+      ' erro(s), de ' + e.selecionadas + ' selecionada(s).' + destinoTxt;
+  } else if (!enviadas && restantesHoje === 0 && pendentes) {
+    mensagem = 'Nada foi enviado: limite diario atingido. ' + e.selecionadas +
+      ' selecionada(s), limite de ' + e.limiteDiario + ' por dia, contador diario do servidor em ' +
+      e.contadorDiario + ' e 0 restantes hoje. Nenhuma oferta foi disparada agora.';
+  } else if (!enviadas) {
+    mensagem = 'Nada foi enviado: 0 enviada(s), ' + bloqueadas + ' bloqueada(s), ' +
+      duvidosas + ' duvidosa(s), ' + erros + ' erro(s) e ' + pendentes +
+      ' pendente(s), de ' + e.selecionadas + ' selecionada(s).' + destinoTxt;
+  } else {
+    mensagem = 'Lote concluido: ' + enviadas + ' enviada(s), ' + bloqueadas +
+      ' bloqueada(s), ' + duvidosas + ' duvidosa(s), ' + erros + ' erro(s) e ' +
+      pendentes + ' pendente(s), de ' + e.selecionadas + ' selecionada(s).' + destinoTxt +
+      ' Limite diario: ' + e.limiteDiario + '; contador diario: ' + e.contadorDiario +
+      '; restantes hoje: ' + restantesHoje + '.';
+  }
+  return {
+    selecionadas: e.selecionadas, enviadas, simuladas, bloqueadas,
+    duvidosas, erros, pendentes,
+    puladas: bloqueadas + pendentes,
+    limiteDiario: e.limiteDiario, contadorDiario: e.contadorDiario,
+    restantesHoje, mensagem
+  };
+}
+
+async function enviarOfertaPreview(oferta, opcoes) {
   // Motor unico: individual delega ao mesmo enviarLote (autorizacao,
   // reconfirmacao, idempotencia e transporte). Sem rota alternativa.
   opcoes = opcoes || {};
@@ -310,77 +396,132 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
     registroLink: opcoes.registroLink, buscarMl: opcoes.buscarMl
   });
   const item = (resultado.resultados || [])[0] || {};
+  // ok do individual e o desfecho do item, nunca o lote "processou".
+  const sucesso = opcoes.simulacao ? item.status === 'simulada' : item.status === 'enviada';
   return Object.assign({}, resultado, {
-    simulada: Boolean(opcoes.simulacao),
+    ok: sucesso,
+    enviada: item.status === 'enviada',
+    simulada: Boolean(opcoes.simulacao) && item.status === 'simulada',
+    status: item.status || null,
+    codigo: item.codigo || null,
+    motivo: item.motivoDetalhe || item.motivo || null,
     texto: (item.payload && item.payload.text) || ''
   });
 }
-function destinoSelecionado(cfg, opcoes) {
+
+// Resolve o destino escolhido UMA vez, no servidor: pedido explicito
+// precisa estar entre os grupos autorizados da conta; sem pedido usa o
+// unico destino do MVP. Nome vem da configuracao do servidor (nunca do
+// cliente) e acompanha autorizacao, transporte, auditoria e resposta.
+function resolverDestino(cfg, opcoes) {
   const validos = gruposDestino(cfg);
   const pedido = opcoes && (opcoes.destinoJid || opcoes.grupoJid);
-  if (pedido) {
-    if (!validos.includes(String(pedido))) {
-      const erro = new Error('Destino selecionado nao esta entre os grupos autorizados desta conta; envio bloqueado.');
-      erro.codigo = 'destino_invalido';
-      throw erro;
-    }
-    return [String(pedido)];
+  if (pedido && !validos.includes(String(pedido))) {
+    const erro = new Error('Destino selecionado nao esta entre os grupos autorizados desta conta; envio bloqueado.');
+    erro.codigo = 'destino_invalido';
+    throw erro;
   }
-  return validos.slice(0, 1); // MVP: um unico destino autorizado
+  const jid = pedido ? String(pedido) : (validos[0] || null);
+  let nome = null;
+  if (jid) {
+    const indice = validos.indexOf(jid);
+    const nomes = Array.isArray(cfg.gruposNomes) ? cfg.gruposNomes : [];
+    nome = nomeVisivel(normalizarNomeGrupo(nomes[indice] ||
+      (cfg.grupoJid === jid ? cfg.grupoNome : '') || '')) || null;
+  }
+  return { jid, nome, validos };
 }
-async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfgTeste) || lerConfig(); const simulacao = Boolean(opcoes && opcoes.simulacao); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' }); opcoes = Object.assign({}, opcoes || {}, { rota: (opcoes && opcoes.rota) || 'lote-automatico' });
-  
-  const modo = simulacao ? "simulacao" : "real";
-  if (!simulacao) { ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote'); await require('./envioSeguro').garantirBloqueioGlobal(opcoes || {}); }
-  if (!simulacao && (ofertas || []).some((o) => ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
-  if (processando) throw new Error("Ja existe um lote em andamento.");
+function destinoSelecionado(cfg, opcoes) {
+  const destino = resolverDestino(cfg, opcoes);
+  return destino.jid ? [destino.jid] : [];
+}
+function destinosAutorizados() {
+  return gruposDestino(lerConfig());
+}
+
+async function enviarLote(ofertas, opcoes) {
+  const cfg = (opcoes && opcoes.__cfgTeste) || lerConfig();
+  const simulacao = Boolean(opcoes && opcoes.simulacao);
+  opcoes = Object.assign({}, opcoes || {}, {
+    rota: (opcoes && opcoes.rota) || 'lote-automatico'
+  });
+  const modo = simulacao ? 'simulacao' : 'real';
+  // Destino escolhido resolvido e validado antes de qualquer item:
+  // o mesmo destino vai para autorizacao, transporte, auditoria e
+  // resposta. Pedido fora dos autorizados bloqueia sem tocar reserva.
+  const destino = resolverDestino(cfg, opcoes);
   if (!simulacao) {
-    if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== "1") throw new Error("Envio real bloqueado nesta etapa. Use a simulacao.");
-    if (!cfg.enabled) throw new Error("Envio automatico desativado.");
-    if (cfg.pausado && !(opcoes && opcoes.ignorarPausa)) throw new Error("Envio automatico pausado.");
-    if (!(opcoes && opcoes.__sockTeste) && (estadoConexao !== "conectado" || !sock)) throw new Error("WhatsApp nao conectado.");
-    if (!gruposDestino(cfg).length) throw new Error("Grupo de destino nao selecionado.");
+    ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote');
+    await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
+  }
+  if (!simulacao && (ofertas || []).some((o) =>
+    ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) {
+    throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
+  }
+  if (processando) throw new Error('Ja existe um lote em andamento.');
+  if (!simulacao) {
+    if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== '1') {
+      throw new Error('Envio real bloqueado nesta etapa. Use a simulacao.');
+    }
+    if (!cfg.enabled) throw new Error('Envio automatico desativado.');
+    if (cfg.pausado && !opcoes.ignorarPausa) throw new Error('Envio automatico pausado.');
+    if (!opcoes.__sockTeste && (estadoConexao !== 'conectado' || !sock)) {
+      throw new Error('WhatsApp nao conectado.');
+    }
+    if (!destino.jid) throw new Error('Grupo de destino nao selecionado.');
   }
   await inicializarEstadoRemoto();
-  if (repositorio() && !estadoRemoto.carregado) throw new Error("Estado do lote no Supabase indisponivel: " + estadoRemoto.erro);
+  if (repositorio() && !estadoRemoto.carregado) {
+    throw new Error('Estado do lote no Supabase indisponivel: ' + estadoRemoto.erro);
+  }
   processando = true;
   pararFila = false;
   try {
-    const usuarioLote = filaUsuario.normalizarUsuario(opcoes && opcoes.usuario) || filaUsuario.USUARIO_LEGADO; const itens = (ofertas || []).map((oferta) => ({ id: chaveDedupe(modo, cfg.grupoJid, oferta), oferta: Object.assign({}, oferta, { _usuario: usuarioLote, _loteId: usuarioLote + ':' + new Date().toISOString().slice(0, 16) }) }));
-    const repo = repositorio() || repositorioLocal(cfg, modo, itens);
+    const usuarioLote = filaUsuario.normalizarUsuario(opcoes.usuario) ||
+      filaUsuario.USUARIO_LEGADO;
+    const itens = (ofertas || []).map((oferta) => ({
+      id: chaveItemLote(modo, usuarioLote, destino.jid, oferta),
+      oferta: Object.assign({}, oferta, {
+        _usuario: usuarioLote,
+        _loteId: usuarioLote + ':' + new Date().toISOString().slice(0, 16)
+      })
+    }));
+    const repo = repositorio() || repositorioLocal(cfg, modo, itens, destino);
     const saida = await loteEstado.processarLote({
       itens, repositorio: repo, simulacao,
       limiteDiario: cfg.limiteDiario,
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
-      deveParar: () => !simulacao && (pararFila || (!(opcoes && opcoes.ignorarPausa) && cfg.pausado)),
+      deveParar: () => !simulacao &&
+        (pararFila || (!opcoes.ignorarPausa && cfg.pausado)),
       antesDeEnviar: async (item) => {
-        // OS-001A: resultado estruturado, ok===true; sem verificador nao envia real.
-        if (ambienteHomologacao.ehOfertaSimulada(item.oferta)) return Number(item.oferta.preco) > 0 ? true : { ok: false, codigo: 'simulacao_sem_preco', motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' };
-        const verificador = (opcoes && opcoes.verificarOferta) || verificarOferta;
-        if (simulacao) {
-          // Mesmas regras do real, so muda o transporte.
-          const autSim = await autorizarEnvioOferta(item.oferta, {
-            usuario: filaUsuario.normalizarUsuario(opcoes && opcoes.usuario) || item.oferta._usuario,
-            simulacao: true, verificarOferta: verificador,
-            comprovarLink: opcoes && opcoes.comprovarLink,
-            registroLink: opcoes && opcoes.registroLink, buscarMl: opcoes && opcoes.buscarMl
-          });
-          if (!autSim.ok) return { ok: false, codigo: autSim.codigo, motivo: autSim.codigo, motivoDetalhe: autSim.motivo };
-          item._autorizacao = autSim;
-          return { ok: true, codigo: 'autorizado_simulacao' };
+        if (ambienteHomologacao.ehOfertaSimulada(item.oferta)) {
+          return Number(item.oferta.preco) > 0
+            ? { ok: true, codigo: 'simulacao_identificada' }
+            : { ok: false, codigo: 'simulacao_sem_preco',
+                motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' };
         }
-        // Real: camada obrigatoria, reconfirmando cada oferta
-        // imediatamente antes do disparo (mudanca durante o lote bloqueia).
-        const destinos = destinoSelecionado(cfg, opcoes);
+        const verificador = opcoes.verificarOferta || verificarOferta;
+        // Mesmas regras na simulacao e no real (destino, aprovacao,
+        // titularidade, reconfirmacao); so muda o transporte.
         const autorizacao = await autorizarEnvioOferta(item.oferta, {
-          usuario: usuarioLote, destinoJid: destinos[0], destinosValidos: destinos,
-          verificarOferta: verificador, comprovarLink: opcoes && opcoes.comprovarLink,
-          registroLink: opcoes && opcoes.registroLink, buscarMl: opcoes && opcoes.buscarMl
+          usuario: usuarioLote,
+          destinoJid: destino.jid,
+          destinosValidos: destino.validos,
+          simulacao,
+          verificarOferta: verificador,
+          comprovarLink: opcoes.comprovarLink,
+          registroLink: opcoes.registroLink,
+          buscarMl: opcoes.buscarMl
         });
-        if (!autorizacao.ok) return { ok: false, codigo: autorizacao.codigo, motivo: autorizacao.motivo, novaVersaoSomentePor: autorizacao.novaVersaoSomentePor || null };
-        item.oferta.etapaOferta = 'reconfirmada'; item._autorizacao = autorizacao; item._usuarioLote = usuarioLote; item._opcoesLote = opcoes;
-        return { ok: true, codigo: 'autorizado_envio_seguro' };
+        if (!autorizacao.ok) {
+          return { ok: false, codigo: autorizacao.codigo,
+            motivo: autorizacao.codigo, motivoDetalhe: autorizacao.motivo,
+            novaVersaoSomentePor: autorizacao.novaVersaoSomentePor || null };
+        }
+        item._autorizacao = autorizacao;
+        if (!simulacao) item.oferta.etapaOferta = 'reconfirmada';
+        return { ok: true, codigo: simulacao ? 'autorizado_simulacao' : 'autorizado_envio_seguro' };
       },
       enviar: async (item) => {
         if (item.oferta && typeof item.oferta === 'object' &&
@@ -398,17 +539,16 @@ async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfg
           }
         }
         let payload = montarPayloadOferta(item.oferta, {
-          textoPuro: Boolean(opcoes && opcoes.textoPuro)
+          textoPuro: Boolean(opcoes.textoPuro)
         });
         if (simulacao) {
           payload = await prepararPreviewHq(payload);
           return payload;
         }
-        const envioSeguro = require('./envioSeguro');
-        const chaveReserva = item._autorizacao && item._autorizacao.chaveIdempotencia;
-        let transporteIniciado = false;
+        // Falhas antes do transporte e no transporte sao distinguidas
+        // para o ciclo unico finalizar item e reserva no mesmo estado.
         try {
-          if (pararFila || (!(opcoes && opcoes.ignorarPausa) && cfg.pausado)) {
+          if (pararFila || (!opcoes.ignorarPausa && cfg.pausado)) {
             const erroPausa = new Error('Envio pausado antes de enviar esta oferta.');
             erroPausa.codigo = 'PAUSADO_ANTES_DO_ENVIO';
             throw erroPausa;
@@ -420,46 +560,120 @@ async function enviarLote(ofertas, opcoes) { const cfg = (opcoes && opcoes.__cfg
             erro.codigo = 'payload_divergente';
             throw erro;
           }
-          const destinos = destinoSelecionado(cfg, opcoes);
-          if (!destinos.length) {
+          if (!destino.jid) {
             const erro = new Error('Destino nao identificado; envio bloqueado.');
             erro.codigo = 'destino_invalido';
             throw erro;
           }
-          await envioSeguro.garantirBloqueioGlobal(opcoes || {});
-          transporteIniciado = true;
-          await ((opcoes && opcoes.__sockTeste) || sock).sendMessage(destinos[0], payload);
+          await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
         } catch (erro) {
-          // Falha antes do transporte: reserva cancelada (pode tentar de
-          // novo). Falha no transporte: duvidosa, sem retentativa automatica.
-          if (chaveReserva) {
-            await envioSeguro.finalizarReserva(
-              chaveReserva,
-              transporteIniciado ? 'duvidosa' : 'cancelada',
-              { erro: String((erro && erro.message) || erro).slice(0, 160) },
-              opcoes || {}
-            ).catch(() => {});
-          }
+          erro.transporteIniciado = false;
           throw erro;
         }
-        if (chaveReserva) {
-          await envioSeguro.finalizarReserva(chaveReserva, 'enviada', {}, opcoes || {})
-            .catch(() => {});
+        try {
+          await (opcoes.__sockTeste || sock).sendMessage(destino.jid, payload);
+        } catch (erro) {
+          erro.transporteIniciado = true;
+          throw erro;
         }
         return payload;
       },
+      // Finalizacao unica da reserva conforme o desfecho do item.
+      aoTerminarItem: async (item, desfecho) => {
+        const chaveReserva = item._autorizacao && item._autorizacao.chaveIdempotencia;
+        if (simulacao || !chaveReserva) return {};
+        const estadoReserva = desfecho.status === 'enviada' ? 'enviada'
+          : desfecho.status === 'duvidosa' ? 'duvidosa'
+          : 'cancelada';
+        try {
+          await require('./envioSeguro').finalizarReserva(
+            chaveReserva, estadoReserva,
+            desfecho.motivo ? { erro: String(desfecho.motivo).slice(0, 160) } : {},
+            opcoes);
+          return { estadoReserva };
+        } catch (e) {
+          // Reserva permanece 'enviando' e bloqueia repeticao ate
+          // reconciliar; o desfecho do item nao e mascarado.
+          return { aviso: 'auditoria_pendente' };
+        }
+      },
       registrar: async (item, statusFinal) => {
-        registrarLog({ usuario: item.oferta._usuario || null, modo, status: statusFinal, titulo: item.oferta.titulo, grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)), grupoJid: cfg.grupoJid, chave: item.id });
+        registrarLog({
+          usuario: item.oferta._usuario || null, modo, status: statusFinal,
+          titulo: item.oferta.titulo,
+          aprovacaoId: item.oferta.aprovacaoId || null,
+          grupoNome: destino.nome, grupoJid: destino.jid, chave: item.id
+        });
       }
     });
-    estadoRemoto.contadorDiario = saida.contadorDiario; const resumo = resumoFeedbackLote({ selecionadas: itens.length, limiteDiario: cfg.limiteDiario, contadorDiario: saida.contadorDiario, resultados: saida.resultados });
-    const titulos = {};
-    itens.forEach((item) => { titulos[item.id] = item.oferta.titulo; });
-    let filaAposEnvio = null; if (!simulacao) { try { filaAposEnvio = await filaUsuario.removerEnviadas(usuarioLote, saida.resultados.map((r) => ({ titulo: titulos[r.id], estado: r.status }))); } catch (e) { filaAposEnvio = null; } } return { ok: true, usuario: usuarioLote, filaRestante: filaAposEnvio ? filaAposEnvio.fila : null, removidasDaFila: filaAposEnvio ? filaAposEnvio.removidas : [], modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario, resumo, mensagem: resumo.mensagem,
-      resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
-        status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
-        motivo: r.motivo || undefined, motivoDetalhe: r.motivoDetalhe || undefined, pulada: Boolean(r.pulada), payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };
-  } finally { processando = false; }
+    estadoRemoto.contadorDiario = saida.contadorDiario;
+    const porId = {};
+    itens.forEach((item) => { porId[item.id] = item; });
+    const resultados = saida.resultados.map((r) => {
+      const item = porId[r.id] || {};
+      const oferta = item.oferta || {};
+      let status = r.status;
+      if (r.pulada && r.status === 'pendente' &&
+          !['limite_diario', 'pausado'].includes(r.codigo)) {
+        status = /preco|reconfirm|exige_nova|condicao|identidade/.test(String(r.codigo || ''))
+          ? 'preco_nao_confirmado' : 'bloqueada';
+      }
+      if (r.pulada && r.status === 'enviada') status = 'duplicada';
+      return {
+        titulo: oferta.titulo,
+        aprovacaoId: oferta.aprovacaoId || null,
+        destinoJid: destino.jid,
+        grupoNome: destino.nome,
+        status,
+        codigo: r.codigo || undefined,
+        motivo: r.motivo || undefined,
+        motivoDetalhe: r.motivoDetalhe || undefined,
+        pulada: Boolean(r.pulada),
+        bloqueada: Boolean(r.pulada && status !== 'pendente' && status !== 'pausado'),
+        estadoReserva: r.estadoReserva || undefined,
+        aviso: r.aviso || undefined,
+        payload: r.payload ? {
+          text: r.payload.text,
+          linkPreview: r.payload.linkPreview
+            ? Object.assign({}, r.payload.linkPreview,
+                { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) })
+            : null
+        } : null
+      };
+    });
+    const resumo = resumoFeedbackLote({
+      selecionadas: itens.length, limiteDiario: cfg.limiteDiario,
+      contadorDiario: saida.contadorDiario, resultados,
+      simulacao, grupoNome: destino.nome
+    });
+    let filaAposEnvio = null;
+    if (!simulacao) {
+      try {
+        filaAposEnvio = await filaUsuario.removerEnviadas(usuarioLote,
+          resultados.map((r) => ({
+            titulo: r.titulo, aprovacaoId: r.aprovacaoId, estado: r.status
+          })));
+      } catch (e) { filaAposEnvio = null; }
+    }
+    const sucessoTotal = itens.length > 0 &&
+      resultados.every((r) => r.status === (simulacao ? 'simulada' : 'enviada'));
+    return {
+      ok: sucessoTotal,
+      parcial: !sucessoTotal && (resumo.enviadas > 0 || resumo.simuladas > 0),
+      usuario: usuarioLote,
+      destinoJid: destino.jid,
+      grupoJid: destino.jid,
+      grupoNome: destino.nome,
+      filaRestante: filaAposEnvio ? filaAposEnvio.fila : null,
+      removidasDaFila: filaAposEnvio ? filaAposEnvio.removidas : [],
+      modo, fonteEstado: repo.fonte,
+      contadorDiario: saida.contadorDiario,
+      resumo, mensagem: resumo.mensagem,
+      resultados
+    };
+  } finally {
+    processando = false;
+  }
 }
 
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
@@ -469,7 +683,7 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, destinoSelecionado,
+  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, destinoSelecionado, resolverDestino, destinosAutorizados, chaveItemLote,
   __definirTransporteParaTeste: function (fake, cfg) { sock = fake; estadoConexao = fake ? 'conectado' : 'desconectado'; if (cfg) gravarJson(ARQ_CONFIG, Object.assign(configPadrao(), cfg)); }, log: function () { return lerLog().slice(0, 50); } };
 
 /* Valores exatos ML 2026-12-25 (Lucas): reconfirmar pelo link exato antes

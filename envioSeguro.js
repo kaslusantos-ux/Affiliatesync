@@ -333,12 +333,18 @@ async function autorizarEnvio(opcoes) {
   if (oferta._usuario && String(oferta._usuario).toLowerCase() !== usuario) {
     return { ok: false, codigo: 'isolamento_usuario', motivo: 'Oferta pertence a outra conta; envio bloqueado.' };
   }
-  // Destino: lista vazia ou destino nao identificado bloqueia real.
-  if (op.simulacao !== true) {
+  // Destino escolhido e preservado e validado em todo o fluxo:
+  // interface -> rota -> autorizacao -> transporte -> auditoria.
+  // Real exige destino identificado e autorizado. Simulacao com
+  // destino escolhido valida igual (mesmas regras, so muda o
+  // transporte); simulacao sem destino nao inventa um.
+  {
     const validos = (op.destinosValidos || []).map(String).filter(Boolean);
-    const destino = op.destinoJid != null ? String(op.destinoJid) : '';
-    if (!destino || !/@g\.us$/.test(destino) || !validos.length || !validos.includes(destino)) {
-      return { ok: false, codigo: 'destino_invalido', motivo: 'Destino nao identificado ou fora dos grupos validados pelo servidor para esta conta; envio bloqueado.' };
+    const destino = op.destinoJid != null && op.destinoJid !== '' ? String(op.destinoJid) : '';
+    if (op.simulacao !== true || destino) {
+      if (!destino || !/@g\.us$/.test(destino) || !validos.length || !validos.includes(destino)) {
+        return { ok: false, codigo: 'destino_invalido', motivo: 'Destino nao identificado ou fora dos grupos validados pelo servidor para esta conta; envio bloqueado.' };
+      }
     }
   }
   const aprovacaoLocal = validarAprovacao(oferta);
@@ -409,8 +415,11 @@ async function autorizarEnvio(opcoes) {
     return { ok: false, codigo: 'payload_divergente', motivo: 'Payload final diverge da mensagem aprovada; envio bloqueado.' };
   }
   // Idempotencia: mesma aprovacao+destino ja enviada/incerta nao repete.
-  const chaveIdempotencia = op.chaveIdempotencia ||
-    (oferta.aprovacaoId ? oferta.aprovacaoId + '|' + String(op.destinoJid || '') : null);
+  // Idempotencia consolidada: usuario + aprovacao + destino efetivo.
+  // Nenhuma chave legada (titulo/link/texto) participa.
+  const chaveIdempotencia = oferta.aprovacaoId
+    ? usuario + '|' + oferta.aprovacaoId + '|' + String(op.destinoJid || '')
+    : null;
   if (op.simulacao !== true && chaveIdempotencia) {
     try {
       { // Reserva atomica sempre: so um concorrente consegue; os demais
@@ -425,7 +434,8 @@ async function autorizarEnvio(opcoes) {
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
   }
   return { ok: true, usuario, snapshot: snap, mensagem: texto, payload: { text: texto },
-    etapaOferta: 'payload', aprovacaoId: oferta.aprovacaoId || null, chaveIdempotencia };
+    etapaOferta: 'payload', aprovacaoId: oferta.aprovacaoId || null,
+    destinoJid: op.destinoJid ? String(op.destinoJid) : null, chaveIdempotencia };
 }
 
 module.exports = {

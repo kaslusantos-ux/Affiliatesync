@@ -153,6 +153,13 @@ async function reservarEnvio(evento, opcoes) {
     estado: 'enviando', chaveIdempotencia: chave, detalhe: evento.detalhe || {},
     criadoEm: new Date().toISOString() };
   if (configSupabase((opcoes || {}).env)) {
+    // Auditoria previa da mesma chave canonica (mesmo com id aleatorio)
+    // tambem bloqueia: enviada/enviando/duvidosa nunca repetem.
+    const previas = await buscarAuditoriaPorChave(chave, opcoes);
+    const previaBloqueante = previas.find((e) => e.estado !== 'cancelada');
+    if (previaBloqueante) {
+      return { reservado: false, estado: previaBloqueante.estado, registro: previaBloqueante };
+    }
     const linhas = await chamarSupabase(opcoes, 'envios_auditoria?on_conflict=id', 'POST', {
       id: reg.id, usuario: reg.usuario, aprovacao_id: reg.aprovacaoId,
       destino: reg.destino, estado: reg.estado, chave_idempotencia: chave,
@@ -176,7 +183,8 @@ async function reservarEnvio(evento, opcoes) {
     return { reservado: true, estado: 'enviando', registro: reg };
   }
   const d = lerLocal(opcoes);
-  const existente = d.auditoria.find((e) => e.id === reg.id || e.chaveIdempotencia === chave);
+  const existentes = d.auditoria.filter((e) => e.id === reg.id || e.chaveIdempotencia === chave);
+  const existente = existentes.find((e) => e.estado !== 'cancelada') || existentes[0];
   if (existente && existente.estado === 'cancelada') {
     existente.estado = 'enviando';
     existente.detalhe = reg.detalhe;

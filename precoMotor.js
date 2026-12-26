@@ -326,7 +326,11 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const condB = b.condicaoPagamento ? b.condicaoPagamento.tipo : null;
   if (condA !== condB) divergencias.push('condicao_pagamento');
   if ((a.precoAlternativoCentavos || null) !== (b.precoAlternativoCentavos || null)) divergencias.push('preco_alternativo');
-  if ((a.percentualOff || null) !== (b.percentualOff || null)) divergencias.push('percentual_off');
+  // Percentual e afirmacao da mensagem aprovada: se o aprovado afirma
+  // X% OFF, a reconfirmacao precisa provar o mesmo X. Percentual atual
+  // nao afirmado na mensagem nao a falsifica (o preco e o que foi
+  // reconfirmado em centavos); afirmado e nao reconfirmado bloqueia.
+  if (a.percentualOff != null && a.percentualOff !== (b.percentualOff || null)) divergencias.push('percentual_off');
   const parcA = a.condicaoPagamento && a.condicaoPagamento.parcelas;
   const parcB = b.condicaoPagamento && b.condicaoPagamento.parcelas;
   if (canonico(parcA || null) !== canonico(parcB || null)) divergencias.push('parcelas');

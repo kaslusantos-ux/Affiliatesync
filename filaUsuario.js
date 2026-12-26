@@ -34,7 +34,10 @@ function estadoDoItem(item) {
 
 function chaveDoItem(item) {
   const p = produtoDoItem(item);
-  return String(p.id || p.productLink || p.offerLink || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
+  const base = String(p.id || p.productLink || p.offerLink || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
+  // Aprovacoes distintas do mesmo produto sao itens distintos.
+  const aprovacaoId = aprovacaoDoItem(item);
+  return aprovacaoId ? base + '|aprovacao:' + aprovacaoId : base;
 }
 
 function idDoItem(item) {
@@ -62,6 +65,12 @@ function limparFila(itens) {
   return saida;
 }
 
+function aprovacaoDoItem(item) {
+  if (!item || typeof item !== 'object') return null;
+  const p = item.p || item.oferta || {};
+  return item.aprovacaoId || p.aprovacaoId || null;
+}
+
 function reconciliarResultados(fila, resultados) {
   let restante = Array.isArray(fila) ? fila.slice() : [];
   const removidas = [];
@@ -71,8 +80,14 @@ function reconciliarResultados(fila, resultados) {
       if (resultado) mantidas.push(resultado);
       continue;
     }
+    // Remove exatamente a aprovacao enviada; titulo repetido de outra
+    // oferta/aprovacao nunca sai da fila por engano. Titulo so e
+    // reserva para resultado legado sem aprovacaoId.
+    const aprovacaoId = resultado.aprovacaoId || null;
     const titulo = String(resultado.titulo || '').trim();
-    const indice = restante.findIndex((item) => tituloDoItem(item) === titulo);
+    const indice = aprovacaoId
+      ? restante.findIndex((item) => aprovacaoDoItem(item) === aprovacaoId)
+      : restante.findIndex((item) => tituloDoItem(item) === titulo);
     if (indice >= 0) removidas.push(restante.splice(indice, 1)[0]);
   }
   return { fila: limparFila(restante), removidas, mantidas };

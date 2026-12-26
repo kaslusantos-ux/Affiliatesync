@@ -34,7 +34,7 @@ test('individual: transporte chamado 1x no destino selecionado, payload aprovado
   assert.equal(chamadas[0].jid, '222@g.us');
   assert.equal(chamadas[0].payload.text, oferta.mensagemAprovada);
   assert.equal(r.resultados[0].status, 'enviada');
-  const auditoria = await registro.buscarAuditoriaPorChave(oferta.aprovacaoId + '|222@g.us');
+  const auditoria = await registro.buscarAuditoriaPorChave('lucas-barbara|' + oferta.aprovacaoId + '|222@g.us');
   assert.equal(auditoria[0].estado, 'enviada');
 });
 
@@ -57,8 +57,8 @@ test('falha no transporte vira duvidosa e nao repete', async () => {
   const r = await wa.enviarOfertaPreview(oferta,
     { usuario: 'lucas-barbara', destinoJid: '111@g.us', verificarOferta: verificar, __sockTeste, __cfgTeste });
   assert.equal(chamadas, 1);
-  assert.equal(r.resultados[0].status, 'erro');
-  const auditoria = await registro.buscarAuditoriaPorChave(oferta.aprovacaoId + '|111@g.us');
+  assert.equal(r.resultados[0].status, 'duvidosa');
+  const auditoria = await registro.buscarAuditoriaPorChave('lucas-barbara|' + oferta.aprovacaoId + '|111@g.us');
   assert.equal(auditoria[0].estado, 'duvidosa');
 });
 

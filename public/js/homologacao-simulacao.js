@@ -81,7 +81,7 @@
       fetch('/api/homologacao/simular-lote', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
         .then(function (r) { return r.json(); })
         .then(function (r) {
-          if (!r.ok) throw new Error(r.erro || 'Falha na simulação.');
+          if (!r.resultados) throw new Error(r.erro || 'Falha na simulação.');
           mostrarResultados(r);
         })
         .catch(function (e) { mostrar(e.message); });
@@ -94,10 +94,10 @@
       }
       mostrar('Simulando exatamente ' + ofertas.length + ' oferta(s) selecionada(s), sem WhatsApp: ' +
         ofertas.map(function (o) { return o.titulo || 'sem título'; }).join(' · '));
-      fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ofertas: ofertas }) })
+      fetch('/api/homologacao/simular-fila', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ofertas: ofertas, grupoJid: (document.getElementById('loteGrupoDestino') || document.getElementById('waAutoGrupo') || {}).value || null }) })
         .then(function (r) { return r.json(); })
         .then(function (r) {
-          if (!r.ok) throw new Error(r.erro || 'Falha na simulação da fila.');
+          if (!r.resultados) throw new Error(r.erro || 'Falha na simulação da fila.');
           mostrarResultados(r);
         })
         .catch(function (e) { mostrar(e.message); });

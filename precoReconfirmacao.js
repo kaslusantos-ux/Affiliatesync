@@ -87,6 +87,23 @@ function faixaAtual(node) {
   return { min: Math.min(min, max), max: Math.max(min, max) };
 }
 
+// Evidencia comercial atual: somente campos que a plataforma devolveu
+// NESTA reconsulta. Nada e herdado da oferta aprovada (cupom, condicao
+// de pagamento ou percentual antigos nao provam o presente).
+function evidenciaAtualDoNode(node) {
+  if (!node) return null;
+  return {
+    itemId: node.itemId != null ? String(node.itemId) : null,
+    shopId: node.shopId != null ? String(node.shopId) : null,
+    productName: node.productName || null,
+    shopName: node.shopName || null,
+    priceMin: parsePreco(node.priceMin) || parsePreco(node.price),
+    priceMax: parsePreco(node.priceMax) || parsePreco(node.priceMin) || parsePreco(node.price),
+    priceDiscountRate: node.priceDiscountRate != null ? Number(node.priceDiscountRate) : null,
+    imageUrl: node.imageUrl || null
+  };
+}
+
 function analisarConfirmacao(oferta, nodes) {
   const precoSalvo = precoDaOferta(oferta);
   const ids = idsDaOferta(oferta);
@@ -113,6 +130,7 @@ function analisarConfirmacao(oferta, nodes) {
         itemId: node.itemId ? String(node.itemId) : ids.itemId,
         shopId: node.shopId ? String(node.shopId) : ids.shopId,
         precoAtualMin: faixa.min, precoAtualMax: faixa.max,
+        evidenciaAtual: evidenciaAtualDoNode(node),
         motivo: variante
           ? 'Preço salvo de ' + formatarReal(precoSalvo) + ' confirmado como variação atual do produto (faixa de ' + formatarReal(faixa.min) + ' a ' + formatarReal(faixa.max) + ' na Shopee).'
           : 'Preço de ' + formatarReal(precoSalvo) + ' confirmado na Shopee agora.',
@@ -125,6 +143,7 @@ function analisarConfirmacao(oferta, nodes) {
     itemId: encontrados[0].itemId ? String(encontrados[0].itemId) : ids.itemId,
     shopId: encontrados[0].shopId ? String(encontrados[0].shopId) : ids.shopId,
     precoAtualMin: faixa ? faixa.min : null, precoAtualMax: faixa ? faixa.max : null,
+    evidenciaAtual: evidenciaAtualDoNode(encontrados[0]),
     motivo: 'O preço mudou na Shopee: salvo ' + formatarReal(precoSalvo) + ', atual ' + (faixa ? (faixa.min === faixa.max ? formatarReal(faixa.min) : 'de ' + formatarReal(faixa.min) + ' a ' + formatarReal(faixa.max)) : 'sem preço') + '; oferta não enviada para não anunciar preço desatualizado.',
   });
 }
@@ -155,4 +174,4 @@ function erroRepetivel(resultado) {
   return null;
 }
 
-module.exports = { parsePreco, precoDaOferta, tituloDaOferta, idsDaOferta, normalizarTitulo, mesmoProduto, faixaAtual, formatarReal, analisarConfirmacao, confirmarPreco, nodesDaResposta, erroRepetivel, TOLERANCIA };
+module.exports = { evidenciaAtualDoNode, parsePreco, precoDaOferta, tituloDaOferta, idsDaOferta, normalizarTitulo, mesmoProduto, faixaAtual, formatarReal, analisarConfirmacao, confirmarPreco, nodesDaResposta, erroRepetivel, TOLERANCIA };

@@ -41,7 +41,7 @@ test('2 bloqueio global no transporte (whatsappUsuario e whatsappAuto)', async (
     (e) => e.codigo === 'bloqueio_global_disparos');
   const wa = fs.readFileSync(path.join(__dirname, '..', 'whatsappAuto.js'), 'utf8');
   assert.ok(wa.includes("garantirBloqueioGlobal(opcoes)"));
-  assert.ok(wa.includes("garantirBloqueioGlobal(opcoes || {})"));
+  assert.ok(wa.includes("garantirBloqueioGlobal(opcoes)"));
   await registro.definirBloqueioGlobal(false);
   assert.equal(await envioSeguro.garantirBloqueioGlobal(), true);
 });

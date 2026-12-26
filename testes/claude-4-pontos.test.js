@@ -33,7 +33,7 @@ test('1. item ML sem preco confirmado e pulado; os demais seguem', async () => {
   assert.ok(pulada, 'item sem preco aparece no resumo');
   assert.equal(pulada.status, 'preco_nao_confirmado');
   assert.equal(r.resumo.puladas, 1);
-  assert.equal(r.resumo.enviadas, 1);
+  assert.equal(r.resumo.simuladas, 1); assert.equal(r.resumo.enviadas, 0);
 });
 
 test('2. reconferencia usa opcoes.usuario, nunca lucas-barbara p/ outra conta', async () => {

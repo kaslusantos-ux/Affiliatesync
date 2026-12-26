@@ -27,7 +27,7 @@ test('salvar fila nao aprova; aprovacao somente explicita', () => {
 test('rotas alternativas e multi-grupo desativadas no servidor', () => {
   assert.ok(waUsuario.includes('rota_desativada_mvp'));
   assert.ok(!server.includes('enviarOfertaPreview(oferta, { grupoJid'), 'individual usa motor unico');
-  assert.ok(waAuto.includes('slice(0, 1)'), 'um unico destino');
+  assert.ok(waAuto.includes('resolverDestino'), 'destino resolvido no servidor');
 });
 
 test('sem camadas legadas reescrevendo sendMessage', () => {

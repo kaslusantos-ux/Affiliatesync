@@ -117,14 +117,14 @@ test('bloqueio global bloqueia rota real e nao bloqueia simulacao', async () => 
 
 test('duplicidade e envio duvidoso nao repetem', async () => {
   const o = await aprovada('lucas-barbara', { titulo: 'Galaxy duplicidade' });
-  const chave = o.aprovacaoId + '|123@g.us';
+  const chave = 'lucas-barbara|' + o.aprovacaoId + '|123@g.us';
   await registro.registrarAuditoria({ usuario: 'lucas-barbara', aprovacaoId: o.aprovacaoId,
     destino: '123@g.us', estado: 'enviada', chaveIdempotencia: chave });
   const r = await envioSeguro.autorizarEnvio(base(o));
   assert.equal(r.ok, false); assert.equal(r.codigo, 'duplicado');
   const o2 = await aprovada('lucas-barbara', { titulo: 'Galaxy duvidoso' });
   await registro.registrarAuditoria({ usuario: 'lucas-barbara', aprovacaoId: o2.aprovacaoId,
-    destino: '123@g.us', estado: 'duvidosa', chaveIdempotencia: o2.aprovacaoId + '|123@g.us' });
+    destino: '123@g.us', estado: 'duvidosa', chaveIdempotencia: 'lucas-barbara|' + o2.aprovacaoId + '|123@g.us' });
   const r2 = await envioSeguro.autorizarEnvio(base(o2));
   assert.equal(r2.ok, false); assert.equal(r2.codigo, 'envio_duvidoso');
 });

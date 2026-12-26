@@ -21,13 +21,13 @@ const codigoRota = codigoServidor.slice(inicio, fim);
 function criarCenario(opcoes = {}) {
   const chamadas = { enviarLote: [], erros: [], handler: null };
   const whatsappAuto = {
-    status: () => ({ conectado: opcoes.conectado === true, grupoNome: 'AffiliateSync_TESTE' }),
+    status: () => ({ conectado: opcoes.conectado === true, grupoNome: 'AffiliateSync_TESTE', grupoJid: '123@g.us' }),
     destinoTesteValido: () => opcoes.destinoValido !== false,
     listarGrupos: async () => [],
     enviarLote: async (_ofertas, args) => {
       chamadas.enviarLote.push(args);
       if (opcoes.erroEnviar) throw new Error(opcoes.erroEnviar);
-      return { ok: true, simulacao: args.simulacao, enviados: 0 };
+      return { ok: true, simulacao: args.simulacao, enviados: 0, destinoJid: args.destinoJid || '123@g.us', grupoNome: 'AffiliateSync_TESTE' };
     },
     normalizarNomeGrupo: (nome) => String(nome || '').trim(),
   };
@@ -41,8 +41,12 @@ function criarCenario(opcoes = {}) {
   const verificarOferta = async () => true;
   const exigirAdmin = (_req, _res, next) => next();
   const loginAtual = (req) => (req.conta && req.conta.login) || 'lucas-barbara';
-  new Function('app', 'exigirAdmin', 'whatsappAuto', 'verificarOferta', 'registrarErro', 'loginAtual', codigoRota)(
-    app, exigirAdmin, whatsappAuto, verificarOferta, registrarErro, loginAtual
+  const destinoDoCorpo = (corpo) => {
+    const pedido = corpo && (corpo.destinoJid || corpo.grupoJid);
+    return pedido ? String(pedido) : null;
+  };
+  new Function('app', 'exigirAdmin', 'whatsappAuto', 'verificarOferta', 'registrarErro', 'loginAtual', 'destinoDoCorpo', codigoRota)(
+    app, exigirAdmin, whatsappAuto, verificarOferta, registrarErro, loginAtual, destinoDoCorpo
   );
   assert.equal(typeof chamadas.handler, 'function');
   return chamadas;

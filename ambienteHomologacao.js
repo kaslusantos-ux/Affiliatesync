@@ -107,8 +107,9 @@ async function simularLote(usuario) {
   }));
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
-  return { ok: true, simulacao: true, simuladas, puladas, resultados,
-    mensagem: 'Simulação concluída: ' + simuladas + ' oferta(s) simulada(s) com sucesso e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
+  return { ok: puladas === 0 && simuladas > 0, parcial: simuladas > 0 && puladas > 0,
+    simulacao: true, simuladas, puladas, resultados,
+    mensagem: 'Simulação concluída: ' + simuladas + ' oferta(s) simulada(s) e ' + puladas + ' pulada(s)/bloqueada(s). Nada foi enviado ao WhatsApp.' };
 }
 
 // OS-001B: simula a fila realmente selecionada pelo usuario, pelo fluxo
@@ -191,6 +192,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       // explicita registrada, titularidade e reconfirmacao comparavel.
       const aut = await envioSeguro.autorizarEnvio({
         usuario, oferta: item.oferta, simulacao: true,
+        destinoJid: opcoesSimulacao && opcoesSimulacao.destinoJid,
+        destinosValidos: opcoesSimulacao && opcoesSimulacao.destinosValidos,
         verificar: typeof verificar === 'function' ? verificar : null,
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
@@ -217,7 +220,12 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     const mensagemFinal = (r.payload && (r.payload.text || r.payload.caption)) || null;
     return {
       titulo: oferta.titulo || oferta.nome || oferta.productName || '',
-      status: r.pulada ? 'preco_nao_confirmado' : r.status,
+      aprovacaoId: oferta.aprovacaoId || null,
+      destinoJid: (opcoesSimulacao && opcoesSimulacao.destinoJid) || null,
+      status: r.pulada
+        ? (/preco|reconfirm|exige_nova|condicao|identidade/.test(String(r.codigo || ''))
+            ? 'preco_nao_confirmado' : 'bloqueada')
+        : r.status,
       pulada: Boolean(r.pulada),
       motivo: r.motivo,
       codigo: r.codigo || null,
@@ -235,11 +243,14 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
   });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
-  return { ok: true, simulacao: true, filaSelecionada: true,
+  return { ok: puladas === 0 && simuladas === lista.length,
+    parcial: simuladas > 0 && puladas > 0,
+    simulacao: true, filaSelecionada: true,
+    destinoJid: (opcoesSimulacao && opcoesSimulacao.destinoJid) || null,
     selecionadas: lista.length,
     produtos: lista.map((o) => o.titulo || o.nome || o.productName || ''),
     simuladas, puladas, resultados,
-    mensagem: 'Simulação da fila selecionada concluída: ' + lista.length + ' selecionada(s), ' + simuladas + ' simulada(s) e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
+    mensagem: 'Simulação da fila selecionada concluída: ' + lista.length + ' selecionada(s), ' + simuladas + ' simulada(s) e ' + puladas + ' pulada(s)/bloqueada(s). Nada foi enviado ao WhatsApp.' };
 }
 
 function sanitizarCodigoTecnico(valor) {
