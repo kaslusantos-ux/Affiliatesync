@@ -59,12 +59,56 @@ function ofertasSimuladas() {
     }
   ];
   return base.map((o) => Object.assign({}, o, {
+    // Mensagem unica aprovada: Gerador, Lotes (Ver mensagem) e disparo
+    // simulado leem exatamente este texto, sem divergencia.
+    msg: o.mensagemPronta,
+    mensagem: o.mensagemPronta,
     productName: o.titulo,
     productLink: o.link, offerLink: o.link, linkAfiliado: o.link,
     imagem: '', imageUrl: '',
     simuladaHomologacao: true,
     origem: 'simulacao-homologacao'
   }));
+}
+
+// Comando explicito de simulacao do lote completo: usa o motor real do
+// lote (loteEstado.processarLote) com repositorio em memoria, sem WhatsApp
+// e sem APIs externas. A mensagem disparada e exatamente a aprovada
+// (mensagemPronta), igual ao Gerador e ao Ver mensagem de Lotes; camadas
+// antigas de reescrita nao tocam ofertas simuladas.
+async function simularLote(usuario) {
+  const loteEstado = require('./loteEstado');
+  const ofertas = ofertasSimuladas();
+  const itens = ofertas.map((o) => ({ id: 'simulacao:' + o.id, oferta: Object.assign({}, o, { _usuario: usuario || 'homologacao' }) }));
+  const repo = {
+    fonte: 'simulacao-memoria',
+    async garantirItens(lista) { return lista.map((i) => ({ id: i.id, status: 'pendente', usuario: i.oferta._usuario })); },
+    async reivindicar() { return true; },
+    async atualizarItem() {},
+    async contador() { return 0; },
+    async incrementarContador() { return 0; }
+  };
+  const saida = await loteEstado.processarLote({
+    itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
+    aguardar: async () => {},
+    antesDeEnviar: async (item) => Number(item.oferta.preco) > 0
+      ? { ok: true }
+      : { ok: false, codigo: 'simulacao_sem_preco', motivo: '[SIMULAÇÃO] oferta sem preço confirmado; pulada sem interromper o lote.' },
+    enviar: async (item) => ({ text: item.oferta.mensagemPronta })
+  });
+  const porId = new Map(itens.map((i) => [i.id, i.oferta]));
+  const resultados = saida.resultados.map((r) => ({
+    titulo: porId.get(r.id).titulo,
+    status: r.pulada ? 'preco_nao_confirmado' : r.status,
+    pulada: Boolean(r.pulada),
+    motivo: r.motivo,
+    motivoDetalhe: r.motivoDetalhe,
+    payload: r.payload || null
+  }));
+  const simuladas = resultados.filter((r) => r.status === 'simulada').length;
+  const puladas = resultados.filter((r) => r.pulada).length;
+  return { ok: true, simulacao: true, simuladas, puladas, resultados,
+    mensagem: 'Simulação concluída: ' + simuladas + ' oferta(s) simulada(s) com sucesso e ' + puladas + ' pulada(s). Nada foi enviado ao WhatsApp.' };
 }
 
 function classificarErroMarketplace(plataforma, erro) {
@@ -97,5 +141,6 @@ module.exports = {
   bloquearEnvioRealSeHomologacao,
   ehOfertaSimulada,
   ofertasSimuladas,
+  simularLote,
   classificarErroMarketplace
 };

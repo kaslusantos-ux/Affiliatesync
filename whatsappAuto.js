@@ -313,7 +313,7 @@ function resumoFeedbackLote(e){var r=e.resultados||[];var enviadas=r.filter(func
     let filaAposEnvio = null; if (!simulacao) { try { filaAposEnvio = await filaUsuario.removerEnviadas(usuarioLote, saida.resultados.map((r) => ({ titulo: titulos[r.id], estado: r.status }))); } catch (e) { filaAposEnvio = null; } } return { ok: true, usuario: usuarioLote, filaRestante: filaAposEnvio ? filaAposEnvio.fila : null, removidasDaFila: filaAposEnvio ? filaAposEnvio.removidas : [], modo, fonteEstado: repo.fonte, contadorDiario: saida.contadorDiario, resumo, mensagem: resumo.mensagem,
       resultados: saida.resultados.map((r) => ({ titulo: titulos[r.id],
         status: r.pulada ? (r.motivo === "preco_nao_confirmado" ? "preco_nao_confirmado" : (String(r.motivo || "").indexOf("limite") === 0 ? "limite_diario" : "duplicada")) : r.status,
-        motivo: r.motivo || undefined, payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };
+        motivo: r.motivo || undefined, motivoDetalhe: r.motivoDetalhe || undefined, pulada: Boolean(r.pulada), payload: r.payload ? { text: r.payload.text, linkPreview: r.payload.linkPreview ? Object.assign({}, r.payload.linkPreview, { jpegThumbnail: Boolean(r.payload.linkPreview.jpegThumbnail) }) : null } : null })) };
   } finally { processando = false; }
 }
 

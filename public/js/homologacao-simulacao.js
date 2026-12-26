@@ -18,7 +18,8 @@
         'Produtos reais dependem de credenciais cadastradas neste ambiente.' +
         '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px">' +
         '<button type="button" id="btnCarregarSimuladas" class="btn-oficial-grande">Carregar ofertas simuladas em Lotes</button>' +
-        '<button type="button" id="btnSimuladaGerador" class="btn-oficial-sec">Abrir simulada no Gerador</button></div>' +
+        '<button type="button" id="btnSimuladaGerador" class="btn-oficial-sec">Abrir simulada no Gerador</button>' +
+        '<button type="button" id="btnSimularLote" class="btn-oficial-grande">Simular lote completo</button></div>' +
         '<div id="homologacaoSimulacaoStatus" style="margin-top:8px"></div>';
       main.insertBefore(faixa, main.firstChild);
 
@@ -30,6 +31,20 @@
             if (!r.ok) throw new Error(r.erro || 'Falha ao carregar simuladas.');
             mostrar(r.adicionadas + ' oferta(s) simulada(s) adicionada(s) à fila. Abra Lotes e use simulação; nada será enviado ao WhatsApp.');
             if (window.renderFilaAprovadas) window.renderFilaAprovadas();
+          })
+          .catch(function (e) { mostrar(e.message); });
+      });
+
+      el('btnSimularLote').addEventListener('click', function () {
+        mostrar('Simulando lote completo, sem WhatsApp e sem APIs externas...');
+        fetch('/api/homologacao/simular-lote', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+          .then(function (r) { return r.json(); })
+          .then(function (r) {
+            if (!r.ok) throw new Error(r.erro || 'Falha na simulação.');
+            var linhas = (r.resultados || []).map(function (x) {
+              return x.status + ' · ' + x.titulo + (x.motivoDetalhe ? ' — ' + x.motivoDetalhe : '');
+            });
+            mostrar(r.mensagem + ' ' + linhas.join(' | '));
           })
           .catch(function (e) { mostrar(e.message); });
       });
@@ -46,8 +61,11 @@
             preencher('precoOriginal', o.precoAntigo || '');
             preencher('precoPor', o.preco);
             preencher('linkAfiliado', o.link);
-            preencher('marketplace', o.marketplace);
-            preencher('mensagemFinal', o.mensagemPronta);
+            window.__marketplaceGerador = o.marketplace;
+            window.lojaOfertaShopeeSelecionada = '';
+            var prev = el('mensagemFinal');
+            if (prev) { prev.textContent = o.mensagemPronta; prev.value = o.mensagemPronta; }
+            window.mensagemGeradorAtual = o.mensagemPronta;
             mostrar('Oferta simulada aberta no Gerador. É simulação: não envie de verdade.');
           })
           .catch(function (e) { mostrar(e.message); });
