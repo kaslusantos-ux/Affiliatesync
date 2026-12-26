@@ -114,7 +114,7 @@ async function simularLote(usuario) {
 // OS-001B: simula a fila realmente selecionada pelo usuario, pelo fluxo
 // operacional (reconfirmacao estruturada + formatador central/motor de
 // precos), sem transporte real. Nao confirmada pula sem parar o lote.
-async function simularFilaSelecionada(usuario, ofertas, verificar) {
+async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulacao) {
   const loteEstado = require('./loteEstado');
   const ofertaFormato = require('./ofertaFormato');
   // Exatamente as selecionadas pelo usuario autenticado: sem campo
@@ -166,17 +166,35 @@ async function simularFilaSelecionada(usuario, ofertas, verificar) {
       if (snapPre.erroPreco) return { ok: false, codigo: snapPre.erroPreco, motivo: 'Preço condicionado sem condição comprovada; oferta bloqueada sem interromper o lote.' };
       // Shopee: IDs confirmam o produto, nao a origem do link. Sem
       // link curto de afiliado da conta (ou origem registrada), bloqueia.
-      if (snapPre.marketplace === 'shopee') {
-        const linkAprovado = snapPre.linkAfiliado || '';
-        const origemConta = item.oferta.linkAfiliadoOrigem || item.oferta.origemLinkAfiliado;
-        if (!/s\.shopee\.com\.br|shp\.ee/i.test(linkAprovado) && !origemConta) {
-          return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vínculo do link de afiliado Shopee com a conta não comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovação.' };
-        }
+      // Hostname real + titularidade registrada pelo servidor.
+      // Indicador enviado pelo cliente nunca comprova titularidade.
+      const envioSeguro = require('./envioSeguro');
+      if (snapPre.marketplace && !envioSeguro.urlMarketplaceAutorizada(snapPre.linkAfiliado, snapPre.marketplace)) {
+        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Link fora do dominio autorizado do marketplace; oferta bloqueada e exige nova aprovacao.' };
+      }
+      if (snapPre.marketplace === 'shopee' && !envioSeguro.linkCurtoShopeeValido(snapPre.linkAfiliado)) {
+        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vinculo do link de afiliado Shopee com a conta nao comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovacao.' };
+      }
+      const comprovar = opcoesSimulacao && opcoesSimulacao.comprovarLink;
+      if (snapPre.marketplace && typeof comprovar === 'function' &&
+          !envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar })) {
+        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada pela geracao/registro do servidor nesta conta; oferta bloqueada e exige nova aprovacao.' };
+      }
+      if (item.oferta.precoSnapshot && item.oferta.mensagemAprovada) {
+        const v = envioSeguro.validarAprovacao(item.oferta);
+        if (!v.ok) return { ok: false, codigo: v.codigo, motivo: v.motivo };
       }
       if (typeof verificar === 'function') {
         try {
           const r = await verificar(item.oferta);
-          if (r === true || (r && r.ok === true)) return { ok: true };
+          if (r === true || (r && r.ok === true)) {
+            const atual = r && (r.snapshotAtual || r.ofertaAtual || r.atual);
+            if (atual && item.oferta.precoSnapshot) {
+              const cmp = require('./precoMotor').compararAprovado(item.oferta.precoSnapshot, atual);
+              if (!cmp.ok) return { ok: false, codigo: 'exige_nova_aprovacao', motivo: 'Dados reconfirmados divergem do aprovado (' + cmp.divergencias.join(', ') + '); exige nova aprovacao.' };
+            }
+            return { ok: true };
+          }
           return { ok: false, codigo: (r && r.codigo) || 'preco_nao_confirmado', motivo: (r && r.motivo) || 'Preço não confirmado; oferta pulada sem interromper o lote.' };
         } catch (e) {
           return { ok: false, codigo: 'verificacao_falhou', motivo: 'Reconfirmação falhou; oferta pulada sem interromper o lote.' };

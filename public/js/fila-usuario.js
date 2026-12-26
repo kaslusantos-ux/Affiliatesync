@@ -85,13 +85,45 @@
     });
   }
 
+  function precisamNovaAprovacao(fila) {
+    return limpar(fila).filter(function (item) {
+      var p = produto(item);
+      return item.exigeNovaAprovacao === true || p.exigeNovaAprovacao === true ||
+        Boolean(item.motivoNovaAprovacao || p.motivoNovaAprovacao);
+    }).map(function (item) {
+      var p = produto(item);
+      return { titulo: titulo(item), motivo: item.motivoNovaAprovacao || p.motivoNovaAprovacao || 'exige_nova_aprovacao' };
+    });
+  }
+  function aplicarFilaServidor(filaServidor, filaLocal, atualizadoEm) {
+    var fila = mesclar(filaServidor || [], filaLocal || lerLocalAtual(), atualizadoEm);
+    try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}
+    try { window.__ofertasPrecisamNovaAprovacao = precisamNovaAprovacao(fila); } catch (e) {}
+    if (window.renderFilaAprovadas) window.renderFilaAprovadas();
+    if (window.loteAtualAtualizar) window.loteAtualAtualizar();
+    return fila;
+  }
+
   function salvarAgora(fila) {
     if (!pronto) { pendenteSalvar = fila; return Promise.resolve(null); }
     if (salvando) { pendenteSalvar = fila; return Promise.resolve(null); }
     salvando = true;
     return pedir('PUT', { fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm })
       .then(function (r) {
-        if (r.ok && r.dados) baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
+        if (r.ok && r.dados) {
+          baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
+          // Aplica imediatamente a fila enriquecida retornada pelo
+          // servidor (Garimpo/Gerador/Lotes/simulacao, mesmos dados),
+          // preservando selecao/identidade/aprovacao via mesclar.
+          if (Array.isArray(r.dados.fila)) {
+            r.filaAplicada = aplicarFilaServidor(r.dados.fila, fila, r.dados.atualizadoEm);
+            r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
+          }
+        } else if (r && r.status === 409 && r.dados && r.dados.atual && Array.isArray(r.dados.atual.fila)) {
+          baseAtualizadoEm = r.dados.atual.atualizadoEm || baseAtualizadoEm;
+          r.filaAplicada = aplicarFilaServidor(r.dados.atual.fila, fila, r.dados.atual.atualizadoEm);
+          r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
+        }
         return r;
       })
       .catch(function () { return null; })
@@ -154,6 +186,8 @@
     iniciar: iniciar,
     agendarSalvar: agendarSalvar,
     salvarAgora: salvarAgora,
+    precisamNovaAprovacao: precisamNovaAprovacao,
+    aplicarFilaServidor: aplicarFilaServidor,
     usuario: function () { return usuarioServidor; },
     pronto: function () { return pronto; }
   };

@@ -76,19 +76,30 @@ function analisarTexto(texto) {
 function formatarMensagemOferta(texto, opcoes) {
   const bruto = String(texto || '').trim();
   const op = opcoes || {};
+  // Aprovacao imutavel: snapshot+mensagem aprovada consistentes mandam;
+  // texto divergente nunca reescreve o aprovado.
+  if (op.precoSnapshot && op.mensagemAprovada) {
+    const esperada = motor.montarMensagem(op.precoSnapshot);
+    if (op.mensagemAprovada !== esperada) {
+      const e = new Error('Mensagem aprovada diverge do snapshot aprovado; exige nova aprovacao.');
+      e.codigo = 'aprovacao_divergente'; throw e;
+    }
+    return op.mensagemAprovada;
+  }
   if (!bruto && !op.titulo) return bruto;
   const analise = analisarTexto(bruto);
-  const link = linkOriginalDe(bruto, op.linkOriginal || op.link || op.linkAfiliado) || analise.link;
+  const link = op.linkAfiliado || linkOriginalDe(bruto, op.linkOriginal || op.link) || analise.link;
   const oferta = Object.assign({}, op);
   if (analise.titulo) oferta.titulo = analise.titulo;
   // Mensagem aprovada nao muda em silencio no disparo. Na simulacao,
   // ambienteHomologacao remove o texto antigo antes de formatar, para
   // a mensagem final nascer dos campos reconfirmados (texto antigo
   // nao e comprovacao de preco/condicao).
-  if (analise.porCentavos != null || analise.aPartirDeCentavos != null) {
-    oferta.preco = null; oferta.precoPor = null; oferta.precoAtual = null; oferta.price = null; oferta.precoCentavos = null;
-  }
-  if (oferta.preco == null && oferta.precoPor == null && oferta.precoAtual == null && oferta.price == null && oferta.precoCentavos == null) {
+  // Campos estruturados mandam sobre o texto: snapshot R$ 50 com texto
+  // R$ 10/95% OFF formata R$ 50, nunca o texto divergente.
+  const temPrecoEstruturado = [oferta.precoCentavos, oferta.preco, oferta.precoPor, oferta.precoAtual, oferta.precoPromocional, oferta.price, oferta.precoMin, oferta.precoMinCentavos, oferta.faixaCentavos]
+    .some((v) => v != null && v !== '' && Number(v && v.min != null ? v.min : v) > 0);
+  if (!temPrecoEstruturado) {
     if (analise.aPartirDeCentavos != null) {
       oferta.precoMin = analise.aPartirDeCentavos / 100;
       oferta.precoMax = (analise.aPartirDeCentavos + 1) / 100;
@@ -107,12 +118,13 @@ function formatarMensagemOferta(texto, opcoes) {
   }
   // Percentual de texto antigo nao vira oficial: sem campo comprovado,
   // o motor calcula com floor a partir de De/Por estruturados.
-  if (!oferta.condicaoPagamento && analise.condicaoPix) {
+  if (!temPrecoEstruturado && !oferta.condicaoPagamento && analise.condicaoPix) {
     oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
       precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo,
       parcelas: analise.parcelas };
   }
   oferta.linkAfiliado = link || oferta.linkAfiliado;
+  if (!Array.isArray(oferta.extras)) oferta.extras = analise.extras;
   const snapshot = motor.normalizarOferta(oferta);
   if (!snapshot.precoCentavos && !link) return bruto;
   if (!snapshot.titulo) return bruto;
@@ -121,7 +133,20 @@ function formatarMensagemOferta(texto, opcoes) {
 
 function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
-  const link = linkOriginalDe(oferta.msg || oferta.mensagemPronta || oferta.mensagemPreview || oferta.mensagem || oferta.texto || oferta.caption || '', oferta.link || oferta.url || oferta.linkAfiliado);
+  if (oferta.precoSnapshot && oferta.mensagemAprovada && oferta.reaprovar !== true) {
+    const esperada = motor.montarMensagem(oferta.precoSnapshot);
+    if (oferta.mensagemAprovada !== esperada) {
+      oferta.exigeNovaAprovacao = true;
+      oferta.motivoNovaAprovacao = 'aprovacao_divergente';
+      return oferta;
+    }
+    for (const campo of ['msg', 'mensagemPronta', 'mensagemPreview', 'mensagem', 'texto', 'caption']) {
+      if (typeof oferta[campo] === 'string' && oferta[campo].trim()) oferta[campo] = oferta.mensagemAprovada;
+    }
+    oferta.etapaOferta = oferta.etapaOferta || 'aprovada';
+    return oferta;
+  }
+  const link = oferta.linkAfiliado || linkOriginalDe(oferta.msg || oferta.mensagemPronta || oferta.mensagemPreview || oferta.mensagem || oferta.texto || oferta.caption || '', oferta.link || oferta.url);
   for (const campo of ['titulo', 'nome']) { const semPreco = typeof oferta[campo] === 'string' ? tituloSemPreco(oferta[campo]) : null; if (semPreco) oferta[campo] = semPreco.titulo; }
   const aninhado = (oferta.p && typeof oferta.p === 'object') ? oferta.p
     : (oferta.oferta && typeof oferta.oferta === 'object') ? oferta.oferta : {};
@@ -140,16 +165,70 @@ function aplicarFormatoOferta(oferta) {
     oferta.mensagemPronta = mensagem;
   }
   if (mensagem != null) {
-    // Snapshot + mensagem aprovada: disparo regenera os mesmos bytes
-    // enquanto preco/identidade/link nao mudarem (compararAprovado).
-    oferta.precoSnapshot = motor.normalizarOferta(Object.assign({}, opcoes, { linkAfiliado: link || oferta.linkAfiliado }));
-    oferta.mensagemAprovada = mensagem;
+    // Snapshot + mensagem aprovada consistentes por construcao: o
+    // snapshot nasce dos mesmos dados (estruturados mandam; texto so
+    // preenche o que falta) e a aprovada e montarMensagem(snapshot).
+    const analiseFinal = analisarTexto(mensagem);
+    const baseSnap = Object.assign({}, opcoes, { linkAfiliado: link || oferta.linkAfiliado });
+    if (analiseFinal.titulo) baseSnap.titulo = analiseFinal.titulo;
+    const temPreco = [baseSnap.precoCentavos, baseSnap.preco, baseSnap.precoPor, baseSnap.precoAtual, baseSnap.price, baseSnap.precoMin, baseSnap.faixaCentavos]
+      .some((v) => v != null && v !== '' && Number(v && v.min != null ? v.min : v) > 0);
+    if (!temPreco && analiseFinal.aPartirDeCentavos != null) {
+      baseSnap.precoMin = analiseFinal.aPartirDeCentavos / 100;
+      baseSnap.precoMax = (analiseFinal.aPartirDeCentavos + 1) / 100;
+      baseSnap.preco = analiseFinal.aPartirDeCentavos / 100;
+    } else if (analiseFinal.porCentavos != null) {
+      baseSnap.preco = analiseFinal.porCentavos / 100;
+      delete baseSnap.precoCentavos;
+    }
+    if (baseSnap.precoAntigo == null && baseSnap.precoOriginal == null && analiseFinal.deCentavos != null) {
+      baseSnap.precoAntigo = analiseFinal.deCentavos / 100;
+      if (/meli\.la|mercadolivre/i.test(link || '')) baseSnap.deComprovado = true;
+    }
+    if (!baseSnap.condicaoPagamento && analiseFinal.condicaoPix) {
+      baseSnap.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
+        precoAlternativo: analiseFinal.alternativoCentavos != null ? analiseFinal.alternativoCentavos / 100 : baseSnap.precoAlternativo,
+        parcelas: analiseFinal.parcelas };
+    }
+    if (!Array.isArray(baseSnap.extras)) baseSnap.extras = analiseFinal.extras;
+    oferta.precoSnapshot = motor.normalizarOferta(baseSnap);
+    if (oferta.precoSnapshot.precoCentavos != null && oferta.precoSnapshot.titulo) {
+      mensagem = motor.montarMensagem(oferta.precoSnapshot);
+      for (const campo of ['msg', 'mensagemPronta', 'mensagemPreview', 'mensagem', 'texto', 'caption']) {
+        if (typeof oferta[campo] === 'string' && oferta[campo].trim()) oferta[campo] = mensagem;
+      }
+    }
+    if (oferta.precoSnapshot.precoCentavos != null && oferta.precoSnapshot.titulo &&
+        motor.montarMensagem(oferta.precoSnapshot) === mensagem) {
+      oferta.mensagemAprovada = mensagem;
+      oferta.etapaOferta = 'aprovada';
+    } else {
+      // Incompleta: nao nasce aprovada; gate de envio bloqueia.
+      delete oferta.mensagemAprovada;
+      oferta.etapaOferta = oferta.etapaOferta || 'coletada';
+    }
   }
   return oferta;
 }
 
 function aplicarFormatoPayload(payload, oferta) {
   if (!payload || typeof payload !== 'object' || !formatoAtivo()) return payload;
+  if (oferta && oferta.precoSnapshot && oferta.mensagemAprovada) {
+    const esperada = motor.montarMensagem(oferta.precoSnapshot);
+    if (oferta.mensagemAprovada !== esperada) {
+      const e = new Error('Mensagem aprovada diverge do snapshot aprovado; payload bloqueado.');
+      e.codigo = 'aprovacao_divergente'; throw e;
+    }
+    if (typeof payload.text === 'string') payload.text = oferta.mensagemAprovada;
+    if (typeof payload.caption === 'string') payload.caption = oferta.mensagemAprovada;
+    payload.etapaOferta = 'payload';
+    const linkAprovado = oferta.precoSnapshot.linkAfiliado;
+    if (linkAprovado) {
+      if (payload.linkPreview) { payload.linkPreview.matchedText = linkAprovado; payload.linkPreview.title = 'Toque para abrir'; payload.linkPreview.description = ''; }
+      if (payload.linkPreviewInfo) { payload.linkPreviewInfo.title = 'Toque para abrir'; payload.linkPreviewInfo.description = ''; }
+    }
+    return payload;
+  }
   const base = payload.text || payload.caption || '';
   const link = linkOriginalDe(base, oferta && (oferta.link || oferta.url || oferta.linkAfiliado));
   const opcoes = Object.assign({}, oferta || {}, { linkOriginal: link });
@@ -171,7 +250,24 @@ function aplicarFormatoPayload(payload, oferta) {
   return payload;
 }
 
+function limparDePorFinal(texto) {
+  let t = String(texto || '');
+  const de = t.match(/~?De:?\s*R\$\s*[\d.,]+~?/i);
+  const por = t.match(/\*?Por:?\s*R\$\s*[\d.,]+\*?/i);
+  t = t.replace(/~?De:?\s*R\$\s*[\d.,]+~?/gi, '').replace(/\*?Por:?\s*R\$\s*[\d.,]+\*?/gi, '');
+  t = t.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (de && por) {
+    const deLimpo = '~' + de[0].replace(/~/g, '').replace(/De:/i, 'De') + '~';
+    const porLimpo = por[0].replace(/\*/g, '').replace(/Por:/i, 'Por');
+    t = t + '\n' + deLimpo + '\n' + porLimpo;
+  } else if (por) {
+    t = t + '\n' + por[0].replace(/\*/g, '').replace(/Por:/i, 'Por');
+  }
+  return t.trim();
+}
+
 module.exports = {
+  limparDePorFinal,
   AVISO: '',
   formatoAtivo,
   linkOriginalDe,

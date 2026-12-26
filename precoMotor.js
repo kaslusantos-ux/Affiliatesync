@@ -36,6 +36,32 @@ function parseCentavos(valor) {
   return Math.round(n * 100);
 }
 
+// Campos *Centavos ja sao centavos inteiros: nunca multiplicar de novo.
+// Normalizacao idempotente: normalizar(normalizar(x)) == normalizar(x).
+function centavosInteiros(valor) {
+  if (valor == null || valor === '') return null;
+  const n = Number(valor);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  return n;
+}
+function valorMonetario(oferta, camposCentavos, camposReais) {
+  for (const c of camposCentavos || []) {
+    const v = centavosInteiros(oferta[c]);
+    if (v != null) return v;
+  }
+  for (const c of camposReais || []) {
+    if (oferta[c] != null && oferta[c] !== '') {
+      const v = parseCentavos(oferta[c]);
+      if (v != null) return v;
+    }
+  }
+  return null;
+}
+function hostDe(url) { try { return new URL(String(url || '')).hostname.toLowerCase(); } catch (e) { return ''; } }
+function ehLinkCurtoConta(url) {
+  return ['s.shopee.com.br', 'shp.ee', 'meli.la'].includes(hostDe(url));
+}
+
 function formatarCentavos(centavos) {
   const c = Math.round(Number(centavos));
   if (!Number.isFinite(c)) return '';
@@ -65,10 +91,10 @@ function marketplaceDaOferta(oferta, link) {
   if (/mercado|meli/.test(bruto)) return 'mercadolivre';
   if (/shopee/.test(bruto)) return 'shopee';
   if (/amazon/.test(bruto)) return 'amazon';
-  const l = String(link || '');
-  if (/meli\.la|mercadolivre/i.test(l)) return 'mercadolivre';
-  if (/shopee|shp\.ee/i.test(l)) return 'shopee';
-  if (/amazon|amzn/i.test(l)) return 'amazon';
+  const host = hostDe(link);
+  if (host === 'meli.la' || host === 'mercadolivre.com.br' || host.endsWith('.mercadolivre.com.br')) return 'mercadolivre';
+  if (host === 'shp.ee' || host === 'shopee.com.br' || host.endsWith('.shopee.com.br')) return 'shopee';
+  if (host === 'amazon.com.br' || host.endsWith('.amazon.com.br') || host === 'amzn.to' || host === 'a.co') return 'amazon';
   return bruto || null;
 }
 
@@ -88,7 +114,7 @@ function percentualComprovado(oferta) {
   const n = Number(String(bruto).replace('%', '').replace(',', '.'));
   if (!Number.isFinite(n) || n <= 0 || n >= 100) return null;
   const fonte = primeiro(oferta, ['fontePercentual', 'percentualFonte', 'percentualOrigem']);
-  const provado = oferta.percentualComprovado === true || Boolean(fonte);
+  const provado = oferta.percentualComprovado === true || (Boolean(fonte) && fonte !== 'precoMotor');
   // Percentual oficial nunca e arredondado para cima.
   return provado ? { valor: Math.floor(n), origem: 'oficial_marketplace', fonte: fonte || 'marketplace' } : null;
 }
@@ -101,7 +127,7 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   if (bruto && typeof bruto === 'object') {
     tipo = bruto.tipo || bruto.type || bruto.meio || null;
     fonte = bruto.fonte || bruto.source || null;
-    alternativo = parseCentavos(bruto.precoAlternativoCentavos != null ? bruto.precoAlternativoCentavos / 100 : (bruto.precoAlternativo != null ? bruto.precoAlternativo : bruto.alternativo));
+    alternativo = bruto.precoAlternativoCentavos != null ? centavosInteiros(bruto.precoAlternativoCentavos) : parseCentavos(bruto.precoAlternativo != null ? bruto.precoAlternativo : bruto.alternativo);
     parcelas = bruto.parcelas || bruto.parcelamento || null;
   } else if (typeof bruto === 'string' && bruto.trim()) {
     tipo = bruto.trim();
@@ -109,15 +135,13 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   if (!tipo) tipo = primeiro(oferta, ['condicaoPagamentoTipo', 'meioPagamentoPreco', 'precoCondicao']);
   if (!fonte) fonte = primeiro(oferta, ['fonteCondicaoPagamento', 'condicaoPagamentoFonte']);
   if (alternativo == null) {
-    const altCent = primeiro(oferta, ['precoAlternativoCentavos']);
-    alternativo = altCent != null ? parseCentavos(Number(altCent) / 100)
-      : parseCentavos(primeiro(oferta, ['precoAlternativo', 'precoSemPix', 'precoOutrosMeios', 'precoCartao']));
+    alternativo = valorMonetario(oferta, ['precoAlternativoCentavos'], ['precoAlternativo', 'precoSemPix', 'precoOutrosMeios', 'precoCartao']);
   }
   if (!parcelas) parcelas = primeiro(oferta, ['parcelas', 'parcelamento', 'precoAlternativoParcelas']);
   let parcelasNorm = null;
   if (parcelas && typeof parcelas === 'object') {
     const qtd = Number(parcelas.quantidade || parcelas.parcelas || parcelas.vezes || parcelas.count);
-    const valorCentavos = parcelas.valorCentavos != null ? parseCentavos(Number(parcelas.valorCentavos) / 100)
+    const valorCentavos = parcelas.valorCentavos != null ? centavosInteiros(parcelas.valorCentavos)
       : parseCentavos(parcelas.valor != null ? parcelas.valor : parcelas.valorParcela);
     if (Number.isInteger(qtd) && qtd > 1 && valorCentavos != null) {
       parcelasNorm = { quantidade: qtd, valorCentavos, semJuros: parcelas.semJuros === true || parcelas.sem_juros === true };
@@ -128,7 +152,7 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   }
   if (!parcelasNorm) {
     const qtd = Number(primeiro(oferta, ['parcelasQuantidade', 'quantidadeParcelas', 'precoAlternativoParcelasQuantidade']));
-    const valorCentavos = parseCentavos(primeiro(oferta, ['parcelaValor', 'valorParcela', 'precoAlternativoParcelaValor']));
+    const valorCentavos = valorMonetario(oferta, ['parcelaValorCentavos', 'valorParcelaCentavos'], ['parcelaValor', 'valorParcela', 'precoAlternativoParcelaValor']);
     if (Number.isInteger(qtd) && qtd > 1 && valorCentavos != null) {
       parcelasNorm = { quantidade: qtd, valorCentavos, semJuros: oferta.parcelasSemJuros === true || oferta.semJuros === true };
     }
@@ -159,24 +183,27 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   // substituir silenciosamente o link aprovado.
   const candidatosLink = ['linkAfiliado', 'link', 'offerLink', 'url', 'linkOriginal']
     .map((c) => String(oferta[c] || '').trim()).filter(Boolean);
-  const linkCurtoConta = candidatosLink.find((u) => /s\.shopee\.com\.br|shp\.ee|meli\.la/i.test(u));
+  const linkCurtoConta = candidatosLink.find((u) => ehLinkCurtoConta(u));
   const link = String(linkCurtoConta || candidatosLink[0] || opts.linkOriginal || '').trim();
   const marketplace = marketplaceDaOferta(oferta, link);
   const variacaoId = primeiro(oferta, ['variacaoId', 'variationId', 'modelId', 'skuId']);
   const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio', 'catalogoId']);
   const shopId = primeiro(oferta, ['shopId', 'lojaId', 'sellerId']);
 
-  const faixaMin = parseCentavos(primeiro(oferta, ['precoMinCentavos', 'precoMin', 'priceMin', 'precoFaixaMin']));
-  const faixaMax = parseCentavos(primeiro(oferta, ['precoMaxCentavos', 'precoMax', 'priceMax', 'precoFaixaMax']));
+  const faixaObj = oferta.faixaCentavos && typeof oferta.faixaCentavos === 'object' ? oferta.faixaCentavos : {};
+  const faixaMin = centavosInteiros(faixaObj.min) != null ? centavosInteiros(faixaObj.min)
+    : valorMonetario(oferta, ['precoMinCentavos'], ['precoMin', 'priceMin', 'precoFaixaMin']);
+  const faixaMax = centavosInteiros(faixaObj.max) != null ? centavosInteiros(faixaObj.max)
+    : valorMonetario(oferta, ['precoMaxCentavos'], ['precoMax', 'priceMax', 'precoFaixaMax']);
   const temFaixa = faixaMin != null && faixaMax != null && faixaMax > faixaMin;
 
   let precoCentavos = null;
   let tipoPreco = 'por';
   if (variacaoId && primeiro(oferta, ['precoVariacao', 'precoVariacaoCentavos']) != null) {
-    precoCentavos = parseCentavos(primeiro(oferta, ['precoVariacaoCentavos', 'precoVariacao']));
+    precoCentavos = valorMonetario(oferta, ['precoVariacaoCentavos'], ['precoVariacao']);
   }
   if (precoCentavos == null) {
-    precoCentavos = parseCentavos(primeiro(oferta, ['precoCentavos', 'preco', 'precoPor', 'precoAtual', 'precoPromocional', 'price', 'valor']));
+    precoCentavos = valorMonetario(oferta, ['precoCentavos'], ['preco', 'precoPor', 'precoAtual', 'precoPromocional', 'price', 'valor']);
   }
   if (temFaixa && !variacaoId) {
     // Faixa sem variacao escolhida: menor valor comprovado, "A partir de".
@@ -189,7 +216,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
 
   let precoOriginalCentavos = null;
   if (precoCentavos != null && tipoPreco === 'por' && deComprovado(oferta, marketplace)) {
-    const de = parseCentavos(primeiro(oferta, ['precoOriginalCentavos', 'precoAntigo', 'precoOriginal', 'precoDe', 'originalPrice', 'priceOriginal', 'precoCheio', 'original_price', 'previous_price', 'list_price', 'regular_amount', 'previous_amount']));
+    const de = valorMonetario(oferta, ['precoOriginalCentavos'], ['precoAntigo', 'precoOriginal', 'precoDe', 'originalPrice', 'priceOriginal', 'precoCheio', 'original_price', 'previous_price', 'list_price', 'regular_amount', 'previous_amount']);
     if (de != null && de > precoCentavos) precoOriginalCentavos = de;
   }
 
@@ -223,6 +250,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     marketplace,
     anuncioId: anuncioId != null ? String(anuncioId) : null,
     shopId: shopId != null ? String(shopId) : null,
+    vendedorId: primeiro(oferta, ['vendedorId', 'sellerId', 'shopId', 'lojaId']) != null ? String(primeiro(oferta, ['vendedorId', 'sellerId', 'shopId', 'lojaId'])) : null,
     variacaoId: variacaoId != null ? String(variacaoId) : null,
     titulo: semEmoji(primeiro(oferta, ['titulo', 'nome', 'productName', 'title']) || opts.titulo || ''),
     precoCentavos,
@@ -237,6 +265,8 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     erroPreco: condicaoInfo.erro || (oferta.condicaoIndeterminada === true && !condicaoInfo.condicao
       ? 'condicao_pagamento_indeterminada' : null),
     cupom: cupom || null,
+    extras: (Array.isArray(oferta.extras) ? oferta.extras : []).map((e) => semEmoji(e))
+      .filter((e) => e && !/por apenas|#publicidade|link de afiliado|https?:\/\/|vemdescontinho|descontinhos da babi/i.test(e)),
     fonte: primeiro(oferta, ['fontePreco', 'fonte', 'origemPreco']) || opts.fonte || null,
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
     linkAfiliado: link || null,
@@ -264,7 +294,7 @@ function montarMensagem(snapshotEntrada, extras) {
         : 'Ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' nos demais meios de pagamento.');
     }
   }
-  const extrasLimpos = (Array.isArray(extras) ? extras : [])
+  const extrasLimpos = (Array.isArray(extras) ? extras : (Array.isArray(s.extras) ? s.extras : []))
     .map((e) => semEmoji(e))
     .filter((e) => e && !/por apenas|#publicidade|link de afiliado/i.test(e) && !(s.condicaoPagamento && /pix/i.test(e)));
   if (s.cupom && !extrasLimpos.some((e) => /cupom/i.test(e))) extrasLimpos.push('Cupom: ' + s.cupom);
@@ -282,6 +312,11 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const divergencias = [];
   if (a.anuncioId && b.anuncioId && a.anuncioId !== b.anuncioId) divergencias.push('anuncio');
   if (a.variacaoId && b.variacaoId && a.variacaoId !== b.variacaoId) divergencias.push('variacao');
+  if ((a.shopId || a.vendedorId || null) !== (b.shopId || b.vendedorId || null) && (a.shopId || a.vendedorId) && (b.shopId || b.vendedorId)) divergencias.push('vendedor');
+  if (JSON.stringify(a.faixaCentavos || null) !== JSON.stringify(b.faixaCentavos || null)) divergencias.push('faixa_precos');
+  if ((a.marketplace || null) !== (b.marketplace || null)) divergencias.push('marketplace');
+  if ((a.cupom || null) !== (b.cupom || null)) divergencias.push('cupom');
+  if (a.usuario && b.usuario && a.usuario !== b.usuario) divergencias.push('usuario');
   if (a.precoCentavos == null || b.precoCentavos == null) divergencias.push('preco_nao_confirmado');
   else if (a.precoCentavos !== b.precoCentavos) divergencias.push('preco');
   if ((a.precoOriginalCentavos || null) !== (b.precoOriginalCentavos || null)) divergencias.push('preco_original');
@@ -308,6 +343,9 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
 module.exports = {
   URGENCIA,
   parseCentavos,
+  centavosInteiros,
+  valorMonetario,
+  ehLinkCurtoConta,
   formatarCentavos,
   semEmoji,
   normalizarOferta,

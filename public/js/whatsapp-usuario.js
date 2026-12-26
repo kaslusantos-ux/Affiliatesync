@@ -183,17 +183,17 @@
     };
     (sec.querySelector("#wa-lote")||{}).onclick = () => {
       const sel = selecionadosLista();
-      let textos = (sec.querySelector("#wa-textos")?.value||"").split(/\n\s*\n/).map((t)=>t.trim()).filter(Boolean); if(!textos.length && typeof window.filaAprovadasLer==="function"){const fila=window.filaAprovadasLer()||[]; const marcados=fila.filter((it)=>it && it.selecionada===true && it.estado!=="enviada" && it.msg); textos=marcados.map((it)=>String(it.msg).trim()).filter(Boolean);} 
+      let ofertas = []; if(typeof window.filaAprovadasLer==="function"){const fila=window.filaAprovadasLer()||[]; const marcados=fila.filter((it)=>it && it.selecionada===true && it.estado!=="enviada" && (it.mensagemAprovada || (it.p && it.p.mensagemAprovada))); ofertas=marcados.map((it)=>Object.assign({}, it.p || {}, it));} const textos = ofertas.map((o)=>String(o.mensagemAprovada||"").trim()).filter(Boolean);
       const intervalo = Number(sec.querySelector("#wa-intervalo")?.value) || 120;
       const limite = Number(sec.querySelector("#wa-limite")?.value) || 100;
       if (!sel.length) { modalPadrao("Nenhum grupo selecionado", "<p>Marque ao menos um grupo seu para receber o lote.</p>"); return; }
-      if (!textos.length) { modalPadrao("Nenhuma oferta no lote", "<p>Cole as ofertas do lote, uma por bloco separado por linha em branco.</p>"); return; }
+      if (!textos.length) { modalPadrao("Nenhuma oferta aprovada no lote", "<p>Selecione ofertas aprovadas na fila (Lotes) para enviar. Texto colado solto nao e aceito por seguranca de preco.</p>"); return; }
       const pessoas = sel.reduce((soma, g) => soma + (Number(g.participantes) || 0), 0);
       modalPadrao("Confirmar envio do lote",
         "<p>As mesmas <strong>" + textos.length + " oferta(s)</strong> serao enviadas sequencialmente para <strong>" + sel.length + " grupo(s)</strong>" + (pessoas ? " (~" + pessoas.toLocaleString("pt-BR") + " pessoas)" : "") + ", com intervalo de " + intervalo + "s e limite de " + limite + "/dia. Sem duplicar no mesmo grupo.</p><ul>" + sel.map((g) => "<li>" + esc(g.nome || g.id) + (testeGrupos.includes(g.id) ? " — teste ok" : " — <strong>sem teste</strong>") + "</li>").join("") + "</ul>",
         [{ rotulo: "Voltar" }, { rotulo: "Confirmar e enviar", principal: true, aoClicar: async () => {
           try {
-            const r = await api("/api/meu-whatsapp/lote-multi", "POST", { jids: sel.map((g) => g.id), textos, intervaloSegundos: intervalo, limiteDiario: limite });
+            const r = await api("/api/meu-whatsapp/lote-multi", "POST", { jids: sel.map((g) => g.id), ofertas, intervaloSegundos: intervalo, limiteDiario: limite });
             renderLog(r.loteMulti);
             status.textContent = "Lote replica iniciado. Acompanhe o log X/Y por grupo abaixo.";
           } catch (e) { modalPadrao("Erro ao iniciar o lote", "<p>" + esc(e.message) + "</p>"); }
