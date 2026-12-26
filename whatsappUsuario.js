@@ -62,8 +62,10 @@ async function enviar(u, papel, jid, texto, oficial, opcoes) {
     const verificar = async (o) => {
       const link = String((o.precoSnapshot && o.precoSnapshot.linkAfiliado) || o.linkAfiliado || o.link || '');
       if (envioSeguro.urlMlAutorizada(link)) {
-        await require("./whatsappAuto").__reconfirmarMlParaTeste(o, op.buscarMl || null, u);
-        return { ok: true, codigo: 'ml_reconfirmado' };
+        const rec = await require("./whatsappAuto").__reconfirmarMlParaTeste(o, op.buscarMl || null, u);
+        const atual = rec && rec.__snapshotReconfirmado;
+        if (!atual) return { ok: false, codigo: 'reconfirmacao_sem_evidencia', motivo: 'Reconfirmacao ML sem dados comparaveis; envio bloqueado.' };
+        return { ok: true, codigo: 'ml_reconfirmado', snapshotAtual: atual };
       }
       const base = op.verificarOferta || verificarOfertaUsuario;
       if (!base) return { ok: false, codigo: 'sem_verificador', motivo: 'Reconfirmacao operacional indisponivel; envio bloqueado.' };
@@ -78,7 +80,27 @@ async function enviar(u, papel, jid, texto, oficial, opcoes) {
     textoFinal = autorizacao.mensagem;
     oferta.etapaOferta = 'reconfirmada';
   }
-  await e.sock.sendMessage(jid, { text: textoFinal });
+  // Auditoria/idempotencia: registra 'enviando' antes; falha de
+  // transporte vira 'duvidosa' (sem retentativa automatica).
+  const chaveIdempotencia = oferta && oferta.aprovacaoId ? oferta.aprovacaoId + '|' + jid : null;
+  if (pareceOferta && chaveIdempotencia) {
+    await require('./registroOperacional').registrarAuditoria(
+      { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'enviando', chaveIdempotencia });
+  }
+  try {
+    await e.sock.sendMessage(jid, { text: textoFinal });
+  } catch (erroEnvio) {
+    if (pareceOferta && chaveIdempotencia) {
+      await require('./registroOperacional').registrarAuditoria(
+        { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'duvidosa', chaveIdempotencia,
+          detalhe: { erro: String(erroEnvio && erroEnvio.message || erroEnvio).slice(0, 160) } }).catch(() => {});
+    }
+    throw erroEnvio;
+  }
+  if (pareceOferta && chaveIdempotencia) {
+    await require('./registroOperacional').registrarAuditoria(
+      { usuario: u, aprovacaoId: oferta.aprovacaoId, destino: jid, estado: 'enviada', chaveIdempotencia }).catch(() => {});
+  }
   if (!oficial) gravar(u, { testeOk: true, testeEm: new Date().toISOString(), testeGrupo: jid, testeGrupos: [...new Set([...(reg.testeGrupos || []), jid])] });
   return { ok: true, oficial: !!oficial, jid };
 }

@@ -7,6 +7,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const motor = require('./precoMotor');
+const registroOperacional = require('./registroOperacional');
 
 const HOSTS_ML = new Set([
   'meli.la',
@@ -112,22 +113,46 @@ function chaveLink(link) { return crypto.createHash('sha256').update(String(link
 function lerRegistro() {
   try { return JSON.parse(fs.readFileSync(arquivoRegistro, 'utf8')) || {}; } catch (e) { return {}; }
 }
-function registrarLinkGeradoServidor(dados) {
+async function registrarLinkGeradoServidor(dados, opcoes) {
   const d = dados || {};
   const link = String(d.link || '').trim();
   const usuario = String(d.usuario || '').trim().toLowerCase();
   if (!link || !usuario) return null;
   if (!urlMarketplaceAutorizada(link, d.marketplace)) return null;
-  const registro = lerRegistro();
-  registro[chaveLink(link)] = {
-    usuario, marketplace: d.marketplace || null,
+  const reg = {
+    link, usuario, marketplace: d.marketplace || null,
     itemId: d.itemId != null ? String(d.itemId) : null,
     shopId: d.shopId != null ? String(d.shopId) : null,
+    vendedor: d.vendedor != null ? String(d.vendedor) : (d.loja != null ? String(d.loja) : null),
+    variacao: d.variacao != null ? String(d.variacao) : (d.variacaoId != null ? String(d.variacaoId) : null),
     fonte: d.fonte || 'geracao-servidor',
     geradoEm: new Date().toISOString()
   };
-  try { fs.writeFileSync(arquivoRegistro, JSON.stringify(registro)); } catch (e) {}
-  return registro[chaveLink(link)];
+  // Duravel (Supabase) e a fonte de verdade; arquivo local e so cache
+  // de compatibilidade e nunca substitui o registro duravel.
+  const salvo = await registroOperacional.salvarLink(reg, opcoes);
+  try { const r = lerRegistro(); r[chaveLink(link)] = reg; fs.writeFileSync(arquivoRegistro, JSON.stringify(r)); } catch (e) {}
+  return salvo;
+}
+function identidadeCompativel(registrado, esperado) {
+  if (registrado == null || registrado === '') return true;
+  if (esperado == null || esperado === '') return false;
+  return String(registrado).toUpperCase() === String(esperado).toUpperCase();
+}
+async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {
+  if (!urlMarketplaceAutorizada(link, marketplace)) return false;
+  const reg = await registroOperacional.buscarLink(link, opcoes);
+  if (!reg) return false;
+  if (reg.usuario !== String(usuario || '').trim().toLowerCase()) return false;
+  if (marketplace && reg.marketplace && reg.marketplace !== marketplace) return false;
+  const id = identidade || {};
+  // Link registrado para um produto nao serve para outro produto.
+  if (!identidadeCompativel(reg.itemId, id.itemId)) return false;
+  if (!identidadeCompativel(reg.shopId, id.shopId)) return false;
+  if (!identidadeCompativel(reg.variacao, id.variacao)) return false;
+  if (reg.vendedor && id.vendedor &&
+      String(reg.vendedor).toLowerCase() !== String(id.vendedor).toLowerCase()) return false;
+  return true;
 }
 function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
   const op = opcoes || {};
@@ -142,6 +167,41 @@ function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
 
 // Etapas formais da oferta.
 const ETAPAS = ['coletada', 'enriquecida', 'aprovada', 'reconfirmada', 'payload'];
+// Formatar NAO aprova: devolve a oferta enriquecida com a mensagem
+// proposta, sem nenhum comprovante de aprovacao.
+function formatarOferta(oferta, usuario) {
+  const o = Object.assign({}, oferta || {});
+  delete o.mensagemAprovada; delete o.aprovacaoId; delete o.aprovadoEm;
+  const snap = motor.normalizarOferta(Object.assign({}, o, { _usuario: usuario || o._usuario || o.usuario }));
+  o._usuario = snap.usuario;
+  o.precoSnapshot = snap;
+  o.mensagemProposta = motor.montarMensagem(snap);
+  o.etapaOferta = o.enriquecidoEm ? 'enriquecida' : 'coletada';
+  return o;
+}
+// Aprovacao explicita registrada NO SERVIDOR: id gerado aqui, com
+// usuario, horario, versao do snapshot e mensagem. Campos vindos do
+// frontend (mensagemAprovada/precoSnapshot/aprovacaoId) nao comprovam.
+async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
+  const aprovada = aprovarOferta(oferta, usuario);
+  const snap = aprovada.precoSnapshot;
+  const versao = Number((oferta && oferta.aprovacaoVersao) || 0) + 1;
+  const id = 'apr_' + crypto.createHash('sha256')
+    .update([snap.usuario, snap.marketplace, snap.anuncioId || snap.itemId || '',
+      JSON.stringify(snap), aprovada.mensagemAprovada, versao].join('|')).digest('hex').slice(0, 40);
+  const registro = {
+    id, usuario: snap.usuario, marketplace: snap.marketplace,
+    itemId: snap.anuncioId || snap.itemId || null,
+    snapshot: snap, mensagem: aprovada.mensagemAprovada,
+    versao, aprovadoEm: new Date().toISOString()
+  };
+  await registroOperacional.salvarAprovacao(registro, opcoes);
+  aprovada.aprovacaoId = id;
+  aprovada.aprovacaoVersao = versao;
+  aprovada.aprovadoEm = registro.aprovadoEm;
+  aprovada.aprovadoPor = snap.usuario;
+  return aprovada;
+}
 function aprovarOferta(oferta, usuario) {
   const o = Object.assign({}, oferta || {});
   const snap = motor.normalizarOferta(Object.assign({}, o, { _usuario: usuario || o._usuario || o.usuario }));
@@ -183,32 +243,72 @@ function validarAprovacao(oferta) {
   return { ok: true, snapshot: snap, mensagem };
 }
 
-// Camada obrigatoria: usuario, destino, aprovacao imutavel, titularidade
-// do link, reconfirmacao operacional e compararAprovado. Retorna o
-// payload final (texto = mensagem aprovada, byte a byte) ou bloqueia.
+// Camada obrigatoria: bloqueio global, usuario, destino identificado e
+// validado pelo servidor, aprovacao registrada no servidor, titularidade
+// duravel do link vinculada a identidade, reconfirmacao com dados
+// comparaveis (true/ok:true sozinhos NAO bastam) e compararAprovado.
 async function autorizarEnvio(opcoes) {
   const op = opcoes || {};
   const oferta = op.oferta || {};
   const usuario = String(op.usuario || oferta._usuario || oferta.usuario || '').trim().toLowerCase();
   if (!usuario) return { ok: false, codigo: 'sem_usuario', motivo: 'Usuario autenticado nao identificado; envio bloqueado sem fallback de conta.' };
+  // Bloqueio global vale para toda rota real (preview, individual,
+  // teste, lote, multi-grupo). Simulacao nao aciona transporte e nao
+  // passa por aqui como envio real.
+  if (op.simulacao !== true) {
+    let bloqueado = false;
+    try { bloqueado = await registroOperacional.bloqueioGlobalAtivo(op); }
+    catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
+    if (bloqueado) return { ok: false, codigo: 'bloqueio_global_disparos', motivo: 'Bloqueio global de disparos ativo; nenhum envio real autorizado.' };
+  }
   if (oferta._usuario && String(oferta._usuario).toLowerCase() !== usuario) {
     return { ok: false, codigo: 'isolamento_usuario', motivo: 'Oferta pertence a outra conta; envio bloqueado.' };
   }
-  if (op.destinoJid != null) {
-    const validos = (op.destinosValidos || []).map(String);
-    if (!/@g\.us$/.test(String(op.destinoJid)) || (validos.length && !validos.includes(String(op.destinoJid)))) {
-      return { ok: false, codigo: 'destino_invalido', motivo: 'Destino fora dos grupos validados desta conta; envio bloqueado.' };
+  // Destino: lista vazia ou destino nao identificado bloqueia real.
+  if (op.simulacao !== true) {
+    const validos = (op.destinosValidos || []).map(String).filter(Boolean);
+    const destino = op.destinoJid != null ? String(op.destinoJid) : '';
+    if (!destino || !/@g\.us$/.test(destino) || !validos.length || !validos.includes(destino)) {
+      return { ok: false, codigo: 'destino_invalido', motivo: 'Destino nao identificado ou fora dos grupos validados pelo servidor para esta conta; envio bloqueado.' };
     }
   }
-  const aprovacao = validarAprovacao(oferta);
-  if (!aprovacao.ok) return aprovacao;
-  const snap = aprovacao.snapshot;
+  const aprovacaoLocal = validarAprovacao(oferta);
+  if (!aprovacaoLocal.ok) return aprovacaoLocal;
+  // Aprovacao precisa existir no registro do servidor, identica ao
+  // snapshot/mensagem apresentados. Frontend nao comprova aprovacao.
+  let registroAprovacao = null;
+  if (op.exigirAprovacaoServidor !== false) {
+    if (!oferta.aprovacaoId) {
+      return { ok: false, codigo: 'aprovacao_nao_registrada', motivo: 'Aprovacao nao registrada no servidor; aprove explicitamente pelo painel antes de enviar.' };
+    }
+    try { registroAprovacao = await registroOperacional.buscarAprovacao(oferta.aprovacaoId, op); }
+    catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
+    if (!registroAprovacao || registroAprovacao.usuario !== usuario ||
+        registroAprovacao.mensagem !== aprovacaoLocal.mensagem ||
+        JSON.stringify(registroAprovacao.snapshot) !== JSON.stringify(aprovacaoLocal.snapshot)) {
+      return { ok: false, codigo: 'aprovacao_nao_registrada', motivo: 'Aprovacao apresentada nao confere com o registro do servidor; exige nova aprovacao explicita.' };
+    }
+  }
+  const snap = aprovacaoLocal.snapshot;
   if (snap.usuario && String(snap.usuario).toLowerCase() !== usuario) {
     return { ok: false, codigo: 'isolamento_usuario', motivo: 'Snapshot aprovado pertence a outra conta; envio bloqueado.' };
   }
-  if (op.exigirTitularidadeLink !== false &&
-      !titularidadeLinkComprovada(snap.linkAfiliado, usuario, snap.marketplace, op)) {
-    return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link de afiliado nao comprovada pela geracao/registro do servidor nesta conta; gere o link novamente e aprove de novo.' };
+  if (op.exigirTitularidadeLink !== false) {
+    let comprovada = false;
+    try {
+      comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario, snap.marketplace, {
+        itemId: snap.anuncioId, shopId: snap.shopId, variacao: snap.variacaoId,
+        vendedor: oferta.loja || oferta.vendedor || null
+      }, op);
+    } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
+    // Compatibilidade de teste/integracao: registro injetado pelo
+    // servidor (nunca indicador do cliente) tambem comprova.
+    if (!comprovada && op.registro) {
+      comprovada = titularidadeLinkComprovada(snap.linkAfiliado, usuario, snap.marketplace, op);
+    }
+    if (!comprovada) {
+      return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada no registro duravel do servidor para este usuario/anuncio; gere o link novamente e aprove de novo.' };
+    }
   }
   if (typeof op.verificar !== 'function') {
     return { ok: false, codigo: 'sem_verificador', motivo: 'Reconfirmacao operacional indisponivel; envio bloqueado.' };
@@ -217,21 +317,43 @@ async function autorizarEnvio(opcoes) {
   try { r = await op.verificar(oferta); } catch (e) {
     return { ok: false, codigo: (e && e.codigo) || 'verificacao_falhou', motivo: (e && e.message) || 'Reconfirmacao falhou; envio bloqueado.', novaVersaoSomentePor: e && e.novaVersaoSomentePor || null };
   }
-  if (!(r === true || (r && r.ok === true))) {
-    return { ok: false, codigo: (r && r.codigo) || 'preco_nao_confirmado', motivo: (r && r.motivo) || 'Preco nao reconfirmado; envio bloqueado.', novaVersaoSomentePor: (r && r.novaVersaoSomentePor) || null };
+  if (!(r && typeof r === 'object' && r.ok === true)) {
+    return { ok: false, codigo: (r && r.codigo) || 'reconfirmacao_sem_evidencia', motivo: (r && r.motivo) || 'Reconfirmacao sem evidencia comparavel; envio bloqueado.', novaVersaoSomentePor: (r && r.novaVersaoSomentePor) || null };
   }
-  const atual = r && (r.snapshotAtual || r.ofertaAtual || r.atual);
-  if (atual) {
-    const cmp = motor.compararAprovado(snap, atual);
-    if (!cmp.ok) {
-      return { ok: false, codigo: 'exige_nova_aprovacao', motivo: 'Dados reconfirmados divergem do aprovado (' + cmp.divergencias.join(', ') + '); exige nova aprovacao.', divergencias: cmp.divergencias };
-    }
+  const atual = r.snapshotAtual || r.ofertaAtual || r.atual;
+  if (!atual || typeof atual !== 'object') {
+    return { ok: false, codigo: 'reconfirmacao_sem_evidencia', motivo: 'Reconfirmacao nao trouxe dados comparaveis (identidade/preco/link/condicao); envio bloqueado.' };
   }
-  const texto = aprovacao.mensagem;
+  const cmp = motor.compararAprovado(snap, atual);
+  if (!cmp.ok) {
+    return { ok: false, codigo: 'exige_nova_aprovacao', motivo: 'Dados reconfirmados divergem do aprovado (' + cmp.divergencias.join(', ') + '); exige nova aprovacao.', divergencias: cmp.divergencias };
+  }
+  // Identidade/link reconfirmados precisam existir, nao so nao divergir.
+  if (snap.anuncioId && !cmp.atual.anuncioId) {
+    return { ok: false, codigo: 'identidade_nao_confirmada', motivo: 'Identidade do anuncio nao reconfirmada; envio bloqueado.' };
+  }
+  if (!cmp.atual.linkAfiliado || cmp.atual.linkAfiliado !== snap.linkAfiliado) {
+    return { ok: false, codigo: 'link_nao_reconfirmado', motivo: 'Link aprovado nao reconfirmado identico; envio bloqueado.' };
+  }
+  const texto = aprovacaoLocal.mensagem;
   if (op.payloadTexto != null && String(op.payloadTexto) !== texto) {
     return { ok: false, codigo: 'payload_divergente', motivo: 'Payload final diverge da mensagem aprovada; envio bloqueado.' };
   }
-  return { ok: true, usuario, snapshot: snap, mensagem: texto, payload: { text: texto }, etapaOferta: 'payload' };
+  // Idempotencia: mesma aprovacao+destino ja enviada/incerta nao repete.
+  const chaveIdempotencia = op.chaveIdempotencia ||
+    (oferta.aprovacaoId ? oferta.aprovacaoId + '|' + String(op.destinoJid || '') : null);
+  if (op.simulacao !== true && chaveIdempotencia && op.verificarDuplicidade !== false) {
+    try {
+      const anteriores = await registroOperacional.buscarAuditoriaPorChave(chaveIdempotencia, op);
+      const impeditivo = anteriores.find((e) => ['enviada', 'enviando', 'duvidosa'].includes(e.estado));
+      if (impeditivo) {
+        return { ok: false, codigo: impeditivo.estado === 'duvidosa' ? 'envio_duvidoso' : 'duplicado',
+          motivo: 'Envio ja registrado como ' + impeditivo.estado + ' para esta aprovacao/destino; nao repetir sem reconciliar.' };
+      }
+    } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
+  }
+  return { ok: true, usuario, snapshot: snap, mensagem: texto, payload: { text: texto },
+    etapaOferta: 'payload', aprovacaoId: oferta.aprovacaoId || null, chaveIdempotencia };
 }
 
 module.exports = {
@@ -246,6 +368,9 @@ module.exports = {
   buscarPaginaMlSegura,
   registrarLinkGeradoServidor,
   titularidadeLinkComprovada,
+  titularidadeLinkDuravel,
+  formatarOferta,
+  registrarAprovacaoServidor,
   aprovarOferta,
   validarAprovacao,
   autorizarEnvio

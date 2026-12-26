@@ -2,6 +2,8 @@
 // OS-001B ajustes pos-homologacao mobile: fluxo real Garimpo -> fila
 // persistida -> Lotes -> simulacao, reproduzindo os casos do Lucas
 // (relogio Shopee com faixa; Galaxy A17 ML somente no Pix).
+process.env.REGISTRO_OPERACIONAL_ARQUIVO = require('node:path').join(require('node:os').tmpdir(), 'affiliatesync-registro-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.json');
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,6 +11,8 @@ const path = require('node:path');
 const motor = require('../precoMotor');
 const formato = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
+
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', null], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', null], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
 const garimpo = require('../garimpoPlataformas');
 const ml = require('../mercadolivreApi');
 
@@ -105,7 +109,7 @@ test('fluxo interface: fila antiga legada -> simulacao mostra mensagem final', a
     { p: relogio, msg: '*Relógio digital*\n\nPor apenas: *R$ 13,99!*\n\nhttps://s.shopee.com.br/relogio', selecionada: true },
     { p: Object.assign({}, galaxy, { productName: galaxy.titulo }), msg: '*Samsung Galaxy A17*\n\nPor apenas: *R$ 920,55!*\n\nhttps://meli.la/galaxy', selecionada: true }
   ];
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', filaAntiga, async () => ({ ok: true }));
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', filaAntiga, async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) })));
   assert.equal(r.simuladas, 2);
   assert.match(r.resultados[0].mensagemFinal, /A partir de \*R\$ 13,99\*/);
   assert.match(r.resultados[1].mensagemFinal, /Por \*R\$ 920,55\* \(38% OFF\) no Pix/);
@@ -116,10 +120,10 @@ test('fluxo interface: fila antiga legada -> simulacao mostra mensagem final', a
 });
 
 test('simulacao: condicionado sem prova pula sem parar o lote', async () => {
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', [
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', [
     { titulo: 'Sem prova', preco: 10, somentePix: true, link: 'https://meli.la/a', selecionada: true },
     { titulo: 'Valida', preco: 20, link: 'https://meli.la/b', marketplace: 'mercadolivre', selecionada: true }
-  ], async () => ({ ok: true }));
+  ], async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) }))); 
   assert.equal(r.simuladas, 1);
   assert.equal(r.puladas, 1);
 });

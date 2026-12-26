@@ -2,12 +2,16 @@
 // OS-001B correcoes finais pos-homologacao mobile (CTO 26/12):
 // percentual oficial/floor, Pix+parcelas, painel persistente,
 // simulacao exatamente da selecao e card do Garimpo uniforme.
+process.env.REGISTRO_OPERACIONAL_ARQUIVO = require('node:path').join(require('node:os').tmpdir(), 'affiliatesync-registro-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.json');
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const motor = require('../precoMotor');
 const ambiente = require('../ambienteHomologacao');
+
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
 const ml = require('../mercadolivreApi');
 
 const raiz = path.join(__dirname, '..');
@@ -95,16 +99,16 @@ test('painel homologacao: fora da main-content, observer, so homologacao', () =>
 
 test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => {
   let chamadas = 0;
-  const verificar = async () => { chamadas++; return { ok: true }; };
-  const vazia = await ambiente.simularFilaSelecionada('lucas-barbara', [], verificar);
+  const verificar = async (o) => { chamadas++; return { ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) }; };
+  const vazia = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', [], verificar));
   assert.equal(vazia.selecionadas, 0);
   assert.equal(vazia.resultados.length, 0);
   assert.equal(chamadas, 0);
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', [
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', [
     galaxy,
     Object.assign({}, galaxy, { titulo: 'Nao selecionada', selecionada: false }),
     { titulo: 'Sem campo', preco: 10, link: 'https://meli.la/y' }
-  ], verificar);
+  ], verificar));
   assert.equal(r.selecionadas, 1);
   assert.deepEqual(r.produtos, [galaxy.titulo]);
   assert.equal(r.simuladas, 1);
@@ -114,7 +118,7 @@ test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => 
 test('simulacao: ficticia nao consulta API externa', async () => {
   let chamadas = 0;
   const sim = ambiente.ofertasSimuladas().map((o) => Object.assign({}, o, { selecionada: true }));
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', sim, async () => { chamadas++; return { ok: false }; });
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', sim, async () => { chamadas++; return { ok: false }; }));
   assert.equal(chamadas, 0);
   assert.equal(r.simuladas, 2);
   assert.equal(r.puladas, 1);
@@ -126,7 +130,7 @@ test('simulacao: Pix so no texto antigo bloqueia e exige nova aprovacao', async 
     msg: '*Galaxy antigo*\n\nPor *R$ 920,55* no Pix\n\nhttps://meli.la/galaxy',
     selecionada: true
   }];
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', fila, async () => ({ ok: true }));
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', fila, async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) })));
   assert.equal(r.simuladas, 0);
   assert.equal(r.puladas, 1);
   assert.match(r.resultados[0].motivoDetalhe || '', /nova aprovação/);
@@ -134,7 +138,7 @@ test('simulacao: Pix so no texto antigo bloqueia e exige nova aprovacao', async 
 
 test('simulacao: formato alterado exige nova aprovacao', async () => {
   const fila = [{ p: galaxy, msg: '*Galaxy*\n\nPor apenas: *R$ 920,55!*\n\nhttps://meli.la/galaxy', selecionada: true }];
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', fila, async () => ({ ok: true }));
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', fila, async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) })));
   assert.equal(r.resultados[0].formatoAlterado, true);
   assert.equal(r.resultados[0].exigeNovaAprovacao, true);
 });

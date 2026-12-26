@@ -176,8 +176,15 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vinculo do link de afiliado Shopee com a conta nao comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovacao.' };
       }
       const comprovar = opcoesSimulacao && opcoesSimulacao.comprovarLink;
-      if (snapPre.marketplace && typeof comprovar === 'function' &&
-          !envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar })) {
+      let titularidadeOk = false;
+      try {
+        titularidadeOk = await envioSeguro.titularidadeLinkDuravel(snapPre.linkAfiliado, usuario, snapPre.marketplace,
+          { itemId: snapPre.anuncioId, shopId: snapPre.shopId, variacao: snapPre.variacaoId }, opcoesSimulacao || {});
+      } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
+      if (!titularidadeOk && typeof comprovar === 'function') {
+        titularidadeOk = envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar });
+      }
+      if (snapPre.marketplace && !titularidadeOk) {
         return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada pela geracao/registro do servidor nesta conta; oferta bloqueada e exige nova aprovacao.' };
       }
       if (item.oferta.precoSnapshot && item.oferta.mensagemAprovada) {
@@ -187,8 +194,9 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       if (typeof verificar === 'function') {
         try {
           const r = await verificar(item.oferta);
-          if (r === true || (r && r.ok === true)) {
-            const atual = r && (r.snapshotAtual || r.ofertaAtual || r.atual);
+          if (r && typeof r === 'object' && r.ok === true) {
+            const atual = r.snapshotAtual || r.ofertaAtual || r.atual;
+            if (!atual) return { ok: false, codigo: 'reconfirmacao_sem_evidencia', motivo: 'Reconfirmacao sem dados comparaveis; oferta pulada.' };
             if (atual && item.oferta.precoSnapshot) {
               const cmp = require('./precoMotor').compararAprovado(item.oferta.precoSnapshot, atual);
               if (!cmp.ok) return { ok: false, codigo: 'exige_nova_aprovacao', motivo: 'Dados reconfirmados divergem do aprovado (' + cmp.divergencias.join(', ') + '); exige nova aprovacao.' };

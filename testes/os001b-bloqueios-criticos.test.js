@@ -5,6 +5,8 @@ const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 process.env.LINK_ORIGEM_REGISTRO = path.join(os.tmpdir(), 'affiliatesync-link-registro-teste-' + process.pid + '.json');
+process.env.REGISTRO_OPERACIONAL_ARQUIVO = path.join(os.tmpdir(), 'affiliatesync-registro-operacional-teste-' + process.pid + '.json');
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const motor = require('../precoMotor');
@@ -21,11 +23,12 @@ const galaxy = () => ({ titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Pr
   preco: 920.55, precoAntigo: 1499, percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   precoAlternativo: 969, itemId: 'MLB1234567890', linkAfiliado: 'https://meli.la/galaxy-teste', _usuario: 'lucas-barbara' });
-function aprovada(usuario) {
-  const o = envioSeguro.aprovarOferta(galaxy(), usuario || 'lucas-barbara');
-  envioSeguro.registrarLinkGeradoServidor({ link: o.precoSnapshot.linkAfiliado, usuario: o._usuario, marketplace: 'mercadolivre', fonte: 'teste-servidor' });
+async function aprovada(usuario) {
+  const o = await envioSeguro.registrarAprovacaoServidor(galaxy(), usuario || 'lucas-barbara');
+  await envioSeguro.registrarLinkGeradoServidor({ link: o.precoSnapshot.linkAfiliado, usuario: o._usuario, marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor' });
   return o;
 }
+const verificarOk = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
 
 test('P0 enriquecer: destino externo nao recebe cookie nem e chamado', async () => {
   let chamadas = 0;
@@ -75,14 +78,14 @@ test('P0 centavos: reais x centavos separados e normalizacao idempotente', () =>
   assert.equal(variacao.precoOriginalCentavos, 2000);
 });
 
-test('P0 aprovacao imutavel: snapshot R$ 50 vence texto R$ 10/95% OFF', () => {
+test('P0 aprovacao imutavel: snapshot R$ 50 vence texto R$ 10/95% OFF', async () => {
   const snapshot50 = motor.normalizarOferta({ titulo: 'X', preco: 50, marketplace: 'mercadolivre', linkAfiliado: 'https://meli.la/x' });
   const msg = formato.formatarMensagemOferta('*X*\n\nPor *R$ 10,00* (95% OFF)\n\nhttps://meli.la/x',
     { titulo: 'X', preco: 50, marketplace: 'mercadolivre', linkAfiliado: 'https://meli.la/x',
       precoSnapshot: snapshot50, mensagemAprovada: motor.montarMensagem(snapshot50) });
   assert.ok(msg.includes('Por *R$ 50,00*'));
   assert.ok(!msg.includes('10,00') && !msg.includes('95%'));
-  const o = aprovada();
+  const o = await aprovada();
   const antes = o.mensagemAprovada;
   o.msg = '*Alterado*\n\nPor *R$ 1,00*\n\nhttps://meli.la/galaxy-teste';
   formato.aplicarFormatoOferta(o);
@@ -94,7 +97,7 @@ test('P0 aprovacao imutavel: snapshot R$ 50 vence texto R$ 10/95% OFF', () => {
 });
 
 test('P0 enriquecimento nao modifica oferta aprovada', async () => {
-  const o = aprovada();
+  const o = await aprovada();
   await assert.rejects(ml.enriquecerOfertaMl(o, {}, async () => { throw new Error('nao deveria chamar'); }),
     (e) => e.codigo === 'exige_nova_aprovacao');
 });
@@ -103,22 +106,22 @@ test('P0 disparo: alternativo 969 -> 999 bloqueia na reconfirmacao ML', async ()
   const buscar = async () => ({ preco: 920.55, precoAntigo: 1499, itemId: 'MLB1234567890', percentualOff: 38,
     condicaoPagamento: { tipo: 'pix', precoAlternativo: 999, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
     precoAlternativo: 999 });
-  await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(aprovada(), buscar, 'lucas-barbara'),
+  await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(await aprovada(), buscar, 'lucas-barbara'),
     (e) => e.codigo === 'preco_alternativo_alterado' || e.codigo === 'exige_nova_aprovacao');
 });
 
 test('P0 autorizarEnvio: payload igual ao aprovado, divergente e outra conta bloqueiam', async () => {
-  const o = aprovada();
+  const o = await aprovada();
   const ok = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: o, destinoJid: '123@g.us',
-    destinosValidos: ['123@g.us'], verificar: async () => ({ ok: true }), payloadTexto: o.mensagemAprovada });
+    destinosValidos: ['123@g.us'], verificar: verificarOk, payloadTexto: o.mensagemAprovada });
   assert.equal(ok.ok, true);
   assert.equal(ok.payload.text, o.mensagemAprovada);
-  const divergente = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: o,
-    verificar: async () => ({ ok: true }), payloadTexto: o.mensagemAprovada.replace('920,55', '10,00') });
+  const divergente = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: o, destinoJid: '123@g.us', destinosValidos: ['123@g.us'],
+    verificar: verificarOk, payloadTexto: o.mensagemAprovada.replace('920,55', '10,00') });
   assert.equal(divergente.ok, false); assert.equal(divergente.codigo, 'payload_divergente');
-  const outra = await envioSeguro.autorizarEnvio({ usuario: 'mariana', oferta: o, verificar: async () => ({ ok: true }) });
+  const outra = await envioSeguro.autorizarEnvio({ usuario: 'mariana', oferta: o, destinoJid: '123@g.us', destinosValidos: ['123@g.us'], verificar: verificarOk });
   assert.equal(outra.ok, false);
-  const mudou = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: o,
+  const mudou = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: o, destinoJid: '123@g.us', destinosValidos: ['123@g.us'],
     verificar: async () => ({ ok: true, ofertaAtual: Object.assign({}, galaxy(), { precoAlternativo: 999,
       condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 999, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } } }) }) });
   assert.equal(mudou.ok, false); assert.equal(mudou.codigo, 'exige_nova_aprovacao');
@@ -129,7 +132,7 @@ test('P0 links: hostname real, indicador do cliente nao prova titularidade, isol
   assert.equal(envioSeguro.linkCurtoShopeeValido('https://evil.example/s.shopee.com.br/x'), false);
   assert.equal(envioSeguro.linkCurtoShopeeValido('https://s.shopee.com.br.evil.example/x'), false);
   assert.equal(envioSeguro.linkCurtoShopeeValido('https://s.shopee.com.br/abc'), true);
-  const verificar = async () => ({ ok: true });
+  const verificar = async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) });
   const externa = [{ p: { titulo: 'Relogio', preco: 13.99, marketplace: 'shopee', itemId: 1, shopId: 2,
       link: 'https://evil.example/s.shopee.com.br/x', linkAfiliadoOrigem: 'cliente-disse-que-sim' },
     msg: '*Relogio*\n\nPor *R$ 13,99*\n\nhttps://evil.example/s.shopee.com.br/x', selecionada: true }];
@@ -137,7 +140,7 @@ test('P0 links: hostname real, indicador do cliente nao prova titularidade, isol
     { comprovarLink: (l, u, m) => envioSeguro.titularidadeLinkComprovada(l, u, m) });
   assert.equal(r1.simuladas, 0);
   assert.equal(r1.resultados[0].codigo, 'link_afiliado_nao_comprovado');
-  envioSeguro.registrarLinkGeradoServidor({ link: 'https://s.shopee.com.br/isolamento', usuario: 'mariana', marketplace: 'shopee' });
+  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://s.shopee.com.br/isolamento', usuario: 'mariana', marketplace: 'shopee' });
   assert.equal(envioSeguro.titularidadeLinkComprovada('https://s.shopee.com.br/isolamento', 'mariana', 'shopee'), true);
   assert.equal(envioSeguro.titularidadeLinkComprovada('https://s.shopee.com.br/isolamento', 'rafael', 'shopee'), false);
 });
@@ -164,7 +167,7 @@ test('P0 whatsappUsuario: texto solto oficial bloqueia; aprovada envia byte a by
     await assert.rejects(whatsappUsuario.enviar('lucas-barbara', 'admin', '123@g.us',
       '*X*\n\nPor *R$ 10,00*\n\nhttps://meli.la/x', true), (err) => err.codigo === 'oferta_nao_aprovada');
     assert.equal(enviados.length, 0);
-    const o = aprovada();
+    const o = await aprovada();
     const r = await whatsappUsuario.enviar('lucas-barbara', 'admin', '123@g.us', o.mensagemAprovada, true,
       { oferta: o, buscarMl: async () => ({ preco: 920.55, precoAntigo: 1499, itemId: 'MLB1234567890', percentualOff: 38,
         condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 }) });
@@ -180,7 +183,7 @@ test('P0 whatsappUsuario: texto solto oficial bloqueia; aprovada envia byte a by
 });
 
 test('P0 lote: preco muda durante o lote, item bloqueia sem parar os demais', async () => {
-  const ofertas = [aprovada(), aprovada(), aprovada()];
+  const ofertas = [await aprovada(), await aprovada(), await aprovada()];
   ofertas.forEach((o, i) => { o.titulo = 'Galaxy ' + i; });
   let chamada = 0;
   const repo = { fonte: 'fake',
@@ -195,7 +198,7 @@ test('P0 lote: preco muda durante o lote, item bloqueia sem parar os demais', as
         ? Object.assign({}, galaxy(), { precoAlternativo: 999,
             condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 999, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } } })
         : galaxy();
-      const r = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: item.oferta,
+      const r = await envioSeguro.autorizarEnvio({ usuario: 'lucas-barbara', oferta: item.oferta, simulacao: true,
         verificar: async () => ({ ok: true, ofertaAtual: atual }) });
       return r.ok ? { ok: true } : r;
     },

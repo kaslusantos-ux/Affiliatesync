@@ -1,12 +1,16 @@
 'use strict';
 // OS-001B: motor unico de precos, padrao comercial, contadores e
 // simulacao da fila selecionada. Casos reais de referencia do CTO.
+process.env.REGISTRO_OPERACIONAL_ARQUIVO = require('node:path').join(require('node:os').tmpdir(), 'affiliatesync-registro-' + process.pid + '-' + Math.random().toString(36).slice(2) + '.json');
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const motor = require('../precoMotor');
 const fmt = require('../ofertaFormato');
 const ambiente = require('../ambienteHomologacao');
+
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/a', 'lucas-barbara', 'mercadolivre', 'MLB1'], ['https://s.shopee.com.br/p9', 'lucas-barbara', 'shopee', '9'], ['https://s.shopee.com.br/b', 'mariana', 'shopee', null], ['https://s.shopee.com.br/a', 'mariana', 'shopee', null]]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
 const loteAtual = require('../loteAtual');
 
 test('centavos inteiros: 67,60 e 1.299,90', () => {
@@ -148,7 +152,7 @@ test('simulacao da fila selecionada: valida pula, invalida nao para', async () =
     { p: { marketplace: 'shopee', titulo: 'Sem preco', preco: 0, link: 'https://s.shopee.com.br/x' }, selecionada: true },
     { p: { marketplace: 'shopee', itemId: '9', shopId: '8', titulo: 'Fone P9', preco: 24.87, link: 'https://s.shopee.com.br/p9' }, selecionada: true }
   ];
-  const r = await ambiente.simularFilaSelecionada('lucas-barbara', fila);
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', fila));
   assert.equal(r.simuladas, 2);
   assert.equal(r.puladas, 1);
   assert.match(r.resultados[0].payload.text, /~De R\$ 49,90~\n\nPor \*R\$ 44,40\* \(11% OFF\)/);
@@ -162,8 +166,8 @@ test('simulacao da fila usa reconfirmacao: preco mudou pula com motivo', async (
   ];
   const verificar = async (o) => o.titulo === 'A'
     ? { ok: false, codigo: 'preco_mudou', motivo: 'Preço mudou; precisa de nova aprovação.' }
-    : { ok: true };
-  const r = await ambiente.simularFilaSelecionada('mariana', fila, verificar);
+    : { ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) };
+  const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('mariana', fila, verificar));
   assert.equal(r.simuladas, 1);
   assert.equal(r.puladas, 1);
   assert.match(r.resultados[0].motivoDetalhe || r.resultados[0].motivo || '', /nova aprovação|preco/);

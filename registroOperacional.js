@@ -1,0 +1,168 @@
+'use strict';
+// OS-001C: registro operacional duravel (aprovacoes, titularidade de
+// links, auditoria de envio e bloqueio global). Em producao/homologacao
+// vive no Supabase (tabelas da migracao supabase-os001c-registro-
+// operacional.sql) e sobrevive a reinicio/redeploy. Sem Supabase
+// configurado, usa arquivo local (testes/dev). Se o Supabase esta
+// configurado mas a tabela nao existe, FALHA FECHADO: nunca volta em
+// silencio para arquivo efemero.
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const { normalizarUrlSupabase } = require('./supabaseUrl');
+
+function configSupabase(env) {
+  const fonte = env || process.env;
+  const url = normalizarUrlSupabase(fonte.SUPABASE_URL);
+  const chave = String(fonte.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  return url && chave ? { url, chave } : null;
+}
+function arquivoLocal(opcoes) {
+  const op = opcoes || {};
+  return op.arquivo || process.env.REGISTRO_OPERACIONAL_ARQUIVO ||
+    path.join(__dirname, '.registro-operacional.json');
+}
+function erroRegistro(mensagem, codigo) {
+  const e = new Error(mensagem); e.codigo = codigo || 'registro_indisponivel'; return e;
+}
+async function chamarSupabase(opcoes, caminho, metodo, corpo) {
+  const op = opcoes || {};
+  const cfg = configSupabase(op.env);
+  if (!cfg) return null;
+  const buscar = op.fetch || (typeof fetch !== 'undefined' ? fetch : null);
+  if (!buscar) throw erroRegistro('Registro operacional indisponivel (sem rede).');
+  let r;
+  try {
+    r = await buscar(cfg.url + '/rest/v1/' + caminho, {
+      method: metodo || 'GET',
+      headers: {
+        apikey: cfg.chave, Authorization: 'Bearer ' + cfg.chave,
+        'Content-Type': 'application/json',
+        Prefer: 'return=representation,resolution=merge-duplicates'
+      },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo)
+    });
+  } catch (e) { throw erroRegistro('Registro operacional inacessivel; operacao bloqueada por seguranca.'); }
+  const texto = r && r.text ? await r.text() : '';
+  let dados = null;
+  try { dados = texto ? JSON.parse(texto) : null; } catch (e) {}
+  if (!r || !r.ok) {
+    throw erroRegistro('Registro operacional recusou a operacao (HTTP ' + (r && r.status) +
+      '); verifique a migracao supabase-os001c-registro-operacional.sql neste ambiente.');
+  }
+  return dados;
+}
+function lerLocal(opcoes) {
+  try {
+    const d = JSON.parse(fs.readFileSync(arquivoLocal(opcoes), 'utf8'));
+    return { aprovacoes: d.aprovacoes || {}, links: d.links || {}, auditoria: d.auditoria || [], controle: d.controle || {} };
+  } catch (e) { return { aprovacoes: {}, links: {}, auditoria: [], controle: {} }; }
+}
+function gravarLocal(opcoes, dados) {
+  fs.writeFileSync(arquivoLocal(opcoes), JSON.stringify(dados), { mode: 0o600 });
+}
+function hash(valor) { return crypto.createHash('sha256').update(String(valor || '')).digest('hex'); }
+
+// --- Aprovacoes (servidor) ---
+async function salvarAprovacao(registro, opcoes) {
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'aprovacoes_ofertas?on_conflict=id', 'POST', {
+      id: registro.id, usuario: registro.usuario, marketplace: registro.marketplace,
+      item_id: registro.itemId, snapshot: registro.snapshot, mensagem: registro.mensagem,
+      versao: registro.versao, aprovado_em: registro.aprovadoEm
+    });
+  } else {
+    const d = lerLocal(opcoes); d.aprovacoes[registro.id] = registro; gravarLocal(opcoes, d);
+  }
+  return registro;
+}
+async function buscarAprovacao(id, opcoes) {
+  if (!id) return null;
+  if (configSupabase((opcoes || {}).env)) {
+    const linhas = await chamarSupabase(opcoes,
+      'aprovacoes_ofertas?id=eq.' + encodeURIComponent(id) + '&select=*&limit=1');
+    const l = Array.isArray(linhas) && linhas[0];
+    return l ? { id: l.id, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
+      snapshot: l.snapshot, mensagem: l.mensagem, versao: l.versao, aprovadoEm: l.aprovado_em } : null;
+  }
+  return lerLocal(opcoes).aprovacoes[id] || null;
+}
+// --- Titularidade de links ---
+async function salvarLink(registro, opcoes) {
+  const chave = hash(String(registro.link || '').trim());
+  const reg = Object.assign({ hash: chave }, registro);
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+      hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
+      shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+      link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
+    });
+  } else {
+    const d = lerLocal(opcoes); d.links[chave] = reg; gravarLocal(opcoes, d);
+  }
+  return reg;
+}
+async function buscarLink(link, opcoes) {
+  const chave = hash(String(link || '').trim());
+  if (configSupabase((opcoes || {}).env)) {
+    const linhas = await chamarSupabase(opcoes,
+      'links_afiliado_registro?hash=eq.' + chave + '&select=*&limit=1');
+    const l = Array.isArray(linhas) && linhas[0];
+    return l ? { hash: l.hash, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
+      shopId: l.shop_id, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
+      fonte: l.fonte, geradoEm: l.gerado_em } : null;
+  }
+  return lerLocal(opcoes).links[chave] || null;
+}
+// --- Auditoria de envio (idempotencia/duplicidade/envio incerto) ---
+async function registrarAuditoria(evento, opcoes) {
+  const reg = Object.assign({ id: crypto.randomUUID(), criadoEm: new Date().toISOString() }, evento);
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'envios_auditoria?on_conflict=id', 'POST', {
+      id: reg.id, usuario: reg.usuario, aprovacao_id: reg.aprovacaoId || null,
+      destino: reg.destino || null, estado: reg.estado, chave_idempotencia: reg.chaveIdempotencia || null,
+      detalhe: reg.detalhe || {}, criado_em: reg.criadoEm
+    });
+  } else {
+    const d = lerLocal(opcoes); d.auditoria.push(reg); d.auditoria = d.auditoria.slice(-5000); gravarLocal(opcoes, d);
+  }
+  return reg;
+}
+async function buscarAuditoriaPorChave(chaveIdempotencia, opcoes) {
+  if (!chaveIdempotencia) return [];
+  if (configSupabase((opcoes || {}).env)) {
+    const linhas = await chamarSupabase(opcoes,
+      'envios_auditoria?chave_idempotencia=eq.' + encodeURIComponent(chaveIdempotencia) + '&select=*');
+    return (linhas || []).map((l) => ({ id: l.id, usuario: l.usuario, aprovacaoId: l.aprovacao_id,
+      destino: l.destino, estado: l.estado, chaveIdempotencia: l.chave_idempotencia,
+      detalhe: l.detalhe, criadoEm: l.criado_em }));
+  }
+  return lerLocal(opcoes).auditoria.filter((e) => e.chaveIdempotencia === chaveIdempotencia);
+}
+// --- Bloqueio global de disparos ---
+async function definirBloqueioGlobal(bloqueado, opcoes) {
+  const reg = { bloqueado: bloqueado === true, atualizadoEm: new Date().toISOString() };
+  if (configSupabase((opcoes || {}).env)) {
+    await chamarSupabase(opcoes, 'controle_disparo?on_conflict=id', 'POST',
+      { id: 'global', bloqueado: reg.bloqueado, atualizado_em: reg.atualizadoEm });
+  } else {
+    const d = lerLocal(opcoes); d.controle.global = reg; gravarLocal(opcoes, d);
+  }
+  return reg;
+}
+async function bloqueioGlobalAtivo(opcoes) {
+  const env = (opcoes || {}).env || process.env;
+  if (String(env.BLOQUEIO_GLOBAL_DISPAROS || '') === '1') return true;
+  if ((opcoes || {}).bloqueioGlobal === true) return true;
+  if (configSupabase(env)) {
+    const linhas = await chamarSupabase(opcoes, 'controle_disparo?id=eq.global&select=*&limit=1');
+    return Boolean(Array.isArray(linhas) && linhas[0] && linhas[0].bloqueado === true);
+  }
+  const c = lerLocal(opcoes).controle.global;
+  return Boolean(c && c.bloqueado === true);
+}
+
+module.exports = {
+  configSupabase, hash, salvarAprovacao, buscarAprovacao, salvarLink, buscarLink,
+  registrarAuditoria, buscarAuditoriaPorChave, definirBloqueioGlobal, bloqueioGlobalAtivo
+};

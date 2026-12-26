@@ -3,6 +3,8 @@
 // do Galaxy A17 (blocos separados, como na pagina), De ausente vs
 // alterado, Pix/parcelas/percentual oficial, link Shopee aprovado
 // conservado e isolamento entre contas.
+process.env.REGISTRO_OPERACIONAL_ARQUIVO = require('node:path').join(require('node:os').tmpdir(), 'affiliatesync-registro-fontes-' + process.pid + '.json');
+delete process.env.SUPABASE_URL; delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const motor = require('../precoMotor');
@@ -91,7 +93,8 @@ test('link curto Shopee aprovado vence offerLink longo', () => {
 });
 
 test('simulacao Shopee sem link curto da conta bloqueia; com link curto passa', async () => {
-  const verificar = async () => ({ ok: true });
+  const verificar = async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) });
+  await require('../envioSeguro').registrarLinkGeradoServidor({ link: 'https://s.shopee.com.br/CURTO', usuario: 'lucas-barbara', marketplace: 'shopee', itemId: '1', shopId: '2', fonte: 'teste-servidor' });
   const semCurto = [{ p: { titulo: 'Relógio', preco: 13.99, marketplace: 'shopee', itemId: 1, shopId: 2, offerLink: 'https://shopee.com.br/product/2/1', link: 'https://shopee.com.br/product/2/1' }, msg: '*Relógio*\n\nPor *R$ 13,99*\n\nhttps://shopee.com.br/product/2/1', selecionada: true }];
   const r1 = await ambiente.simularFilaSelecionada('lucas-barbara', semCurto, verificar);
   assert.equal(r1.simuladas, 0);
