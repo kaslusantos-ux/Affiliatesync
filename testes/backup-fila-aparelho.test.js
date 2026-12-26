@@ -48,7 +48,7 @@ test('monta backup por allowlist, sem comissão nem segredos', () => {
   assert.deepEqual(backup.agendamento, { horario: '2026-12-17T18:00:00.000Z', alertado: true });
   assert.equal(backup.intervaloSegundos, 45);
   assert.deepEqual(backup.contagens, { total: 2, selecionadas: 1, pendentes: 1, enviando: 0, enviadas: 1, erros: 0, outrosEstados: 0 });
-  assert.deepEqual(Object.keys(backup.fila[0]), ['p', 'msg', 'estado', 'criadaEm', 'selecionada']);
+  assert.deepEqual(Object.keys(backup.fila[0]), ['p', 'msg', 'estado', 'criadaEm', 'selecionada', 'selecionadaEm', 'aprovacaoId', 'aprovacaoVersao', 'precoSnapshot', 'mensagemAprovada']);
   assert.equal(backup.fila[0].p.productName, 'Produto Teste');
   assert.equal(backup.fila[0].p.offerLink, 'https://exemplo.test/oferta');
   assert.equal(backup.fila[0].p.shopName, 'Loja Teste');

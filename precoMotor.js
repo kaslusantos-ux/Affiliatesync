@@ -306,6 +306,7 @@ function montarMensagem(snapshotEntrada, extras) {
 
 // Aprovado x atual: qualquer centavo, De, identidade ou link diferente
 // exige nova aprovacao; nunca substituir silenciosamente.
+function canonico(v){if(Array.isArray(v))return '['+v.map(canonico).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+':'+canonico(v[k])).join(',')+'}';return JSON.stringify(v===undefined?null:v);}
 function compararAprovado(aprovadoEntrada, atualEntrada) {
   const a = aprovadoEntrada && aprovadoEntrada.versao === 'os001b-1' ? aprovadoEntrada : normalizarOferta(aprovadoEntrada);
   const b = atualEntrada && atualEntrada.versao === 'os001b-1' ? atualEntrada : normalizarOferta(atualEntrada);
@@ -313,7 +314,7 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   if (a.anuncioId && b.anuncioId && a.anuncioId !== b.anuncioId) divergencias.push('anuncio');
   if (a.variacaoId && b.variacaoId && a.variacaoId !== b.variacaoId) divergencias.push('variacao');
   if ((a.shopId || a.vendedorId || null) !== (b.shopId || b.vendedorId || null) && (a.shopId || a.vendedorId) && (b.shopId || b.vendedorId)) divergencias.push('vendedor');
-  if (JSON.stringify(a.faixaCentavos || null) !== JSON.stringify(b.faixaCentavos || null)) divergencias.push('faixa_precos');
+  if (canonico(a.faixaCentavos || null) !== canonico(b.faixaCentavos || null)) divergencias.push('faixa_precos');
   if ((a.marketplace || null) !== (b.marketplace || null)) divergencias.push('marketplace');
   if ((a.cupom || null) !== (b.cupom || null)) divergencias.push('cupom');
   if (a.usuario && b.usuario && a.usuario !== b.usuario) divergencias.push('usuario');
@@ -328,7 +329,7 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   if ((a.percentualOff || null) !== (b.percentualOff || null)) divergencias.push('percentual_off');
   const parcA = a.condicaoPagamento && a.condicaoPagamento.parcelas;
   const parcB = b.condicaoPagamento && b.condicaoPagamento.parcelas;
-  if (JSON.stringify(parcA || null) !== JSON.stringify(parcB || null)) divergencias.push('parcelas');
+  if (canonico(parcA || null) !== canonico(parcB || null)) divergencias.push('parcelas');
   if (a.erroPreco || b.erroPreco) divergencias.push('condicao_pagamento_nao_comprovada');
   if (a.linkAfiliado && b.linkAfiliado && a.linkAfiliado !== b.linkAfiliado) divergencias.push('link');
   return {

@@ -175,6 +175,30 @@ function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
     marketplace && reg.marketplace === marketplace);
 }
 
+
+// Comparacao por conteudo, independente da ordem dos campos JSON
+// (Supabase/jsonb e frontend podem reordenar chaves).
+function canonicalizarJson(valor) {
+  if (Array.isArray(valor)) return '[' + valor.map(canonicalizarJson).join(',') + ']';
+  if (valor && typeof valor === 'object') {
+    return '{' + Object.keys(valor).sort()
+      .filter((k) => valor[k] !== undefined)
+      .map((k) => JSON.stringify(k) + ':' + canonicalizarJson(valor[k])).join(',') + '}';
+  }
+  return JSON.stringify(valor === undefined ? null : valor);
+}
+function snapshotsIguais(a, b) { return canonicalizarJson(a) === canonicalizarJson(b); }
+// Identidade Shopee comprovada pelo servidor a partir da propria URL de
+// origem (nunca de campos enviados pelo cliente): formatos
+// ...-i.<shopId>.<itemId> e /product/<shopId>/<itemId>.
+function identidadeShopeeDaUrl(url) {
+  let caminho = '';
+  try { caminho = new URL(String(url || '')).pathname; } catch (e) { return null; }
+  let m = caminho.match(/-i\.(\d+)\.(\d+)/) || caminho.match(/\/product\/(\d+)\/(\d+)/);
+  if (!m) return null;
+  return { shopId: m[1], itemId: m[2] };
+}
+
 // Etapas formais da oferta.
 const ETAPAS = ['coletada', 'enriquecida', 'aprovada', 'reconfirmada', 'payload'];
 // Formatar NAO aprova: devolve a oferta enriquecida com a mensagem
@@ -200,14 +224,14 @@ async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
   // idempotencia, o que reabriria duplicidade.
   const idDeterministico = 'apr_' + crypto.createHash('sha256')
     .update([snap.usuario, snap.marketplace, snap.anuncioId || snap.itemId || '',
-      JSON.stringify(snap), aprovada.mensagemAprovada].join('|')).digest('hex').slice(0, 40);
+      canonicalizarJson(snap), aprovada.mensagemAprovada].join('|')).digest('hex').slice(0, 40);
   const candidatos = [oferta && oferta.aprovacaoId, idDeterministico].filter(Boolean);
   for (const candidato of candidatos) {
     let existente = null;
     try { existente = await registroOperacional.buscarAprovacao(candidato, opcoes); } catch (e) { existente = null; }
     if (existente && existente.usuario === snap.usuario &&
         existente.mensagem === aprovada.mensagemAprovada &&
-        JSON.stringify(existente.snapshot) === JSON.stringify(snap)) {
+        snapshotsIguais(existente.snapshot, snap)) {
       aprovada.aprovacaoId = existente.id;
       aprovada.aprovacaoVersao = existente.versao;
       aprovada.aprovadoEm = existente.aprovadoEm;
@@ -326,7 +350,7 @@ async function autorizarEnvio(opcoes) {
     catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
     if (!registroAprovacao || registroAprovacao.usuario !== usuario ||
         registroAprovacao.mensagem !== aprovacaoLocal.mensagem ||
-        JSON.stringify(registroAprovacao.snapshot) !== JSON.stringify(aprovacaoLocal.snapshot)) {
+        !snapshotsIguais(registroAprovacao.snapshot, aprovacaoLocal.snapshot)) {
       return { ok: false, codigo: 'aprovacao_nao_registrada', motivo: 'Aprovacao apresentada nao confere com o registro do servidor; exige nova aprovacao explicita.' };
     }
   }
@@ -419,6 +443,9 @@ module.exports = {
   urlMarketplaceAutorizada,
   buscarPaginaMlSegura,
   registrarLinkGeradoServidor,
+  canonicalizarJson,
+  snapshotsIguais,
+  identidadeShopeeDaUrl,
   titularidadeLinkComprovada,
   titularidadeLinkDuravel,
   formatarOferta,

@@ -482,13 +482,22 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   }
 
   try {
+    // Identidade comprovada pelo servidor a partir da URL de origem;
+    // itemId/shopId do cliente sao apenas conferencia, nunca a prova.
+    const identidade = require('./envioSeguro').identidadeShopeeDaUrl(originUrl);
+    if (!identidade) return res.status(400).json({ erro: 'identidade_nao_comprovada', mensagem: 'Nao foi possivel comprovar o anuncio Shopee pela URL de origem; link nao gerado sem registro de titularidade.' });
+    const itemCliente = req.body && (req.body.itemId || req.body.item_id);
+    const shopCliente = req.body && (req.body.shopId || req.body.shop_id);
+    if ((itemCliente && String(itemCliente) !== identidade.itemId) || (shopCliente && String(shopCliente) !== identidade.shopId)) {
+      return res.status(400).json({ erro: 'identidade_divergente', mensagem: 'Identidade informada diverge do anuncio da URL de origem; link nao gerado.' });
+    }
     const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais);
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return responderErroDadosShopee(res, resultado);
     }
-    // Titularidade registrada pelo servidor na conta autenticada.
-    await require('./envioSeguro').registrarLinkGeradoServidor({ link: resultado.dados.shortLink, usuario: loginAtual(req), marketplace: 'shopee', itemId: (req.body && (req.body.itemId || req.body.item_id)) || null, shopId: (req.body && (req.body.shopId || req.body.shop_id)) || null, variacao: (req.body && (req.body.variacaoId || req.body.modelId)) || null, fonte: 'generateShortLink-conta-autenticada' });
-    return res.status(resultado.httpStatus).json(resultado.dados);
+    const registroLink = await require('./envioSeguro').registrarLinkGeradoServidor({ link: resultado.dados.shortLink, usuario: loginAtual(req), marketplace: 'shopee', itemId: identidade.itemId, shopId: identidade.shopId, variacao: (req.body && (req.body.variacaoId || req.body.modelId)) || null, fonte: 'generateShortLink-conta-autenticada' });
+    if (!registroLink) return res.status(500).json({ erro: 'registro_titularidade_falhou', mensagem: 'Link gerado mas titularidade nao registrada; nao use este link, tente novamente.' });
+    return res.status(resultado.httpStatus).json(Object.assign({}, resultado.dados, { itemId: identidade.itemId, shopId: identidade.shopId, titularidadeRegistrada: true }));
   } catch (erro) {
     return responderErroShopee(res, erro); //, detalhes: erro.message });
   }
