@@ -71,8 +71,9 @@ test('simulada ok nao rebaixa; codigo alheio nao rebaixa', () => {
 
 test('rota simular-fila persiste rebaixa e devolve fila', () => {
   const server = ler('server.js');
-  assert.ok(server.includes('rebaixarAprovacoesReconfirmacao'));
-  assert.ok(server.includes('resultadoSimulacao.fila = salva.fila'));
+  assert.ok(server.includes('filaUsuario.rebaixarAprovacoes'));
+  assert.ok(server.includes('FILA_DESATUALIZADA'));
+  assert.ok(server.includes('resultadoSimulacao.fila = rebaixa.fila'));
   assert.ok(server.includes('rebaixadasParaRevisao'));
   const amb = ler('ambienteHomologacao.js');
   assert.ok(amb.includes('preparadas.get(r.id).exigeNovaAprovacao'));
@@ -80,13 +81,13 @@ test('rota simular-fila persiste rebaixa e devolve fila', () => {
   assert.ok(op.includes('if (Array.isArray(r.fila)) E.fila = r.fila;'));
 });
 
-test('aprovacao lote sequencial com nova previa e tentativa', () => {
+test('aprovacao lote sequencial sem nova previa automatica', () => {
   const op = ler('public/js/app/operacao.js');
   assert.ok(!op.includes('await Promise.all(sel.map'));
-  assert.ok(op.includes('async function aprovarEntrada(entrada, previaId)'));
+  assert.ok(op.includes('async function aprovarEntrada(entrada, previa)'));
   assert.ok(op.includes('for (var k = 0; k < sel.length; k++)'));
-  assert.ok(op.includes('var novaPrevia = await A.api('));
-  assert.ok(op.includes('await aprovarEntrada(entrada, novaPrevia.previaId);'));
+  assert.ok(!op.includes('var novaPrevia = await A.api('));
+  assert.ok(op.includes('Confira a mensagem final'));
 });
 
 test('garimpo limpa resultados antigos ao buscar/trocar', () => {
@@ -97,5 +98,5 @@ test('garimpo limpa resultados antigos ao buscar/trocar', () => {
   assert.ok(busca.indexOf('E.produtos = [];') <
     busca.indexOf("E.produtosStatus = 'Buscando produtos reais…'"));
   assert.ok(op.includes("E.produtos = []; E.escolhidos.clear();\n      E.produtosStatus = 'Buscando o anúncio exato pelo link…'"));
-  assert.ok(ler('public/index.html').includes('os001d-integral-21'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-22'));
 });

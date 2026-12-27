@@ -315,6 +315,28 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
     }
     const p = produtoDoItem(item);
     const alvos = [item, p].filter((x, i, arr) => x && typeof x === 'object' && arr.indexOf(x) === i);
+    // Servidor impede processamento sem titularidade comprovada:
+    // mesmo se o cliente contornar a selecao do Garimpo e salvar o
+    // item, ele entra desmarcado, em revisao e sem aprovacao valida.
+    if (p.titularidadeComprovada === false ||
+        item.titularidadeComprovada === false) {
+      item.selecionada = false;
+      for (const alvo of alvos) {
+        alvo.titularidadeComprovada = false;
+        alvo.selecionavel = false;
+        alvo.motivoBloqueio = alvo.motivoBloqueio ||
+          ('Não selecionável: ' + (alvo.motivoTitularidade ||
+            'titularidade do link não comprovada nesta conta.'));
+        alvo.exigeNovaAprovacao = true;
+        alvo.motivoNovaAprovacao = 'titularidade_nao_comprovada';
+        delete alvo.aprovacaoId;
+        delete alvo.mensagemAprovada;
+        if (alvo.etapaOferta === 'aprovada') alvo.etapaOferta = 'coletada';
+      }
+      item.motivo = p.motivoTitularidade ||
+        'Titularidade do link não comprovada nesta conta; oferta bloqueada.';
+      saida.push(item); continue;
+    }
     // Flag de simulacao fabricada nao sobrevive ao salvamento.
     if (!ambiente.ehOfertaSimulada(p) && !ambiente.ehOfertaSimulada(item)) {
       for (const alvo of alvos) {
@@ -534,10 +556,26 @@ function criarRepositorioMemoria() {
     fonte: 'memoria',
     async carregar(usuario) {
       const registro = porUsuario.get(usuario);
+      const fila = limparFila(registro ? registro.fila : []);
+      const versoesPorPosicao = {};
+      fila.forEach((item, posicao) => {
+        versoesPorPosicao[posicao] = registro ? registro.atualizadoEm : null;
+      });
       return {
-        fila: limparFila(registro ? registro.fila : []),
-        atualizadoEm: registro ? registro.atualizadoEm : null
+        fila,
+        atualizadoEm: registro ? registro.atualizadoEm : null,
+        versoesPorPosicao
       };
+    },
+    async atualizarItemCAS(usuario, posicao, item, baseAtualizadoEm) {
+      const registro = porUsuario.get(usuario);
+      if (!registro || registro.atualizadoEm !== baseAtualizadoEm ||
+          !registro.fila[posicao]) return { ok: false, conflito: true };
+      const fila = limparFila(registro.fila);
+      fila[posicao] = JSON.parse(JSON.stringify(item));
+      const atualizadoEm = new Date().toISOString();
+      porUsuario.set(usuario, { fila: limparFila(fila), atualizadoEm });
+      return { ok: true, atualizadoEm };
     },
     async salvar(usuario, itens) {
       const fila = limparFila(itens);
@@ -619,7 +657,7 @@ function criarRepositorioSupabase(opcoes) {
     fonte: 'supabase',
     async carregar(usuario) {
       const url = base + '?usuario=eq.' + encodeURIComponent(usuario) +
-        '&select=item,atualizado_em&order=posicao.asc';
+        '&select=id,posicao,item,atualizado_em&order=posicao.asc';
       const resposta = await chamar(url, { method: 'GET' });
       const linhas = await resposta.json();
       const lista = Array.isArray(linhas) ? linhas : [];
@@ -627,7 +665,28 @@ function criarRepositorioSupabase(opcoes) {
         (maior, linha) => (!maior || linha.atualizado_em > maior ? linha.atualizado_em : maior),
         null
       );
-      return { fila: limparFila(lista.map((linha) => linha.item)), atualizadoEm };
+      const versoesPorPosicao = {};
+      lista.forEach((linha) => {
+        versoesPorPosicao[linha.posicao] = linha.atualizado_em;
+      });
+      return { fila: limparFila(lista.map((linha) => linha.item)),
+        atualizadoEm, versoesPorPosicao };
+    },
+    async atualizarItemCAS(usuario, posicao, item, baseAtualizadoEm) {
+      const atualizadoEm = new Date().toISOString();
+      const url = base + '?usuario=eq.' + encodeURIComponent(usuario) +
+        '&posicao=eq.' + encodeURIComponent(posicao) +
+        '&atualizado_em=eq.' + encodeURIComponent(baseAtualizadoEm || '');
+      const resposta = await chamar(url, {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: JSON.stringify({ item, posicao, atualizado_em: atualizadoEm })
+      });
+      const linhas = await resposta.json().catch(() => []);
+      if (!Array.isArray(linhas) || !linhas.length) {
+        return { ok: false, conflito: true };
+      }
+      return { ok: true, atualizadoEm };
     },
     async salvar(usuario, itens) {
       const fila = limparFila(itens);
@@ -719,6 +778,7 @@ function criarServicoFila(opcoes) {
         fila: r.valor.fila,
         resumo: resumoFila(r.valor.fila),
         atualizadoEm: r.valor.atualizadoEm || null,
+        versoesPorPosicao: r.valor.versoesPorPosicao || {},
         fonte: r.fonte,
         duravel,
         persistida: duravel,
@@ -766,6 +826,54 @@ function criarServicoFila(opcoes) {
         aviso: r.aviso || (duravel ? null : 'memoria_nao_duravel')
       };
     },
+    // Rebaixamento pos-simulacao com CAS por item: relê a fila atual,
+    // reaplica somente sobre a mesma aprovacao e atualiza apenas a
+    // linha rebaixada se a versao lida ainda for a atual. Alteracao
+    // concorrente em outro item (ou nova aprovacao do mesmo item)
+    // nunca e sobrescrita; conflito relê e reaplica ate 4 vezes.
+    async rebaixarAprovacoes(usuarioBruto, resultados) {
+      const usuario = normalizarUsuario(usuarioBruto);
+      if (!usuario) throw new Error('usuario invalido');
+      if (erroConfiguracao) throw erroConfiguracao;
+      const repo = supabase || memoria;
+      let atual = null;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        atual = await servico.carregarFila(usuario);
+        const rebaixa = rebaixarAprovacoesReconfirmacao(
+          atual.fila || [], resultados || []);
+        if (!rebaixa.rebaixadas.length) {
+          return Object.assign({}, atual, { rebaixadas: [] });
+        }
+        let conflito = false;
+        for (const aprovacaoId of rebaixa.rebaixadas) {
+          const posicao = (atual.fila || []).findIndex(
+            (item) => aprovacaoDoItem(item) === aprovacaoId);
+          if (posicao < 0) { conflito = true; break; }
+          const novo = rebaixa.fila[posicao];
+          const base = (atual.versoesPorPosicao &&
+            atual.versoesPorPosicao[posicao]) || atual.atualizadoEm;
+          let r;
+          try {
+            r = await repo.atualizarItemCAS(usuario, posicao, novo, base);
+          } catch (erro) {
+            if (supabase) throw erroPersistenciaFila(erro);
+            throw erro;
+          }
+          if (!r || !r.ok) { conflito = true; break; }
+        }
+        if (!conflito) {
+          const final = await servico.carregarFila(usuario);
+          if (supabase) await memoria.salvar(usuario, final.fila);
+          return Object.assign({}, final, {
+            rebaixadas: rebaixa.rebaixadas
+          });
+        }
+      }
+      const erro = new Error('fila atualizada em outro aparelho');
+      erro.codigo = 'FILA_DESATUALIZADA';
+      erro.atual = atual;
+      throw erro;
+    },
     async removerEnviadas(usuarioBruto, resultados) {
       const atual = await servico.carregarFila(usuarioBruto);
       const reconciliada = reconciliarResultados(atual.fila, resultados);
@@ -806,6 +914,7 @@ module.exports = {
   pertenceAoUsuario,
   carregarFila: (usuario) => servico.carregarFila(usuario),
   salvarFila: (usuario, itens, opcoes) => servico.salvarFila(usuario, itens, opcoes),
+  rebaixarAprovacoes: (usuario, resultados) => servico.rebaixarAprovacoes(usuario, resultados),
   removerEnviadas: (usuario, resultados) => servico.removerEnviadas(usuario, resultados),
   __test: { criarRepositorioMemoria, criarRepositorioSupabase, criarServicoFila }
 };

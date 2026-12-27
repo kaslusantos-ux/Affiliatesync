@@ -133,6 +133,7 @@ function norm(p, plat) {
     titularidadeComprovada: p.titularidadeComprovada === true ? true
       : (p.titularidadeComprovada === false ? false : null),
     motivoTitularidade: p.motivoTitularidade || null,
+    diagnosticoTitularidade: Array.isArray(p.diagnosticoTitularidade) ? p.diagnosticoTitularidade.slice(0, 12) : null,
     condicaoIndeterminada: p.condicaoIndeterminada === true,
     enriquecimentoErro: p.enriquecimentoErro || null,
     enriquecidoEm: p.enriquecidoEm || null,
@@ -344,11 +345,11 @@ async function buscar(plataforma, termo, usuario, deps) {
     }
     if (urlLink) {
       const fn = deps.produtoPorLinkMl || ml.produtoPorLinkMl;
-      const r = await fn(urlLink, { etiqueta, cookie, oauthUsuario: uid });
+      const r = await fn(urlLink, { etiqueta, cookie, usuario: uid, oauthUsuario: uid });
       return ((r && r.produtos) || []).map((p) => norm(p, 'mercadolivre'));
     }
     const fn = deps.buscarMl || ml.buscarProdutosMercadoLivre;
-    const lista = await fn(termo, 20, { etiqueta, cookie, oauthUsuario: uid });
+    const lista = await fn(termo, 20, { etiqueta, cookie, usuario: uid, oauthUsuario: uid });
     const normalizados = (lista || []).map((p) => norm(p, 'mercadolivre'));
     return garimpoRelevancia.filtrarERanquear(normalizados, termo, 20);
   }

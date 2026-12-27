@@ -69,6 +69,20 @@
     if (m === 'mercadolivre') return 'ver no Hub';
     return 'sem dados';
   }
+  // Elegibilidade unica do Garimpo: bloqueado (selecionavel=false,
+  // titularidade nao comprovada ou motivo de bloqueio) nunca entra
+  // na selecao, no contador, no botao coletivo nem na fila.
+  function produtoElegivelGarimpo(p) {
+    return Boolean(p && p.selecionavel !== false &&
+      p.titularidadeComprovada !== false && !p.motivoBloqueio &&
+      A.tituloProduto(p) && A.linkProduto(p) &&
+      A.precoInfo(p).por && A.imagemProduto(p));
+  }
+  function escolhidosElegiveis() {
+    return Array.from(E.escolhidos).filter(function (i) {
+      return produtoElegivelGarimpo(E.produtos[Number(i)]);
+    });
+  }
   function mensagemProposta(p, cupom) {
     // Mensagem comercial nasce no servidor (motor central). A
     // interface apenas exibe; cupom/modelo entram na previa do
@@ -156,8 +170,7 @@
       if (jaNaFila(p)) { puladas++; continue; }
       var linkFinal = A.linkProduto(p);
       var servidor = null;
-      if (p.selecionavel === false || !A.tituloProduto(p) || !linkFinal ||
-          !A.precoInfo(p).por || !A.imagemProduto(p)) {
+      if (!produtoElegivelGarimpo(p) || !linkFinal) {
         falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
           (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.'));
         continue;
@@ -311,7 +324,8 @@
     var mercado = A.marketplaceProduto(p);
     var score = mercado === 'shopee' ? scoreShopee(p) : null;
     var chave = String(indice);
-    var selecionado = E.escolhidos.has(chave);
+    var elegivel = produtoElegivelGarimpo(p);
+    var selecionado = elegivel && E.escolhidos.has(chave);
     var vendas = p.sales != null ? p.sales : p.vendas;
     var avaliacao = p.ratingStar != null ? p.ratingStar : p.rating;
     return '<article class="card product' + (selecionado ? ' selected' : '') + '">' +
@@ -319,7 +333,7 @@
         mercado === 'shopee' ? 'ok' : 'pending') +
       '<label class="checkline"><input type="checkbox" data-change="produto-escolhido" ' +
       'data-indice="' + indice + '"' + (selecionado ? ' checked' : '') +
-      (p.selecionavel === false ? ' disabled' : '') +
+      (!elegivel ? ' disabled' : '') +
       ' aria-label="Selecionar ' + esc(A.tituloProduto(p)) + '">Selecionar</label></div>' +
       (p.motivoBloqueio ? '<p class="alert" role="alert">' + esc(p.motivoBloqueio) + '</p>' : '') +
       A.thumb(p) + '<h3>' + esc(A.tituloProduto(p)) + '</h3>' +
@@ -344,7 +358,7 @@
       '<button type="button" class="btn secondary" data-action="produto-gerador" data-indice="' +
       indice + '">Abrir no Gerador</button>' +
       '<button type="button" class="btn primary" data-action="produto-adicionar" data-indice="' +
-      indice + '"' + (p.selecionavel === false ? ' disabled' : '') +
+      indice + '"' + (!elegivel ? ' disabled' : '') +
       '>Adicionar à fila</button></div></article>';
   }
   function paginaGarimpo() {
@@ -414,9 +428,9 @@
         esc(E.produtosErro) + '</div>' : '') +
       '</section>' +
       (lista.length ? '<div class="action-strip" style="margin-top:16px"><span><strong>' +
-        E.escolhidos.size + '</strong> selecionada(s)</span>' +
+        escolhidosElegiveis().length + '</strong> selecionada(s)</span>' +
         '<button type="button" class="btn primary right" data-action="produtos-adicionar"' +
-        (E.escolhidos.size ? '' : ' disabled') + '>Adicionar selecionadas à fila</button></div>' +
+        (escolhidosElegiveis().length ? '' : ' disabled') + '>Adicionar selecionadas à fila</button></div>' +
         '<div class="grid products">' + lista.map(function (p) {
           return cardProduto(p, E.produtos.indexOf(p));
         }).join('') + '</div>'
@@ -625,7 +639,7 @@
         '<div class="preview">' + esc(A.precoInfo(produto).por ? mensagemProposta(produto, cupomParaProduto(produto)) : 'Mensagem indisponível: preço não confirmado nesta oferta.') + '</div></div>' : '');
     A.abrirModal('Nova oferta', corpo, {
       acoes: '<button type="button" class="btn secondary" data-action="fechar-modal">Cancelar</button>' +
-        (produto ? '<button type="button" class="btn primary" data-action="gerador-adicionar">Adicionar à fila</button>' : '')
+        (produto ? '<button type="button" class="btn primary" data-action="gerador-adicionar"' + (produtoElegivelGarimpo(produto) ? '' : ' disabled') + '>Adicionar à fila</button>' : '')
     });
   }
 
@@ -710,9 +724,18 @@
     }
   }
   async function aprovarSelecionadas() {
-    // Aprovacao atomica em um toque, com falha isolada por item.
+    // Aprovacao explicita da previa JA exibida. Sem previa atual,
+    // monta e mostra a mensagem final e PARA: nunca aprova no
+    // mesmo toque uma mensagem que o usuario ainda nao conferiu.
     if (E.revisaoChave !== chaveRevisaoAtual() || !E.previas.length) {
       await revisarSelecionadas();
+      A.aviso('Confira a mensagem final',
+        'A prévia foi atualizada e está exibida em Lotes. Confira ' +
+        'preço, condição, link e mensagem de cada oferta e toque ' +
+        'em “Aprovar selecionadas” novamente. Nada foi aprovado ' +
+        'nesta etapa.');
+      A.render();
+      return;
     }
     // Fixture example.invalid nao e aprovavel (nem precisa): simula
     // direto no Laboratorio. Nao conta como falha de aprovacao.
@@ -727,17 +750,23 @@
         E.previas.some(function (p) { return p.indice === entrada.indice; });
     });
     var aprovadas = 0, falhas = (E.revisaoFalhas || []).slice();
-    // Sequencial, nao paralelo: ML+Shopee juntos nao disputam
-    // reconfirmacao/registro; item que falhar ganha UMA nova previa
-    // e nova tentativa dentro do mesmo toque (sem exigir aprovacao
-    // individual depois). Falha final continua isolada e honesta.
-    async function aprovarEntrada(entrada, previaId) {
+    // Sequencial, nao paralelo, com falha isolada por item. Item
+    // que falhar NAO ganha nova previa nem nova tentativa automatica:
+    // qualquer alteracao de preco/condicao/link/mensagem exige nova
+    // revisao humana e nova aprovacao explicita. As demais ofertas
+    // validas da mesma previa exibida seguem normalmente.
+    async function aprovarEntrada(entrada, previa) {
       var r = await A.api('/api/ofertas/aprovar', 'POST', {
         oferta: ofertaParaServidor(entrada.item),
         escolhaModelo: E.escolhaModelo,
-        previaId: previaId || null
+        previaId: previa ? previa.previaId : null
       });
       var oferta = r.oferta;
+      if (!previa || oferta.mensagemAprovada !== previa.mensagemFinal) {
+        throw new Error('A mensagem aprovada divergiu da prévia ' +
+          'exibida; nada foi aplicado. Confira a nova mensagem ' +
+          'final e aprove explicitamente de novo.');
+      }
       var item = E.fila[entrada.indice];
       item.p = Object.assign({}, A.itemProduto(item), oferta);
       delete item.p.exigeNovaAprovacao;
@@ -765,19 +794,12 @@
       var entrada = sel[k];
       var previa = E.previas.find(function (p) { return p.indice === entrada.indice; });
       try {
-        await aprovarEntrada(entrada, previa ? previa.previaId : null);
+        await aprovarEntrada(entrada, previa || null);
       } catch (e1) {
-        try {
-          var novaPrevia = await A.api(
-            '/api/modelos-mensagens/previsualizar-oferta', 'POST', {
-              oferta: ofertaParaServidor(entrada.item),
-              escolhaModelo: E.escolhaModelo
-            });
-          await aprovarEntrada(entrada, novaPrevia.previaId);
-        } catch (e2) {
-          falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) +
-            ': ' + e2.message);
-        }
+        falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) +
+          ': ' + e1.message +
+          ' Confira a mensagem final atualizada e aprove ' +
+          'explicitamente de novo.');
       }
     }
     var salvamento = null;
@@ -1244,8 +1266,14 @@
       try {
         var p = await produtoPorLink(link);
         E.produtos = [p];
-        E.escolhidos = new Set(['0']);
-        E.produtosStatus = 'Anúncio exato encontrado e selecionado.';
+        // Bloqueado nunca nasce selecionado: contador e botao
+        // coletivo consideram somente ofertas elegiveis.
+        E.escolhidos = produtoElegivelGarimpo(p) ? new Set(['0']) : new Set();
+        E.produtosStatus = produtoElegivelGarimpo(p)
+          ? 'Anúncio exato encontrado e selecionado.'
+          : 'Anúncio exato encontrado, mas não selecionável: ' +
+            (p.motivoBloqueio || p.motivoTitularidade ||
+             'titularidade não comprovada nesta conta.');
       } catch (e) {
         E.produtos = [];
         E.produtosErro = 'Não foi possível buscar agora. ' + e.message;
@@ -1286,8 +1314,12 @@
       A.render();
     },
     'change:produto-escolhido': function (campo) {
-      if (campo.checked) E.escolhidos.add(campo.dataset.indice);
-      else E.escolhidos.delete(campo.dataset.indice);
+      var produto = E.produtos[Number(campo.dataset.indice)];
+      if (campo.checked && produtoElegivelGarimpo(produto)) {
+        E.escolhidos.add(campo.dataset.indice);
+      } else {
+        E.escolhidos.delete(campo.dataset.indice);
+      }
       A.render();
     },
     'change:garimpo-categoria': function (campo) { E.categoria = campo.value; A.render(); },
@@ -1315,7 +1347,7 @@
       A.render();
     },
     'produtos-adicionar': async function () {
-      var produtos = Array.from(E.escolhidos).map(function (i) {
+      var produtos = escolhidosElegiveis().map(function (i) {
         return E.produtos[Number(i)];
       }).filter(Boolean);
       var r = await adicionarProdutos(produtos);
@@ -1617,6 +1649,8 @@
     ofertaParaServidor: ofertaParaServidor,
     produtoPorLink: produtoPorLink, extrairLinkCompartilhado: extrairLinkCompartilhado, revisarSelecionadas: revisarSelecionadas,
     aprovarSelecionadas: aprovarSelecionadas, selecionadas: selecionadas,
+    produtoElegivelGarimpo: produtoElegivelGarimpo,
+    escolhidosElegiveis: escolhidosElegiveis,
     abrirGerador: abrirGerador, cardProduto: cardProduto
   };
 })();

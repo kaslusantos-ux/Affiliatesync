@@ -87,7 +87,7 @@ test('historico exibicao: aliases, com/sem chave, aprovada x simulada, execucoes
 test('mobile card: preco/meta na coluna larga e cache novo', () => {
   const css = ler('public/css/prototipo.css');
   assert.ok(css.includes('.product h3,.product .price-row,.product .meta{grid-column:2'));
-  assert.ok(ler('public/index.html').includes('os001d-integral-21'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-22'));
 });
 
 test('link ML exato usa OAuth exato ligado ao caminho central', async () => {

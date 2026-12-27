@@ -81,10 +81,10 @@ test('fonte unica e fluxos atomicos (contratos)', () => {
   assert.ok(server.includes('reutilizado: true'));
   const operacao = ler('public/js/app/operacao.js');
   assert.ok(!operacao.includes('toque em Aprovar selecionadas novamente'));
-  assert.ok(operacao.includes('Aprovacao atomica em um toque'));
+  assert.ok(operacao.includes('Aprovacao explicita da previa JA exibida'));
   assert.ok(operacao.includes('linkExistente: p.offerLink'));
   const css = ler('public/css/prototipo.css');
   assert.ok(css.includes('.thumb{overflow:hidden'));
   const index = ler('public/index.html');
-  assert.ok(index.includes('os001d-integral-21'));
+  assert.ok(index.includes('os001d-integral-22'));
 });

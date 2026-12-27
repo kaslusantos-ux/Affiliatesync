@@ -183,9 +183,13 @@ function identidadeOpcionalCompativel(registrado, esperado) {
 // e bloqueava no outro (A17 aprovado, simulacao individual barrada).
 function identidadeTitularidade(snap, oferta) {
   const s = snap || {}; const o = oferta || {};
+  const catalogoId = s.catalogoId || o.catalogoId || null;
+  // anuncioId as vezes carrega o catalogo; item exato da oferta vence.
+  const itemId = (o.itemId && o.itemId !== catalogoId) ? o.itemId
+    : (s.anuncioId || o.anuncioId || o.itemId || null);
   return {
-    itemId: s.anuncioId || o.anuncioId || o.itemId || null,
-    catalogoId: s.catalogoId || o.catalogoId || null,
+    itemId,
+    catalogoId,
     shopId: s.shopId || o.shopId || null,
     variacao: s.variacaoId || o.variacaoId || null,
     vendedor: o.loja || o.vendedor || s.vendedor || null
@@ -199,8 +203,16 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   if (marketplace && reg.marketplace && reg.marketplace !== marketplace) return false;
   const id = identidade || {};
   // Link registrado para um produto nao serve para outro produto.
-  if (!identidadeCompativel(reg.itemId, id.itemId) &&
+  const itemOk = identidadeCompativel(reg.itemId, id.itemId) ||
+    (id.catalogoId && identidadeCompativel(reg.itemId, id.catalogoId)) ||
+    (reg.catalogoId && identidadeCompativel(reg.catalogoId, id.catalogoId)) ||
+    (reg.catalogoId && identidadeCompativel(reg.catalogoId, id.itemId));
+  if (!itemOk) return false;
+  // Divergencia explicita item/catalogo bloqueia (sem semelhante).
+  if (reg.itemId && id.itemId && !identidadeCompativel(reg.itemId, id.itemId) &&
       !(id.catalogoId && identidadeCompativel(reg.itemId, id.catalogoId))) return false;
+  if (reg.catalogoId && id.catalogoId &&
+      !identidadeCompativel(reg.catalogoId, id.catalogoId)) return false;
   if (!identidadeOpcionalCompativel(reg.shopId, id.shopId)) return false;
   if (!identidadeOpcionalCompativel(reg.variacao, id.variacao)) return false;
   if (!identidadeOpcionalCompativel(reg.vendedor, id.vendedor)) return false;

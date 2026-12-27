@@ -367,13 +367,25 @@ app.post('/api/homologacao/simular-fila', async (req, res) => { if (!sessaoValid
     // Estado unico: reconfirmacao que nao comprova identidade/preco
     // rebaixa o item aprovado para revisao NA FILA DO SERVIDOR; a
     // tela recebe a fila ja rebaixada e nao mostra aprovado fantasma.
-    const rebaixa = filaUsuario.rebaixarAprovacoesReconfirmacao(
-      atual.fila || [], resultadoSimulacao.resultados || []);
-    if (rebaixa.rebaixadas.length) {
-      const salva = await filaUsuario.salvarFila(usuario, rebaixa.fila);
-      resultadoSimulacao.fila = salva.fila;
-      resultadoSimulacao.resumo = salva.resumo;
-      resultadoSimulacao.rebaixadasParaRevisao = rebaixa.rebaixadas.length;
+    // CAS por item sobre a fila ATUAL (nao o snapshot do inicio da
+    // simulacao): alteracao concorrente nao e sobrescrita.
+    try {
+      const rebaixa = await filaUsuario.rebaixarAprovacoes(
+        usuario, resultadoSimulacao.resultados || []);
+      if (rebaixa.rebaixadas.length) {
+        resultadoSimulacao.fila = rebaixa.fila;
+        resultadoSimulacao.resumo = rebaixa.resumo;
+        resultadoSimulacao.rebaixadasParaRevisao = rebaixa.rebaixadas.length;
+      }
+    } catch (e) {
+      if (e.codigo !== 'FILA_DESATUALIZADA') throw e;
+      resultadoSimulacao.fila = e.atual ? e.atual.fila : atual.fila;
+      resultadoSimulacao.resumo = e.atual ? e.atual.resumo : null;
+      resultadoSimulacao.rebaixadasParaRevisao = 0;
+      resultadoSimulacao.avisoFila =
+        'A fila foi alterada em outro aparelho durante a simulação; ' +
+        'nenhuma alteração concorrente foi sobrescrita. Atualize e ' +
+        'simule novamente para rebaixar a aprovação não reconfirmada.';
     }
     res.json(resultadoSimulacao); } catch (e) { res.status(e.status || 500).json({ ok: false, codigo: e.codigo || undefined, duravel: e.duravel, erro: e.codigo ? e.message : 'Nao foi possivel simular a fila selecionada.' }); } });
 
