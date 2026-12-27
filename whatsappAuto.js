@@ -39,10 +39,13 @@ function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, 
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
 function registrarLog(entrada) {
   const log = lerLog();
-  log.unshift(Object.assign({ em: new Date().toISOString() }, entrada));
+  const chave = entrada && entrada.chaveEvento;
+  if (chave && log.some((e) => e.chaveEvento === chave)) return log.find((e) => e.chaveEvento === chave);
+  const completo = Object.assign({ eventoId: require('crypto').randomUUID(), em: new Date().toISOString() }, entrada);
+  log.unshift(completo);
   gravarJson(ARQ_LOG, log.slice(0, 500));
-  // Etapa 2: espelha no Supabase quando configurado; sem chave, segue só local.
-  supabaseHistorico.registrar({ tipo: 'whatsapp_auto_log', status: entrada && entrada.status, ofertaId: entrada && entrada.ofertaId, grupoJid: entrada && entrada.grupoJid, detalhe: entrada || {} }).catch((e) => registrarErro("histórico Supabase (whatsapp_auto_log)", e));
+  supabaseHistorico.registrar({ id: completo.eventoId, chaveIdempotencia: chave || completo.eventoId, tipo: 'whatsapp_auto_log', status: completo.status, usuario: completo.usuario || null, ofertaId: completo.ofertaId, grupoJid: completo.grupoJid, detalhe: completo }).catch((e) => registrarErro("histórico Supabase (whatsapp_auto_log)", e));
+  return completo;
 }
 function hojeLocal() { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
 function enviadosHoje() {

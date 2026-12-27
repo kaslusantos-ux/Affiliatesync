@@ -79,7 +79,14 @@ function ofertasSimuladas() {
       mensagemPronta: '*[SIMULAÇÃO] Produto sem preço confirmado (deve ser pulado)*\n\nhttps://example.invalid/afiliatesync-simulacao/sim-3'
     }
   ];
+  const snapshots = {
+    'simulacao-homologacao-shopee-1': { precoCentavos: 3990, precoOriginalCentavos: null, percentualOff: null, tipoPreco: 'por', fonte: 'simulacao-homologacao' },
+    'simulacao-homologacao-ml-1': { precoCentavos: 6760, precoOriginalCentavos: 14500, percentualOff: 53, tipoPreco: 'por', fonte: 'simulacao-homologacao' },
+    'simulacao-homologacao-sem-preco-1': { precoCentavos: null, precoOriginalCentavos: null, percentualOff: null, tipoPreco: 'por', fonte: 'simulacao-homologacao', erroPreco: 'preco_nao_confirmado' }
+  };
   return base.map((o) => Object.assign({}, o, {
+    precoSnapshot: Object.assign({ titulo: o.titulo, marketplace: o.marketplace, linkAfiliado: o.link }, snapshots[o.id]),
+    dadosComerciais: Object.assign({}, snapshots[o.id], { mensagem: o.mensagemPronta }),
     // Mensagem unica aprovada: Gerador, Lotes (Ver mensagem) e disparo
     // simulado leem exatamente este texto, sem divergencia.
     msg: o.mensagemPronta,

@@ -348,7 +348,26 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
       }
     }
-    if (!aprovacaoId && snapshot && !divergenciaLegadoSnapshot(produtoOriginal, snapshot) &&
+    const fonteSnap = String(snapshot && (snapshot.fonte || (snapshot.condicaoPagamento && snapshot.condicaoPagamento.fonte)) || '').toLowerCase();
+    const fontesProvadas = ['pagina-ml-bloco','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
+    const legadoSemProveniencia = Boolean(snapshot && !aprovacaoId &&
+      (snapshot.condicaoPagamento || snapshot.precoOriginalCentavos != null) &&
+      !(fontesProvadas.includes(fonteSnap) && snapshot.consultadoEm));
+    if (legadoSemProveniencia) {
+      const corrigido = JSON.parse(JSON.stringify(snapshot));
+      corrigido.condicaoPagamento = null;
+      corrigido.precoAlternativoCentavos = null;
+      if (!fontesProvadas.includes(fonteSnap)) { corrigido.precoOriginalCentavos = null; corrigido.percentualOff = null; }
+      const proposta = require('./precoMotor').montarMensagem(corrigido);
+      for (const alvo of alvos) {
+        aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+        alvo.msg = proposta; alvo.mensagem = proposta;
+        alvo.exigeNovaAprovacao = true;
+        alvo.motivoNovaAprovacao = 'snapshot_legado_sem_proveniencia';
+      }
+      item.motivo = 'Preço/condição antigos sem origem comprovada; confira a mensagem sem Pix/De e aprove novamente após nova leitura.';
+    }
+    if (!aprovacaoId && snapshot && !legadoSemProveniencia && !divergenciaLegadoSnapshot(produtoOriginal, snapshot) &&
         item.motivoNovaAprovacao === 'snapshot_legado_divergente') {
       for (const alvo of alvos) { delete alvo.exigeNovaAprovacao; delete alvo.motivoNovaAprovacao; }
     }

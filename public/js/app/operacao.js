@@ -458,7 +458,7 @@
   }
   async function buscarShopee(termo) {
     var ultimoErro = null;
-    for (var tentativa = 0; tentativa < 5; tentativa++) {
+    for (var tentativa = 0; tentativa < 2; tentativa++) {
       var r = await fetch('/api/shopee/buscar?q=' + encodeURIComponent(termo) +
         '&limit=20', { credentials: 'same-origin' });
       var dados = await r.json().catch(function () { return {}; });
@@ -472,12 +472,12 @@
       ultimoErro = new Error(dados.erro || 'A Shopee não respondeu agora.');
       ultimoErro.codigo = dados.codigo;
       if (dados.codigo === 'sem_credenciais' ||
-          dados.codigo === 'credenciais_invalidas' || tentativa === 4) break;
+          dados.codigo === 'credenciais_invalidas' || dados.codigo !== 'marketplace_indisponivel' || tentativa === 1) break;
       E.produtosStatus = 'A Shopee está instável agora. Tentando de novo (' +
-        (tentativa + 2) + ' de 5)…';
+        (tentativa + 2) + ' de 2)…';
       A.render();
       await new Promise(function (resolve) {
-        setTimeout(resolve, [1500, 3000, 5000, 8000][tentativa]);
+        setTimeout(resolve, 1500);
       });
     }
     throw ultimoErro || new Error('A Shopee não respondeu agora.');
@@ -492,6 +492,7 @@
     });
   }
   async function executarBusca(termo) {
+    var seqBusca = ++E.buscaSeq;
     E.termo = termo;
     E.produtosErro = '';
     E.escolhidos.clear();
@@ -502,6 +503,7 @@
     var resultados = await Promise.allSettled(mercados.map(function (m) {
       return buscarPlataforma(m, termo);
     }));
+    if (seqBusca !== E.buscaSeq) return;
     var produtos = [], erros = [];
     resultados.forEach(function (r, i) {
       if (r.status === 'fulfilled') produtos = produtos.concat(r.value);
@@ -600,8 +602,14 @@
       if (campo.select) campo.select();
     }
   }
-  function abrirGerador(produto) {
+  function limparGerador() {
+    E.geradorSeq++; E.geradorProduto = null; E.geradorLink = ''; E.geradorStatus = '';
+  }
+  function abrirGerador(produto, opcoes) {
     E.geradorProduto = produto || null;
+    E.geradorLink = opcoes && opcoes.link != null ? opcoes.link
+      : (produto ? (A.linkProduto(produto) || '') : '');
+    if (opcoes && opcoes.status != null) E.geradorStatus = opcoes.status;
     var corpo = '<form data-form="gerador-link"><div class="field">' +
       '<label for="gerador-link">Link ou texto do compartilhamento</label>' +
       '<input id="gerador-link" name="link" placeholder="Cole o link da Shopee ou do Mercado Livre" autocomplete="off" value="' + esc(E.geradorLink || '') + '"></div>' +
@@ -609,7 +617,7 @@
       '<p class="muted" style="margin-top:12px">Título, foto, preço e link vêm automaticamente do anúncio exato. Nada é preenchido manualmente.</p>' +
       (E.geradorStatus ? '<p role="status" style="margin-top:12px">' + esc(E.geradorStatus) + '</p>' : '') +
       (produto ? '<div style="margin-top:16px">' + cardProduto(produto, -1) +
-        '<div class="preview">' + esc(mensagemProposta(produto, cupomParaProduto(produto))) + '</div></div>' : '');
+        '<div class="preview">' + esc(A.precoInfo(produto).por ? mensagemProposta(produto, cupomParaProduto(produto)) : 'Mensagem indisponível: preço não confirmado nesta oferta.') + '</div></div>' : '');
     A.abrirModal('Nova oferta', corpo, {
       acoes: '<button type="button" class="btn secondary" data-action="fechar-modal">Cancelar</button>' +
         (produto ? '<button type="button" class="btn primary" data-action="gerador-adicionar">Adicionar à fila</button>' : '')
@@ -1078,6 +1086,11 @@
     }
   }
   async function simularFila() {
+    if (E.simulando) return;
+    E.simulando = true;
+    try { return await simularFilaInterno(); } finally { E.simulando = false; }
+  }
+  async function simularFilaInterno() {
     var destino = destinoSimulacao();
     if (!destino) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular a fila.');
@@ -1086,7 +1099,8 @@
     E.labStatus = 'Simulando a fila selecionada com reconfirmação operacional…';
     A.render();
     var r = await A.api('/api/homologacao/simular-fila', 'POST', {
-      destinoJid: destino, grupoJid: destino
+      destinoJid: destino, grupoJid: destino,
+      execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())
     });
     E.labResultado = r;
     E.labStatus = r.mensagem || 'Simulação concluída.';
@@ -1100,7 +1114,7 @@
   A.registrarPagina('laboratorio', paginaLaboratorio);
   A.registrarAcoes({
     'atualizar-operacao': function () { return A.atualizarOperacao(); },
-    'nova-oferta': function () { E.geradorStatus = ''; abrirGerador(null); },
+    'nova-oferta': function () { limparGerador(); abrirGerador(null); },
     'acesso-rapido': function () { abrirAcessoRapido(); },
     'garimpo-rapido': function (btn) { irParaControleGarimpo(btn.dataset.valor); },
     'garimpo-aba': function (btn) { E.garTab = btn.dataset.valor; A.render(); },
@@ -1118,7 +1132,6 @@
     },
     'form:garimpo-link': async function (form) {
       var link = new FormData(form).get('link').trim();
-      E.geradorLink = link;
       E.linkBusca = link;
       E.produtosStatus = 'Buscando o anúncio exato pelo link…';
       E.produtosErro = '';
@@ -1175,17 +1188,16 @@
     'produto-gerador': function (btn) {
       var p = E.produtos[Number(btn.dataset.indice)] || E.geradorProduto;
       if (!p) return;
-      E.geradorLink = A.linkProduto(p) || '';
-      E.geradorStatus = 'Oferta real do Garimpo. Confira a mensagem antes de adicionar à fila.';
-      abrirGerador(p);
+      abrirGerador(p, { status: 'Oferta real do Garimpo. Confira a mensagem antes de adicionar à fila.' });
     },
     'fila-gerador': function (btn) {
       var item = E.fila[Number(btn.dataset.indice)];
       if (!item) return;
-      var p = A.itemProduto(item);
-      E.geradorLink = A.linkProduto(p) || '';
-      E.geradorStatus = 'Oferta real da fila. Confira a mensagem antes de aprovar.';
-      abrirGerador(p);
+      var p = Object.assign({}, A.itemProduto(item), {
+        precoSnapshot: item.precoSnapshot || (A.itemProduto(item) || {}).precoSnapshot,
+        mensagemAprovada: item.mensagemAprovada || (A.itemProduto(item) || {}).mensagemAprovada
+      });
+      abrirGerador(p, { status: 'Oferta real da fila. Confira a mensagem antes de aprovar.' });
     },
     'produto-adicionar': async function (btn) {
       var p = E.produtos[Number(btn.dataset.indice)] || E.geradorProduto;
@@ -1205,21 +1217,22 @@
     },
     'form:gerador-link': async function (form) {
       var link = new FormData(form).get('link').trim();
-      E.geradorLink = link;
+      var seq = ++E.geradorSeq;
       E.geradorStatus = 'Buscando o anúncio exato…';
-      abrirGerador(null);
+      abrirGerador(null, { link: link });
       try {
         var p = await produtoPorLink(link);
-        E.geradorStatus = 'Produto encontrado automaticamente. Confira antes de adicionar à fila.';
-        abrirGerador(p);
+        if (seq !== E.geradorSeq) return;
+        abrirGerador(p, { link: link, status: 'Produto encontrado automaticamente. Confira antes de adicionar à fila.' });
       } catch (e) {
-        E.geradorStatus = e.message;
-        abrirGerador(null);
+        if (seq !== E.geradorSeq) return;
+        abrirGerador(null, { link: link, status: e.message });
       }
     },
     'gerador-adicionar': async function () {
       if (!E.geradorProduto) return;
       var r = await adicionarProdutos([E.geradorProduto]);
+      limparGerador();
       A.fecharModal();
       A.aviso('Fila de ofertas', relatorioAdicao(r));
       A.render();
@@ -1469,13 +1482,12 @@
       var r = await A.api('/api/homologacao/ofertas-simuladas');
       var oferta = (r.ofertas || [])[0];
       if (!oferta) throw new Error('Nenhuma oferta simulada disponível.');
-      E.geradorStatus = 'Oferta simulada de homologação, sem link real.';
-      abrirGerador(oferta);
+      abrirGerador(oferta, { link: '', status: 'Oferta simulada de homologação, sem link real.' });
     },
     'lab-simular-lote': async function () {
       E.labStatus = 'Simulando lote completo…';
       A.render();
-      E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', {});
+      E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', { execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) });
       E.labStatus = E.labResultado.mensagem || 'Simulação concluída.';
       A.render();
     },

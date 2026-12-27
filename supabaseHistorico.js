@@ -42,17 +42,26 @@ async function chamar(caminho, opcoes, deps) {
 async function registrar(evento, deps) {
   const e = evento || {};
   const corpo = {
+    ...(e.id ? { id: e.id } : {}),
+    ...(e.chaveIdempotencia ? { chave_idempotencia: e.chaveIdempotencia } : {}),
     tipo: String(e.tipo || "evento"),
     status: e.status || null,
     oferta_id: e.ofertaId || e.oferta_id || null,
     grupo_jid: e.grupoJid || e.grupo_jid || null,
     usuario: e.usuario || null, detalhe: Object.assign({}, e.detalhe || {}, { usuario: e.usuario || null }),
   };
-  try { return await chamar(TABELA, {
+  const post = (c, conflito) => chamar(TABELA + (conflito ? "?on_conflict=" + conflito : ""), {
     method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify(corpo),
-  }, deps); } catch (erro) { if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro; delete corpo.usuario; return chamar(TABELA, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(corpo) }, deps); }
+    headers: { Prefer: "return=representation,resolution=ignore-duplicates" },
+    body: JSON.stringify(c),
+  }, deps);
+  try { return await post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null)); }
+  catch (erro) {
+    const msg = String((erro && erro.message) || erro);
+    if (/chave_idempotencia/i.test(msg)) { delete corpo.chave_idempotencia; return post(corpo, corpo.id ? "id" : null); }
+    if (!/usuario/i.test(msg)) throw erro;
+    delete corpo.usuario; return post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null));
+  }
 }
 
 async function listar(limite, deps) {

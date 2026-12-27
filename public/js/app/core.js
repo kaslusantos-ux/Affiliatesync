@@ -217,7 +217,7 @@
     waStatus: null, meuWa: null, loteAtual: null, log: [],
     credenciais: null, shopeeStatus: null, oauthStatus: null,
     linksServidor: [], bloqueioGlobal: null, labResultado: null,
-    labStatus: '', geradorProduto: null, geradorStatus: '',
+    labStatus: '', geradorProduto: null, geradorStatus: '', geradorLink: '', geradorSeq: 0, buscaSeq: 0, simulando: false,
     contas: [], expandidos: new Set(), ultimoResultadoLote: null,
     filaPendentePersistencia: false, filaErroPersistencia: '',
     notificacoes: []
@@ -784,6 +784,8 @@
     estado.labStatus = '';
     estado.geradorProduto = null;
     estado.geradorStatus = '';
+    estado.geradorLink = '';
+    estado.geradorSeq = (estado.geradorSeq || 0) + 1;
     estado.contas = [];
     estado.expandidos = new Set();
     estado.ultimoResultadoLote = null;

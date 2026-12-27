@@ -40,7 +40,8 @@ async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
         'Content-Type': 'application/json',
         Prefer: prefer || 'return=representation,resolution=merge-duplicates'
       },
-      body: corpo === undefined ? undefined : JSON.stringify(corpo)
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
     });
   } catch (e) { throw erroRegistro('Registro operacional inacessivel; operacao bloqueada por seguranca.'); }
   const texto = r && r.text ? await r.text() : '';
@@ -176,6 +177,13 @@ async function salvarLink(registro, opcoes) {
   if (existente) {
     // Mesmo dono/anuncio: preserva campos ja registrados, completa vazios.
     const mesclado = Object.assign({}, reg, existente);
+    // Par provado item+catalogo promove registro antigo so-catalogo
+    // (itemId gravado como catalogo) sem trocar de anuncio.
+    if (reg.itemId && reg.catalogoId &&
+        String(mesclado.itemId || '').toUpperCase() === String(reg.catalogoId).toUpperCase() &&
+        String(reg.itemId).toUpperCase() !== String(reg.catalogoId).toUpperCase()) {
+      mesclado.itemId = reg.itemId; mesclado.catalogoId = reg.catalogoId;
+    }
     for (const k of Object.keys(reg)) {
       if ((mesclado[k] == null || mesclado[k] === '') && reg[k] != null && reg[k] !== '') mesclado[k] = reg[k];
     }

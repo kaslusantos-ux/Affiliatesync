@@ -76,7 +76,7 @@ test('UI: erro fila renderiza, botao todas abas, gerador preserva link', () => {
   const core = fs.readFileSync(path.join(__dirname, '..', 'public/js/app/core.js'), 'utf8');
   const op = fs.readFileSync(path.join(__dirname, '..', 'public/js/app/operacao.js'), 'utf8');
   assert.match(core, /filaErroPersistencia = erro\.message[\s\S]{0,120}render\(\)/);
-  assert.match(op, /E\.geradorLink = link/);
+  assert.match(op, /abrirGerador\(null, \{ link: link \}\)/);
   assert.match(op, /value="' \+ esc\(E\.geradorLink/);
   assert.ok(op.indexOf('fila-salvar-novamente') > op.indexOf("E.lotTab, 'lotes-aba'"));
 });

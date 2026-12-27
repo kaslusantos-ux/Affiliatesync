@@ -38,8 +38,9 @@ function urlLinkMlValida(termo) {
 
 function aplicarFaixa(p) {
   if (!p || typeof p !== 'object') return p;
-  const mn = Number(p.priceMin || p.precoMin || p.price_min || p.preco_minimo || 0);
-  const mx = Number(p.priceMax || p.precoMax || p.price_max || p.preco_maximo || 0);
+  const cent = (v) => { const c = motor.parseCentavos(v); return c == null ? 0 : c / 100; };
+  const mn = cent(p.priceMin ?? p.precoMin ?? p.price_min ?? p.preco_minimo);
+  const mx = cent(p.priceMax ?? p.precoMax ?? p.price_max ?? p.preco_maximo);
   if (mn > 0 && mx > mn && !(p.variacaoId || p.modelId)) {
     // [faixa-pr30] sem De: faixa sem variacao comprovada = A partir de
     p.faixaPreco = true;
@@ -151,8 +152,8 @@ function norm(p, plat) {
     vendedor: p.vendedor || p.seller || null,
     variacaoId: p.variacaoId || null,
     modelId: p.modelId || null,
-    priceMin: p.priceMin != null ? Number(p.priceMin) : (p.precoMin != null ? Number(p.precoMin) : null),
-    priceMax: p.priceMax != null ? Number(p.priceMax) : (p.precoMax != null ? Number(p.precoMax) : null),
+    priceMin: motor.parseCentavos(p.priceMin ?? p.precoMin) != null ? motor.parseCentavos(p.priceMin ?? p.precoMin) / 100 : null,
+    priceMax: motor.parseCentavos(p.priceMax ?? p.precoMax) != null ? motor.parseCentavos(p.priceMax ?? p.precoMax) / 100 : null,
     condicaoPagamento: p.condicaoPagamento || null,
     precoAlternativo: p.precoAlternativo != null && motor.parseCentavos(p.precoAlternativo) != null ? motor.parseCentavos(p.precoAlternativo) / 100 : null,
     parcelas: p.parcelas || null,

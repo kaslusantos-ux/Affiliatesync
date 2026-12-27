@@ -63,3 +63,5 @@ img{max-width:100%}
 .tabs button{flex:1 1 auto;padding:10px 8px}
 .modal .preview{max-height:none;overflow:visible}
 @media(max-width:760px){.tabs button{font-size:12px;padding:9px 4px}.queue-card .price{font-size:13px}}
+
+@media(max-width:760px){.price-row{flex-wrap:wrap}.price-row .strike,.price-row .price{flex:0 1 auto;min-width:0}.queue-card .info .price{white-space:normal}}
