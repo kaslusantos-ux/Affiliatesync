@@ -124,6 +124,10 @@ function resumoFila(itens) {
     if (!item || typeof item !== 'object') continue;
     const p = produtoDoItem(item);
     if (item.selecionada === true && estadoDoItem(item) !== 'enviada') selecionadas++;
+    // Fixture de simulacao nao e aprovavel nem pendente: nao entra em
+    // aprovadas/precisamNovaAprovacao (status unico: simulacao).
+    if (require('./ambienteHomologacao').ehOfertaSimulada(p) ||
+        require('./ambienteHomologacao').ehOfertaSimulada(item)) continue;
     const exige = Boolean(item.exigeNovaAprovacao || item.motivoNovaAprovacao ||
       p.exigeNovaAprovacao || p.motivoNovaAprovacao);
     if (exige) precisamNovaAprovacao++;
@@ -288,6 +292,23 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
   for (const bruto of Array.isArray(itens) ? itens : []) {
     if (!bruto || typeof bruto !== 'object') { saida.push(bruto); continue; }
     const item = JSON.parse(JSON.stringify(bruto));
+    // Fixture do servidor e canonica: versao antiga na fila (sem
+    // snapshot/rotulos) e substituida pela atual, para card, resumo
+    // e payload dizerem o mesmo preco/status. Sem aprovacao real.
+    const simCanon = ambiente.ofertasSimuladas().find((o) =>
+      o.id === String((produtoDoItem(item) || {}).id || item.id || ''));
+    if (simCanon && (ambiente.ehOfertaSimulada(produtoDoItem(item)) ||
+        ambiente.ehOfertaSimulada(item) ||
+        /^\[SIMULAÇÃO\]/.test(String(produtoDoItem(item).titulo || '')))) {
+      const canon = JSON.parse(JSON.stringify(simCanon));
+      item.p = canon; item.oferta = canon; item.titulo = canon.titulo;
+      item.msg = canon.mensagemPronta; item.mensagem = canon.mensagemPronta;
+      item.estado = 'pendente'; item.simuladaHomologacao = true;
+      delete item.aprovacaoId; delete item.mensagemAprovada;
+      delete item.exigeNovaAprovacao; delete item.motivoNovaAprovacao;
+      delete item.motivo; delete item.aprovadoEm;
+      saida.push(item); continue;
+    }
     const p = produtoDoItem(item);
     const alvos = [item, p].filter((x, i, arr) => x && typeof x === 'object' && arr.indexOf(x) === i);
     // Flag de simulacao fabricada nao sobrevive ao salvamento.

@@ -434,7 +434,8 @@
           ? '<span class="strike">' + esc(A.precoInfo(p).rotuloDe) + '</span> ' : '') +
         '<span class="price">' +
         esc(A.precoInfo(p).rotulo || 'Preço não confirmado') + '</span>' +
-        A.statusHtml(A.precisaNovaAprovacao(item) ? 'Precisa de nova aprovação' :
+        A.statusHtml(ehFixtureSimulacao(item) ? 'Simulação (homologação)' :
+          A.precisaNovaAprovacao(item) ? 'Precisa de nova aprovação' :
           A.aprovada(item) ? 'Aprovada' : 'Aguardando aprovação',
           A.aprovada(item) && !A.precisaNovaAprovacao(item) ? 'ok' : 'pending') +
         '</div><button type="button" class="btn plain" data-action="fila-menu" data-indice="' +
@@ -705,8 +706,17 @@
     if (E.revisaoChave !== chaveRevisaoAtual() || !E.previas.length) {
       await revisarSelecionadas();
     }
-    var sel = selecionadas().filter(function (entrada) {
-      return E.previas.some(function (p) { return p.indice === entrada.indice; });
+    // Fixture example.invalid nao e aprovavel (nem precisa): simula
+    // direto no Laboratorio. Nao conta como falha de aprovacao.
+    var selTodas = selecionadas();
+    var fixtures = selTodas.filter(function (e) { return ehFixtureSimulacao(e.item); });
+    if (fixtures.length && fixtures.length === selTodas.length) {
+      A.toast('Ofertas simuladas não precisam de aprovação; simule no Laboratório.');
+      A.render(); return;
+    }
+    var sel = selTodas.filter(function (entrada) {
+      return !ehFixtureSimulacao(entrada.item) &&
+        E.previas.some(function (p) { return p.indice === entrada.indice; });
     });
     var aprovadas = 0, falhas = (E.revisaoFalhas || []).slice();
     await Promise.all(sel.map(async function (entrada) {
@@ -822,9 +832,16 @@
       (E.modeloAviso ? '<p class="danger" role="alert">' + esc(E.modeloAviso) + '</p>' : '') +
       '</div>';
   }
+  function ehFixtureSimulacao(item) {
+    var p = A.itemProduto(item);
+    return Boolean(p.simuladaHomologacao ||
+      /^https:\/\/example\.invalid\/afiliatesync-simulacao\//.test(
+        String(p.linkAfiliado || p.link || '')));
+  }
   function cardFila(item, indice) {
     var p = A.itemProduto(item);
-    var estado = A.precisaNovaAprovacao(item) ? ['Precisa de nova aprovação', 'pending'] :
+    var estado = ehFixtureSimulacao(item) ? ['Simulação (homologação)', 'pending'] :
+      A.precisaNovaAprovacao(item) ? ['Precisa de nova aprovação', 'pending'] :
       A.aprovada(item) ? ['Aprovada', 'ok'] :
       item.estado === 'duvidosa' ? ['Envio duvidoso', 'err'] :
       item.estado === 'erro' ? ['Erro', 'err'] : ['Aguardando aprovação', 'pending'];
@@ -1125,8 +1142,8 @@
       execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())
     });
     E.labResultado = r;
+    // Resumo unico inline no Laboratorio; toast repetia o mesmo texto.
     E.labStatus = r.mensagem || 'Simulação concluída.';
-    A.toast(E.labStatus);
     await A.atualizarOperacao();
     A.render();
   }
@@ -1534,7 +1551,6 @@
         A.render();
         E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', { execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) });
         E.labStatus = E.labResultado.mensagem || 'Simulação concluída.';
-        A.toast(E.labStatus);
         A.render();
       } finally { E.simulando = false; }
     },

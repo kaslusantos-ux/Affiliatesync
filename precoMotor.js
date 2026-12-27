@@ -336,6 +336,37 @@ function limparExtras(extras) {
 
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
+  // Snapshot aninhado e a fonte unica: proveniencia/identidade dele
+  // nao se perdem ao aprovar item da fila (legado re-aprovado perdia
+  // fonte/fonteDe/consultadoEm/catalogo e voltava para revisao com
+  // resumo 0 aprovadas, mesmo com aprovacao registrada).
+  const snapEntrada = oferta.precoSnapshot && typeof oferta.precoSnapshot === 'object'
+    ? oferta.precoSnapshot : null;
+  if (snapEntrada) {
+    const herdar = {
+      fonte: snapEntrada.fonte, fontePreco: snapEntrada.fonte,
+      fonteDe: snapEntrada.fonteDe, consultadoEm: snapEntrada.consultadoEm,
+      catalogoId: snapEntrada.catalogoId, anuncioId: snapEntrada.anuncioId,
+      itemId: snapEntrada.anuncioId, shopId: snapEntrada.shopId,
+      variacaoId: snapEntrada.variacaoId,
+      condicaoPagamento: snapEntrada.condicaoPagamento,
+      faixaCentavos: snapEntrada.faixaCentavos,
+      precoCentavos: snapEntrada.precoCentavos,
+      precoOriginalCentavos: snapEntrada.precoOriginalCentavos
+    };
+    // Preco novo no topo vence snapshot antigo: centavos so herdam
+    // quando nenhum campo de preco foi apresentado (re-aprovar com
+    // preco alterado nao pode ressuscitar o valor aprovado antes).
+    const temPrecoTopo = ['preco', 'precoPor', 'precoAtual', 'price', 'valor',
+      'precoAntigo', 'precoOriginal', 'precoDe'].some((c) => oferta[c] != null);
+    for (const [campo, valor] of Object.entries(herdar)) {
+      if (temPrecoTopo && (campo === 'precoCentavos' ||
+          campo === 'precoOriginalCentavos')) continue;
+      if ((oferta[campo] == null || oferta[campo] === '') && valor != null) {
+        oferta[campo] = valor;
+      }
+    }
+  }
   const opts = opcoes || {};
   // Link de afiliado aprovado e preservado: link curto da conta
   // (s.shopee/meli.la/shp.ee) vence offerLink longo do produto; nunca

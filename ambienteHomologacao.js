@@ -219,8 +219,10 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       const comprovar = opcoesSimulacao && opcoesSimulacao.comprovarLink;
       let titularidadeOk = false;
       try {
-        titularidadeOk = await envioSeguro.titularidadeLinkDuravel(snapPre.linkAfiliado, usuario, snapPre.marketplace,
-          { itemId: snapPre.anuncioId, shopId: snapPre.shopId, variacao: snapPre.variacaoId }, opcoesSimulacao || {});
+        titularidadeOk = await envioSeguro.titularidadeLinkDuravel(snapPre.linkAfiliado, usuario,
+          snapPre.marketplace,
+          envioSeguro.identidadeTitularidade(snapPre, item.oferta),
+          opcoesSimulacao || {});
       } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
       if (!titularidadeOk && typeof comprovar === 'function') {
         titularidadeOk = envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar });

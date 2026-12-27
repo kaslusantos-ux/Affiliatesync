@@ -1751,7 +1751,22 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         r.reason.codigo === 'ML_VERIFICACAO_PAGINA';
     });
     if (verificacao) throw verificacao.reason;
-    return null;
+    // Log/resumo sanitizado por fonte: comprova o estagio que
+    // bloqueou (hub vazio, pagina verificacao, api recusada) sem
+    // termo/cookie/etiqueta/segredo.
+    var resumoFontes = resultados.map(function (r, i) {
+      return nomes[i] + ':' + (!r ? 'sem-resultado'
+        : r.status === 'fulfilled'
+          ? (r.value && Number(r.value.preco) > 0 ? 'achou' : 'vazio')
+          : 'erro:' + String((r.reason && (r.reason.codigo || r.reason.code)) || 'sem-codigo')
+              .replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48));
+    }).join(',');
+    console.log('[ml-link-exato] sem-preco item=' + (info.itemId || '-') +
+      ' catalogo=' + (info.catalogoId || '-') + ' fontes=' + resumoFontes);
+    var erroFontes = new Error('sem preco exato');
+    erroFontes.codigo = 'produto_exato_nao_recuperado_hub';
+    erroFontes.fontesMl = resumoFontes;
+    throw erroFontes;
   }
 
   var central = async function (link, opcoes, fetchArg) {
@@ -1849,10 +1864,12 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         verdadeiro.status = 422;
         verdadeiro.itemId = infoErro.itemId || null;
         verdadeiro.catalogoId = infoErro.catalogoId || null;
+        verdadeiro.fontesMl = (erro && erro.fontesMl) || null;
         console.log('[ml-link-exato] falhou item=' + (infoErro.itemId || '-') +
           ' catalogo=' + (infoErro.catalogoId || '-') +
           ' origem=' + (verdadeiro.codigoOriginal || 'sem-codigo') +
-          ' http=' + (verdadeiro.httpStatus || 0));
+          ' http=' + (verdadeiro.httpStatus || 0) +
+          ' fontes=' + (verdadeiro.fontesMl || '-'));
         throw verdadeiro;
       }
     }

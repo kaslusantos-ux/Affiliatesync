@@ -177,6 +177,20 @@ function identidadeOpcionalCompativel(registrado, esperado) {
   if (!temReg || !temEsp) return true;
   return String(registrado).toUpperCase() === String(esperado).toUpperCase();
 }
+// Identidade unica de titularidade: aprovacao, simulacao e envio
+// conferem exatamente os mesmos campos (item + catalogo + loja +
+// variacao + vendedor). Pre-checagem divergente aprovava num caminho
+// e bloqueava no outro (A17 aprovado, simulacao individual barrada).
+function identidadeTitularidade(snap, oferta) {
+  const s = snap || {}; const o = oferta || {};
+  return {
+    itemId: s.anuncioId || o.anuncioId || o.itemId || null,
+    catalogoId: s.catalogoId || o.catalogoId || null,
+    shopId: s.shopId || o.shopId || null,
+    variacao: s.variacaoId || o.variacaoId || null,
+    vendedor: o.loja || o.vendedor || s.vendedor || null
+  };
+}
 async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {
   if (!urlMarketplaceAutorizada(link, marketplace)) return false;
   const reg = await registroOperacional.buscarLink(link, opcoes);
@@ -523,11 +537,8 @@ function formatarOferta(oferta, usuario) {
 async function exigirTitularidade(snap, oferta, opcoes) {
   let comprovada = false;
   try {
-    comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario, snap.marketplace, {
-      itemId: snap.anuncioId, catalogoId: snap.catalogoId || (oferta && oferta.catalogoId) || null,
-      shopId: snap.shopId, variacao: snap.variacaoId,
-      vendedor: (oferta && (oferta.loja || oferta.vendedor)) || null
-    }, opcoes);
+    comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario,
+      snap.marketplace, identidadeTitularidade(snap, oferta), opcoes);
   } catch (e) {
     throw erroCodigo(e.codigo || 'registro_indisponivel', e.message, { status: 503 });
   }
@@ -820,11 +831,8 @@ async function autorizarEnvio(opcoes) {
   { // titularidade sempre exigida (sem flag de bypass)
     let comprovada = false;
     try {
-      comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario, snap.marketplace, {
-        itemId: snap.anuncioId, catalogoId: snap.catalogoId || (oferta && oferta.catalogoId) || null,
-      shopId: snap.shopId, variacao: snap.variacaoId,
-        vendedor: oferta.loja || oferta.vendedor || null
-      }, op);
+      comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario,
+        snap.marketplace, identidadeTitularidade(snap, oferta), op);
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
     // Compatibilidade de teste/integracao: registro injetado pelo
     // servidor (nunca indicador do cliente) tambem comprova.
@@ -907,7 +915,7 @@ module.exports = {
   urlResolucaoAutorizada,
   resolverLinkMarketplace,
   titularidadeLinkComprovada,
-  titularidadeLinkDuravel,
+  titularidadeLinkDuravel, identidadeTitularidade,
   formatarOferta,
   registrarAprovacaoServidor,
   registrarPreviaServidor,
