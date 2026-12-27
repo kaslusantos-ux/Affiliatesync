@@ -348,7 +348,11 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
       }
     }
-    if (!aprovacaoId && snapshot && divergenciaLegadoSnapshot(p, snapshot)) {
+    if (!aprovacaoId && snapshot && !divergenciaLegadoSnapshot(produtoOriginal, snapshot) &&
+        item.motivoNovaAprovacao === 'snapshot_legado_divergente') {
+      for (const alvo of alvos) { delete alvo.exigeNovaAprovacao; delete alvo.motivoNovaAprovacao; }
+    }
+    if (!aprovacaoId && snapshot && divergenciaLegadoSnapshot(produtoOriginal, snapshot)) {
       // Legado divergente: snapshot manda na exibicao e a oferta
       // volta para revisao explicita, sem inventar Pix nem truncar
       // centavos a partir de campos velhos.

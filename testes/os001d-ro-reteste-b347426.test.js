@@ -35,5 +35,15 @@ test('contratos UI: lote isolado, fila servidor aplicada, Shopee, historico, Ger
   assert.ok(server.includes("registrarAtividade({ tipo: 'simulacao'"));
   assert.ok(server.includes('supabaseHistorico').valueOf());
   assert.ok(css.includes('.modal .product .product-head'));
-  assert.ok(ler('public/index.html').includes('os001d-integral-13'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-14'));
+});
+
+test('fonte estruturada preservada e exigencia obsoleta limpa', async () => {
+  const n = garimpo.norm({ titulo: 'Moto g34 - R$ 1.163', preco: 1163.03, itemId: 'MLB5523722395', catalogoId: 'MLB29736240', fonte: 'hub-ml-titulo-exato', linkAfiliado: 'https://meli.la/2KyBSeH', imagem: 'https://x/y.jpg', titularidadeComprovada: true }, 'mercadolivre');
+  assert.equal(n.fontePreco, 'hub-ml-titulo-exato'); assert.equal(n.precoSnapshot.fonte, 'hub-ml-titulo-exato');
+  const item = { exigeNovaAprovacao: true, motivoNovaAprovacao: 'snapshot_legado_divergente', precoSnapshot: n.precoSnapshot, p: Object.assign({}, n) };
+  const [s2] = await fila.sanearAprovacoes([item], 'lucas-barbara');
+  assert.equal(s2.exigeNovaAprovacao, undefined);
+  assert.ok(ler('registroOperacional.js').includes('catalogo_id'));
+  assert.ok(ler('envioSeguro.js').includes("get('item_id')"));
 });

@@ -233,8 +233,8 @@ function identidadeShopeeDaUrl(url) {
   const m = u.pathname.match(/-i\.(\d+)\.(\d+)/) ||
     u.pathname.match(/\/(?:product|opaanlp|universal-link\/product)\/(\d+)\/(\d+)/);
   if (m) return { shopId: m[1], itemId: m[2] };
-  const shopId = u.searchParams.get('shopid') || u.searchParams.get('shopId');
-  const itemId = u.searchParams.get('itemid') || u.searchParams.get('itemId');
+  const shopId = u.searchParams.get('shopid') || u.searchParams.get('shopId') || u.searchParams.get('shop_id');
+  const itemId = u.searchParams.get('itemid') || u.searchParams.get('itemId') || u.searchParams.get('item_id');
   if (/^\d+$/.test(shopId || '') && /^\d+$/.test(itemId || '')) {
     return { shopId, itemId };
   }

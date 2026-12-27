@@ -180,20 +180,38 @@ async function salvarLink(registro, opcoes) {
       if ((mesclado[k] == null || mesclado[k] === '') && reg[k] != null && reg[k] !== '') mesclado[k] = reg[k];
     }
     if (configSupabase((opcoes || {}).env)) {
-      await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
-        shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao
-      });
+      try {
+        await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
+          shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
+          item_id: mesclado.itemId, catalogo_id: mesclado.catalogoId || null
+        });
+      } catch (e) {
+        await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
+          shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
+          item_id: mesclado.itemId
+        });
+      }
     } else {
       const d = lerLocal(opcoes); d.links[chave] = mesclado; gravarLocal(opcoes, d);
     }
     return mesclado;
   }
   if (configSupabase((opcoes || {}).env)) {
-    const linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
-      hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
-      shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
-      link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
-    }, 'return=representation,resolution=ignore-duplicates');
+    let linhas;
+    try {
+      linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+        hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
+        catalogo_id: reg.catalogoId || null,
+        shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+        link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
+      }, 'return=representation,resolution=ignore-duplicates');
+    } catch (e) {
+      linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+        hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
+        shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+        link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
+      }, 'return=representation,resolution=ignore-duplicates');
+    }
     if (!Array.isArray(linhas) || !linhas.length) {
       // Corrida: outro registro venceu; conferir se conflita.
       const vencedor = await buscarLink(reg.link, opcoes);
@@ -216,7 +234,7 @@ async function buscarLink(link, opcoes) {
       'links_afiliado_registro?hash=eq.' + chave + '&select=*&limit=1');
     const l = Array.isArray(linhas) && linhas[0];
     return l ? { hash: l.hash, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
-      shopId: l.shop_id, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
+      shopId: l.shop_id, catalogoId: l.catalogo_id || null, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
       fonte: l.fonte, geradoEm: l.gerado_em } : null;
   }
   return lerLocal(opcoes).links[chave] || null;

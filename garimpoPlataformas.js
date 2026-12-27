@@ -135,7 +135,7 @@ function norm(p, plat) {
     condicaoIndeterminada: p.condicaoIndeterminada === true,
     enriquecimentoErro: p.enriquecimentoErro || null,
     enriquecidoEm: p.enriquecidoEm || null,
-    fontePreco: p.fontePreco || null,
+    fontePreco: p.fontePreco || p.fonte || null,
     erroLink: p.erroLink || null,
     link,
     linkAfiliado: link,
