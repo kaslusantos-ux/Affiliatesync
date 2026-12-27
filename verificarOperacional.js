@@ -193,7 +193,7 @@ function criarVerificadorOperacional(deps) {
               'pulada sem travar o lote e sem inventar preço. Simule ' +
               'novamente em instantes.'
           }), prazoMs);
-          if (temporizador.unref) temporizador.unref();
+          // Sem unref: no Node 20 o processo encerraria antes do timeout.
         })
       ]);
       // Log sanitizado de duracao: sem conta, link, titulo ou preco.
