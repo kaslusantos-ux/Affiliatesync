@@ -372,6 +372,11 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       }
       atual = prox.href;
       visitadas.push(atual);
+      if (/\/error_page(?:[/?#]|$)/i.test(new URL(atual).pathname)) {
+        throw erroCodigo('link_shopee_expirado',
+          'Este link curto da Shopee expirou ou foi desativado pela Shopee (error_page). Gere um novo link pelo Garimpo da sua conta; nenhum semelhante foi usado.',
+          { status: 422 });
+      }
       const identidade = identidadeShopeeDaUrl(atual);
       if (identidade) {
         return {

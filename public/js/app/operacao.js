@@ -276,7 +276,7 @@
           '</h3><p class="muted">' + esc(A.dataHora(l.em || l.criadoEm)) +
           (l.grupoNome ? ' · ' + esc(l.grupoNome) : '') + '</p></div>' +
           A.statusHtml(l.status || 'registrado',
-            l.status === 'enviada' ? 'ok' : l.status === 'erro' || l.status === 'duvidosa' ? 'err' : 'pending') +
+            ['enviada','aprovada','simulada'].includes(l.status) ? 'ok' : l.status === 'erro' || l.status === 'duvidosa' ? 'err' : 'pending') +
           '</div>';
       }).join('') : A.vazio('Nenhuma atividade registrada',
         'Envios e simulações confirmados pelo servidor aparecem aqui.')) +
@@ -664,53 +664,54 @@
     E.revisaoErro = '';
     A.render();
     try {
-      var previas = [];
+      var previas = [], falhas = [];
       for (var i = 0; i < sel.length; i++) {
-        var r = await A.api('/api/modelos-mensagens/previsualizar-oferta', 'POST', {
-          oferta: ofertaParaServidor(sel[i].item), escolhaModelo: E.escolhaModelo
-        });
-        previas.push({
-          indice: sel[i].indice, previaId: r.previaId,
-          mensagemFinal: r.mensagemFinal, linkAfiliado: r.linkAfiliado || null,
-          titulo: A.tituloProduto(A.itemProduto(sel[i].item))
-        });
+        try {
+          var r = await A.api('/api/modelos-mensagens/previsualizar-oferta', 'POST', {
+            oferta: ofertaParaServidor(sel[i].item), escolhaModelo: E.escolhaModelo
+          });
+          previas.push({
+            indice: sel[i].indice, previaId: r.previaId,
+            mensagemFinal: r.mensagemFinal, linkAfiliado: r.linkAfiliado || null,
+            titulo: A.tituloProduto(A.itemProduto(sel[i].item))
+          });
+        } catch (e) {
+          // Falha isolada: item bloqueado nao derruba as demais previas.
+          falhas.push(A.tituloProduto(A.itemProduto(sel[i].item)) + ': ' + e.message);
+        }
       }
       E.previas = previas;
+      E.revisaoFalhas = falhas;
       E.revisaoChave = chaveRevisaoAtual();
+      E.revisaoErro = falhas.length
+        ? 'Não entraram na prévia: ' + falhas.join(' ') : '';
+      if (!previas.length) throw new Error(E.revisaoErro || 'Nenhuma prévia válida.');
       return previas;
-    } catch (e) {
-      A.invalidarRevisao();
-      E.revisaoErro = e.message;
-      throw e;
     } finally {
       E.revisando = false;
       A.render();
     }
   }
   async function aprovarSelecionadas() {
-    // Aprovacao atomica em um toque: registra a previa integral no
-    // servidor e aprova na mesma acao, com um unico feedback final.
-    // A mensagem final ja esta visivel nos cards de Lotes; nenhum
-    // dialogo intermediario exige segundo/terceiro clique.
+    // Aprovacao atomica em um toque, com falha isolada por item.
     if (E.revisaoChave !== chaveRevisaoAtual() || !E.previas.length) {
       await revisarSelecionadas();
     }
-    var sel = selecionadas();
-    var aprovadas = 0, falhas = [];
+    var sel = selecionadas().filter(function (entrada) {
+      return E.previas.some(function (p) { return p.indice === entrada.indice; });
+    });
+    var aprovadas = 0, falhas = (E.revisaoFalhas || []).slice();
     await Promise.all(sel.map(async function (entrada) {
-      var i = sel.indexOf(entrada);
-      var previa = E.previas.find(function (p) { return p.indice === sel[i].indice; });
+      var previa = E.previas.find(function (p) { return p.indice === entrada.indice; });
       try {
         var r = await A.api('/api/ofertas/aprovar', 'POST', {
-          oferta: ofertaParaServidor(sel[i].item),
+          oferta: ofertaParaServidor(entrada.item),
           escolhaModelo: E.escolhaModelo,
           previaId: previa ? previa.previaId : null
         });
         var oferta = r.oferta;
-        var item = E.fila[sel[i].indice];
+        var item = E.fila[entrada.indice];
         item.p = Object.assign({}, A.itemProduto(item), oferta);
-        // Aprovacao nova limpa exigencia obsoleta tambem no produto
-        // aninhado; senao o resumo contava 0 aprovadas.
         delete item.p.exigeNovaAprovacao;
         delete item.p.motivoNovaAprovacao;
         item.oferta = item.p;
@@ -724,7 +725,7 @@
         delete item.motivoNovaAprovacao;
         aprovadas++;
       } catch (e) {
-        falhas.push(A.tituloProduto(A.itemProduto(sel[i].item)) + ': ' + e.message);
+        falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) + ': ' + e.message);
       }
     }));
     try {
@@ -740,6 +741,7 @@
       return;
     }
     A.invalidarRevisao();
+    await A.atualizarOperacao();
     A.render();
     if (falhas.length) {
       A.aviso('Aprovação parcial', aprovadas + ' aprovada(s). Não aprovadas: ' + falhas.join(' '));
@@ -920,7 +922,7 @@
         E.loteAtual.itens.map(function (i) {
           return '<div class="line"><div><h3>' + esc(i.posicao + '. ' + i.titulo) +
             '</h3><p class="muted">' + esc(A.dataHora(i.horario)) + '</p></div>' +
-            A.statusHtml(i.status, i.status === 'enviada' ? 'ok' :
+            A.statusHtml(i.status, ['enviada','aprovada','simulada'].includes(i.status) ? 'ok' :
               i.status === 'erro' || i.status === 'duvidosa' ? 'err' : 'pending') + '</div>';
         }).join('') + '</section>'
       : A.vazio('Nenhum lote em andamento', 'O progresso real aparece aqui durante o envio.');
@@ -928,7 +930,7 @@
       return '<div class="line"><div><h3>' + esc(l.titulo || 'Registro') +
         '</h3><p class="muted">' + esc(A.dataHora(l.em)) +
         (l.grupoNome ? ' · ' + esc(l.grupoNome) : '') + '</p></div>' +
-        A.statusHtml(l.status || 'registrado', l.status === 'enviada' ? 'ok' :
+        A.statusHtml(l.status || 'registrado', ['enviada','aprovada','simulada'].includes(l.status) ? 'ok' :
           l.status === 'erro' || l.status === 'duvidosa' ? 'err' : 'pending') + '</div>';
     }).join('') + '</section>'
       : A.vazio('Histórico vazio', 'Registros reais do servidor aparecem aqui.');
@@ -1088,6 +1090,7 @@
     });
     E.labResultado = r;
     E.labStatus = r.mensagem || 'Simulação concluída.';
+    await A.atualizarOperacao();
     A.render();
   }
 

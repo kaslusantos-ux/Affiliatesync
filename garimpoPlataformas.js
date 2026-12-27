@@ -53,9 +53,14 @@ function aplicarFaixa(p) {
   return p;
 }
 
+function limparTituloProduto(titulo) {
+  return String(titulo || '')
+    .replace(/\s*[-–—|]\s*R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '')
+    .replace(/\s+R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '').trim();
+}
 function norm(p, plat) {
   p = p || {};
-  const nome = p.nome || p.titulo || p.productName || p.title || '';
+  const nome = limparTituloProduto(p.nome || p.titulo || p.productName || p.title || '');
   // Contrato monetario unico: campos do marketplace sao reais
   // (numero, texto pt-BR ou objeto {fraction,cents}/{amount}/{value});
   // converter uma vez pelo motor e expor reais derivados dos centavos.
@@ -405,4 +410,4 @@ function propostaComLinkShopee(ofertaCliente, shortLink, origem, identidade) {
   } catch (e) { return {}; }
 }
 
-module.exports = { buscar, buscarAmazon, norm, registrarRotas, urlLinkMlValida, propostaComLinkShopee, __aplicarFaixaPr30: aplicarFaixa };
+module.exports = { buscar, buscarAmazon, norm, registrarRotas, urlLinkMlValida, propostaComLinkShopee, limparTituloProduto, __aplicarFaixaPr30: aplicarFaixa };

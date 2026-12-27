@@ -141,8 +141,13 @@ function snapshotsIguaisFila(a, b) {
 
 // Exibicao nasce do snapshot (fonte unica): campos legados de preco/
 // Pix/link/mensagem divergentes nunca vencem o snapshot registrado.
+function limparTituloProduto(titulo) {
+  return String(titulo || '')
+    .replace(/\s*[-–—|]\s*R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '')
+    .replace(/\s+R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '').trim();
+}
 function tituloMaisCompleto(candidatos) {
-  const lista = (candidatos || []).map((x) => String(x || '').trim()).filter(Boolean);
+  const lista = (candidatos || []).map(limparTituloProduto).filter(Boolean);
   if (!lista.length) return '';
   return lista.sort((a, b) => b.length - a.length)[0];
 }
@@ -210,7 +215,8 @@ function snapshotLegadoCorrigido(p, snap) {
   const dadosCentavos = Number.isInteger(dados.precoCentavos)
     ? dados.precoCentavos
     : (Number.isInteger(p.precoCentavos) ? p.precoCentavos : null);
-  const condDados = dados.condicaoPagamento || p.condicaoPagamento || null;
+  const condDados = Object.prototype.hasOwnProperty.call(dados, 'condicaoPagamento')
+    ? dados.condicaoPagamento : (p.condicaoPagamento || null);
   // Legado truncado: snapshot em reais inteiros + Pix, enquanto
   // dados/p preservam centavos e ausencia de Pix (Edge 1799,10).
   if (dadosCentavos != null && snap.precoCentavos != null &&
@@ -233,7 +239,8 @@ function divergenciaLegadoSnapshot(p, snap) {
   if (!p || !snap || snap.precoCentavos == null) return false;
   const dados = p.dadosComerciais || {};
   const condSnap = snap.condicaoPagamento || null;
-  const condDados = dados.condicaoPagamento || p.condicaoPagamento || null;
+  const condDados = Object.prototype.hasOwnProperty.call(dados, 'condicaoPagamento')
+    ? dados.condicaoPagamento : (p.condicaoPagamento || null);
   if (Boolean(condSnap) !== Boolean(condDados)) return true;
   if (dados.precoCentavos != null &&
       Number(dados.precoCentavos) !== Number(snap.precoCentavos)) return true;
@@ -262,6 +269,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       }
     }
     const aprovacaoId = aprovacaoDoItem(item);
+    const produtoOriginal = JSON.parse(JSON.stringify(p || {}));
     const snapshot = item.precoSnapshot || p.precoSnapshot || null;
     const mensagem = item.mensagemAprovada || p.mensagemAprovada || null;
     if (aprovacaoId || mensagem || (snapshot && item.etapaOferta === 'aprovada')) {
@@ -303,18 +311,31 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
         item.msg = registroAprovacao.mensagem;
         item.mensagem = registroAprovacao.mensagem;
-        if (divergenciaLegadoSnapshot(p, registroAprovacao.snapshot)) {
-          const corrigido = snapshotLegadoCorrigido(p, registroAprovacao.snapshot);
+        if (divergenciaLegadoSnapshot(produtoOriginal, registroAprovacao.snapshot)) {
+          const corrigido = snapshotLegadoCorrigido(produtoOriginal, registroAprovacao.snapshot);
+          const proposta = require('./precoMotor').montarMensagem(corrigido);
           for (const alvo of alvos) {
-            aplicarSnapshotNaExibicao(alvo, corrigido, null);
+            aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+            alvo.msg = proposta; alvo.mensagem = proposta;
             alvo.exigeNovaAprovacao = true;
             alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
             delete alvo.mensagemAprovada;
           }
+          item.msg = proposta; item.mensagem = proposta;
           item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
             'confira a mensagem corrigida e aprove novamente.';
         }
       } else {
+        if (snapshot && divergenciaLegadoSnapshot(produtoOriginal, snapshot)) {
+          const corrigido = snapshotLegadoCorrigido(produtoOriginal, snapshot);
+          const proposta = require('./precoMotor').montarMensagem(corrigido);
+          for (const alvo of alvos) {
+            aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+            alvo.msg = proposta; alvo.mensagem = proposta;
+          }
+          item.msg = proposta; item.mensagem = proposta;
+          item.motivo = 'Preço/condição/título antigos divergiam do snapshot; confira a mensagem corrigida e aprove novamente.';
+        }
         for (const alvo of alvos) {
           delete alvo.aprovacaoId;
           delete alvo.mensagemAprovada;
@@ -331,10 +352,11 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       // Legado divergente: snapshot manda na exibicao e a oferta
       // volta para revisao explicita, sem inventar Pix nem truncar
       // centavos a partir de campos velhos.
-      const corrigido = snapshotLegadoCorrigido(p, snapshot);
+      const corrigido = snapshotLegadoCorrigido(produtoOriginal, snapshot);
+      const proposta = require('./precoMotor').montarMensagem(corrigido);
       for (const alvo of alvos) {
-        aplicarSnapshotNaExibicao(alvo, corrigido,
-          alvo.mensagemProposta || alvo.mensagemPronta || null);
+        aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+        alvo.msg = proposta; alvo.mensagem = proposta;
         alvo.exigeNovaAprovacao = true;
         alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
       }

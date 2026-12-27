@@ -708,7 +708,7 @@ async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, mo
 async function pausar(){pararFila=true;return salvarConfig({pausado:true});}
 async function retomar(){pararFila=false;canceladoFila=false;return salvarConfig({pausado:false});}
 async function cancelar(){canceladoFila=true;pararFila=true;const st=await salvarConfig({pausado:true});return Object.assign({},st,{cancelado:true});}
-module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
+module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,

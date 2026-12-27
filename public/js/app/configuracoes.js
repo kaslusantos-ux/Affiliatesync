@@ -78,8 +78,8 @@
     var oauth = E.oauthStatus || {};
     return '<div class="stack">' +
       '<section class="card"><div class="card-head"><h2>Shopee</h2>' +
-      A.statusHtml(shopee.conectada ? 'Conectada' : 'Não conectada',
-        shopee.conectada ? 'ok' : 'pending') + '</div>' +
+      A.statusHtml((shopee.conectada || shopee.conectado || shopee.configurada) ? 'Conectada' : 'Não conectada',
+        (shopee.conectada || shopee.conectado || shopee.configurada) ? 'ok' : 'pending') + '</div>' +
       '<p class="muted">Credenciais próprias desta conta, guardadas criptografadas no servidor. ' +
       'Nunca envie App ID ou Secret pelo chat.</p>' +
       '<form data-form="shopee-conectar" class="form-grid">' +
@@ -88,7 +88,7 @@
       '<div class="field"><label for="shopee-secret">Secret</label>' +
       '<input id="shopee-secret" name="secret" type="password" autocomplete="new-password" required></div>' +
       '<div class="row wide"><button type="submit" class="btn primary">Conectar Shopee</button>' +
-      (shopee.conectada ? '<button type="button" class="btn danger-btn" data-action="shopee-remover">Remover Shopee</button>' : '') +
+      ((shopee.propria || shopee.conectada) ? '<button type="button" class="btn danger-btn" data-action="shopee-remover">Remover Shopee</button>' : '') +
       '</div></form></section>' +
       '<section class="card"><div class="card-head"><h2>Mercado Livre e Amazon</h2>' +
       A.statusHtml(cred.mlEtiqueta && cred.mlCookie ? 'ML conectado' : 'ML pendente',
@@ -410,8 +410,8 @@
     },
     'form:shopee-conectar': async function (form) {
       var d = Object.fromEntries(new FormData(form));
-      var r = await A.api('/api/minha-shopee/conectar', 'POST', d);
-      E.shopeeStatus = { conectada: Boolean(r.conectada), configurada: Boolean(r.conectada) };
+      await A.api('/api/minha-shopee/conectar', 'POST', d);
+      E.shopeeStatus = await A.api('/api/shopee/status');
       form.reset();
       A.toast('Shopee conectada nesta conta.');
       A.render();
@@ -421,7 +421,7 @@
         'As credenciais Shopee desta conta serão removidas do servidor.', 'Remover');
       if (!ok) return;
       await A.api('/api/minha-shopee/remover', 'POST', {});
-      E.shopeeStatus = { conectada: false, configurada: false };
+      E.shopeeStatus = await A.api('/api/shopee/status');
       A.render();
     },
     'form:credenciais-salvar': async function (form) {

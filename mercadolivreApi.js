@@ -1405,7 +1405,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           html.match(/content=["']([^"']+)["'][^>]*property=["']og:title["']/i) ||
           html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] || '';
         var titulo = tituloBruto.replace(/&amp;/g, '&').replace(/&quot;/g, '"')
-          .replace(/\s*[|\-–]\s*Mercado Livre.*$/i, '').replace(/\s+/g, ' ').trim();
+          .replace(/\s*[|\-–]\s*Mercado Livre.*$/i, '').replace(/\s*[-–—|]\s*R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '').replace(/\s+/g, ' ').trim();
         if (!titulo || /^(mercado livre|verifica|account|login|bloqueado)/i.test(titulo)) continue;
         var dados = extrairPrecosMlHtml(html);
         if (!(dados.preco > 0)) continue;
@@ -1531,6 +1531,17 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         Number(produto.precoOriginal || produto.precoAntigo) > Number(produto.preco)) {
       produto.fonteDe = 'hub-ml-item-exato';
     }
+    // Link exato recuperado: preco estruturado do item/catalogo
+    // identificado e fonte unica aprovavel; pagina indisponivel no
+    // enriquecimento nao apaga snapshot nem exige nova aprovacao.
+    if ((preInfo.itemId || produto.itemId || produto.catalogoId) &&
+        Number(produto.preco) > 0 && !produto.fontePreco) {
+      produto.fontePreco = 'hub-ml-item-exato';
+    }
+    ['titulo','nome','productName','title'].forEach(function (campo) {
+      if (produto[campo]) produto[campo] = String(produto[campo])
+        .replace(/\s*[-–—|]\s*R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '').trim();
+    });
     // Identidade do redirect comprovado manda: catalogo gravado como
     // item vira o item exato do destino; item divergente e semelhante.
     if (preInfo.catalogoId && (!produto.catalogoId ||

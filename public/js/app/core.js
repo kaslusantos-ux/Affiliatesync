@@ -136,11 +136,15 @@
         ? 'De ' + moedaCentavos(de) : ''
     };
   }
+  function limparTituloProduto(titulo) {
+    return String(titulo || '').replace(/\s*[-–—|]\s*R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '')
+      .replace(/\s+R\$\s*[\d.]+(?:,\d{2})?\s*$/i, '').trim();
+  }
   function tituloProduto(p) {
     p = p || {};
     var snap = p.precoSnapshot || {};
     return [p.productName, p.titulo, p.nome, p.title, snap.titulo]
-      .map(function (x) { return String(x || '').trim(); })
+      .map(limparTituloProduto)
       .filter(Boolean).sort(function (a, b) { return b.length - a.length; })[0] || '';
   }
   function linkProduto(p) {
@@ -419,6 +423,7 @@
             ' item(ns) não entraram na fila salva (duplicados ou limite de ' +
             (resultado.dados.limiteItens || 100) + ').');
         }
+        salvarFilaLocal(resultado.dados.fila);
         estado.filaPendentePersistencia = false;
         estado.filaErroPersistencia = '';
         return resultado;
@@ -450,6 +455,7 @@
           toast(resultado.dados.descartados +
             ' item(ns) não entraram na fila salva (duplicados ou limite).');
         }
+        salvarFilaLocal(resultado.dados.fila);
         estado.filaPendentePersistencia = false;
         estado.filaErroPersistencia = '';
         return true;

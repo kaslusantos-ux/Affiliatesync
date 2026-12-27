@@ -258,7 +258,7 @@
       (Object.keys(estados).length ? Object.keys(estados).map(function (status) {
         return '<div class="line"><h3>' + esc(status) + '</h3>' +
           A.statusHtml(String(estados[status]),
-            status === 'enviada' ? 'ok' : status === 'erro' || status === 'duvidosa' ? 'err' : 'pending') +
+            ['enviada','aprovada','simulada'].includes(status) ? 'ok' : status === 'erro' || status === 'duvidosa' ? 'err' : 'pending') +
           '</div>';
       }).join('') : '<div class="chart-empty">Sem registros reais de atividade ainda.<br>' +
         'Cliques, vendas e comissão ficam indisponíveis até existir fonte real.</div>') +
