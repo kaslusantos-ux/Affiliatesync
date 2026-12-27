@@ -37,12 +37,12 @@ test('toast/notificacao duplicados e simulacao individual com payload visivel', 
   const op = ler('public/js/app/operacao.js');
   assert.ok(op.includes("A.ir('laboratorio');\n    E.labStatus = 'Simulando a oferta individual"));
   assert.ok(!op.includes('A.toast(E.labStatus);')); // toast unico inline apos reteste eac3fa2
-  assert.ok(ler('public/index.html').includes('os001d-integral-23'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-24'));
 });
 
 test('simulacao lote: pre-autorizacao paralela com cache da execucao', () => {
   const amb = ler('ambienteHomologacao.js');
-  assert.ok(amb.includes('Math.min(3, itens.length)'));
+  assert.ok(amb.includes('concorrenciaPedida'));
   assert.ok(amb.includes('cachePreparacao'));
   assert.ok(amb.includes('__simulacaoHomologacao = true'));
   const ver = ler('verificarOperacional.js');
@@ -77,7 +77,7 @@ test('link ML exato: primeiro sucesso vence sem esperar fonte travada', async ()
   const inicio = Date.now();
   const r = await ml.produtoPorLinkMl('https://meli.la/2KyBSeH', {
     usuario: 'lucas-barbara', oauthUsuario: 'lucas-barbara',
-    etiqueta: 'etiqueta-teste', cookie: 'session=teste',
+    etiqueta: 'etiqueta-teste', cookie: 'ssid=teste; _csrf=teste',
     fetch: fakeFetch,
     oauthServico: { buscarItemExato: async () => ({
       id: 'MLB5523722395', itemId: 'MLB5523722395',

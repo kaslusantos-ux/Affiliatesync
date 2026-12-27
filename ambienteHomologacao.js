@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 // OS-001A (decisao CTO 2026-12-26): homologacao e simulacao.
 // - Envio real bloqueado em todos os caminhos quando HOMOLOGACAO=1.
 // - Ofertas simuladas claramente identificadas, sem API externa e sem
@@ -216,20 +217,22 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       if (snapPre.marketplace === 'shopee' && !envioSeguro.linkCurtoShopeeValido(snapPre.linkAfiliado)) {
         return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vinculo do link de afiliado Shopee com a conta nao comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovacao.' };
       }
-      const comprovar = opcoesSimulacao && opcoesSimulacao.comprovarLink;
-      let titularidadeOk = false;
-      try {
-        titularidadeOk = await envioSeguro.titularidadeLinkDuravel(snapPre.linkAfiliado, usuario,
-          snapPre.marketplace,
-          envioSeguro.identidadeTitularidade(snapPre, item.oferta),
-          opcoesSimulacao || {});
-      } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
-      if (!titularidadeOk && typeof comprovar === 'function') {
-        titularidadeOk = envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar });
+      // Link apresentado divergente do link do snapshot aprovado
+      // bloqueia localmente (sem rede): a pre-checagem antiga pegava
+      // isso via titularidade do link apresentado; sem ela, item
+      // adulterado passaria com o payload aprovado sem ninguem notar
+      // a divergencia de identidade na fila.
+      const linkAprovado = item.oferta.precoSnapshot &&
+        item.oferta.precoSnapshot.linkAfiliado;
+      if (linkAprovado && snapPre.linkAfiliado &&
+          String(snapPre.linkAfiliado) !== String(linkAprovado)) {
+        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Link apresentado diverge do link aprovado registrado; oferta bloqueada e exige nova aprovacao.' };
       }
-      if (snapPre.marketplace && !titularidadeOk) {
-        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada pela geracao/registro do servidor nesta conta; oferta bloqueada e exige nova aprovacao.' };
-      }
+      // Titularidade NAO e pre-checada aqui: autorizarEnvio ja exige a
+      // titularidade duravel (mesma identidade) antes da reconfirmacao,
+      // e pre-checar repetia a consulta ao registro por item (latencia
+      // sem prova nova). O portao continua unico e identico ao envio
+      // real; comprovarLink/registro seguem repassados a ele.
       // Mesmas regras do envio real, so muda o transporte: aprovacao
       // explicita registrada, titularidade e reconfirmacao comparavel.
       const aut = await envioSeguro.autorizarEnvio({
@@ -238,6 +241,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         destinosValidos: opcoesSimulacao.destinosValidos,
         env: opcoesSimulacao.env,
         verificar: typeof verificar === 'function' ? verificar : null,
+        comprovarLink: opcoesSimulacao && opcoesSimulacao.comprovarLink,
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
       });
@@ -254,34 +258,67 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
   const cachePreparacao = new Map();
   const prepararComCache = (item) => {
     const o = item.oferta || {};
-    const snap = o.precoSnapshot || {};
-    const chave = [o.aprovacaoId || '', snap.linkAfiliado || o.linkAfiliado || '',
-      snap.anuncioId || o.itemId || '', snap.precoCentavos || '',
-      String(o.mensagemAprovada || '').length].join('|');
-    if (!o.aprovacaoId) return prepararAutorizacao(item);
-    if (!cachePreparacao.has(chave)) {
+    if (!o.aprovacaoId) {
+      return { promessa: prepararAutorizacao(item), cache: 'sem-cache' };
+    }
+    // Chave integral (hash): conta+destino+aprovacao+snapshot+mensagem.
+    // Comprimento da mensagem nao basta: texto diferente do mesmo
+    // tamanho nunca reaproveita autorizacao de outra oferta.
+    const chave = crypto.createHash('sha256').update(
+      require('./envioSeguro').canonicalizarJson([
+        usuario, opcoesSimulacao.destinoJid || '', o.aprovacaoId,
+        o.precoSnapshot || null, o.mensagemAprovada || ''
+      ])).digest('hex');
+    const cache = cachePreparacao.has(chave) ? 'hit' : 'miss';
+    if (cache === 'miss') {
       cachePreparacao.set(chave, prepararAutorizacao(item));
     }
-    return cachePreparacao.get(chave).then((r) => {
+    const promessa = cachePreparacao.get(chave).then((r) => {
       if (r && r.ok && r.mensagemAutorizada) {
         item.oferta.__mensagemAutorizada = r.mensagemAutorizada;
       }
       return r;
     });
+    return { promessa, cache };
   };
+  // Concorrencia da preparacao (reconfirmacao) so na simulacao:
+  // padrao 3, teto 5 para nao disparar erro/429 do marketplace, que
+  // voltaria como retry e deixaria o lote mais lento, nao mais rapido.
+  const concorrenciaPedida = Number(opcoesSimulacao.concorrencia);
+  const concorrencia = Number.isFinite(concorrenciaPedida)
+    ? Math.min(5, Math.max(1, Math.round(concorrenciaPedida))) : 3;
+  const inicioSimulacao = Date.now();
   const preparadas = new Map();
   {
     let proximo = 0;
     const trabalhadores = Array.from(
-      { length: Math.min(3, itens.length) }, async () => {
+      { length: Math.min(concorrencia, itens.length) }, async () => {
         while (proximo < itens.length) {
-          const item = itens[proximo++];
-          try { preparadas.set(item.id, await prepararComCache(item)); }
+          const indice = proximo++;
+          const item = itens[indice];
+          const inicioItem = Date.now();
+          const { promessa, cache } = prepararComCache(item);
+          let resultadoItem;
+          try { resultadoItem = await promessa; }
           catch (e) {
-            preparadas.set(item.id, { ok: false,
+            resultadoItem = { ok: false,
               codigo: (e && e.codigo) || 'autorizacao_falhou',
-              motivo: String((e && e.message) || e) });
+              motivo: String((e && e.message) || e) };
           }
+          preparadas.set(item.id, resultadoItem);
+          // Log de duracao sanitizado: sem conta, titulo, link ou preco.
+          const marketplaceItem = String(
+            (item.oferta.precoSnapshot || {}).marketplace ||
+            item.oferta.marketplace || item.oferta.plataforma || '');
+          console.log('[simulacao-item] indice=' + indice +
+            ' marketplace=' + (marketplaceItem === 'shopee' ||
+              marketplaceItem === 'mercadolivre'
+              ? marketplaceItem : 'outro') +
+            ' cachePreparacao=' + cache +
+            ' ok=' + (resultadoItem && resultadoItem.ok ? 'sim' : 'nao') +
+            ' codigo=' + sanitizarCodigoTecnico(
+              resultadoItem && resultadoItem.codigo) +
+            ' duracaoMs=' + (Date.now() - inicioItem));
         }
       });
     await Promise.all(trabalhadores);
@@ -290,7 +327,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
     aguardar: async () => {},
     antesDeEnviar: async (item) => preparadas.get(item.id) ||
-      prepararComCache(item),
+      prepararComCache(item).promessa,
     enviar: async (item) => {
       const copia = Object.assign({}, item.oferta);
       if (!ehOfertaSimulada(copia)) {
@@ -334,6 +371,10 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
   });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
+  console.log('[simulacao-fila] itens=' + lista.length +
+    ' simuladas=' + simuladas + ' puladas=' + puladas +
+    ' concorrencia=' + concorrencia +
+    ' duracaoMs=' + (Date.now() - inicioSimulacao));
   return { ok: puladas === 0 && simuladas === lista.length,
     parcial: simuladas > 0 && puladas > 0,
     simulacao: true, filaSelecionada: true,

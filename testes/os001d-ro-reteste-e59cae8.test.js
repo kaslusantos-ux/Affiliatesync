@@ -73,7 +73,7 @@ test('createLink aceita catálogo e regenera individual se lote falha', async ()
   const mapa = await ml.__criarLinksAfiliadosMlParaTeste([
     'https://www.mercadolivre.com.br/p/MLBU123456',
     'https://produto.mercadolivre.com.br/MLB-1234567890-_JM'
-  ], { etiqueta: 'tag-teste', cookie: 'ssid=ficticio', usuario: 'teste-ro' },
+  ], { etiqueta: 'tag-teste', cookie: 'ssid=ficticio; _csrf=ficticio', usuario: 'teste-ro' },
   fetchFn);
   assert.equal(mapa['https://www.mercadolivre.com.br/p/MLBU123456'],
     'https://meli.la/catalogo-ok');

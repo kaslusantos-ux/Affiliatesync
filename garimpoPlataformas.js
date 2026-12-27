@@ -68,7 +68,7 @@ function norm(p, plat) {
   // (numero, texto pt-BR ou objeto {fraction,cents}/{amount}/{value});
   // converter uma vez pelo motor e expor reais derivados dos centavos.
   const precoCentavosNorm = motor.parseCentavos(
-    p.preco != null ? p.preco : p.price);
+    p.preco != null ? p.preco : (p.price != null ? p.price : p.priceMin));
   const preco = precoCentavosNorm != null ? precoCentavosNorm / 100 : 0;
   // Campo *Centavos e sempre centavos (329900 = R$ 3.299,00);
   // campo sem sufixo e reais/texto pt-BR/objeto do marketplace.
@@ -178,6 +178,18 @@ function norm(p, plat) {
       (p.percentualComprovado === true && Boolean(p.fontePercentual)),
     fontePercentual: p.fontePercentual ||
       (plat === 'shopee' && shopeePct != null ? 'shopee-api' : null),
+    percentualOficial: plat === 'shopee' ? shopeePct : null,
+    diagnosticoPrecoShopee: plat === 'shopee' ? {
+      priceCentavos: motor.parseCentavos(p.price),
+      priceMinCentavos: motor.parseCentavos(p.priceMin ?? p.precoMin),
+      priceMaxCentavos: motor.parseCentavos(p.priceMax ?? p.precoMax),
+      priceDiscountRate: p.priceDiscountRate != null ? Number(p.priceDiscountRate) : null,
+      temCampoOriginal: Boolean(p.priceBeforeDiscount || p.originalPrice || p.priceMinBeforeDiscount || p.priceMaxBeforeDiscount),
+      classificacao: shopeeDe != null ? 'de_comprovado_ou_desconto_confere'
+        : (shopeeFaixaReal ? 'faixa_sem_de' : (shopeePct != null ? 'por_com_percentual_oficial' : 'por_sem_desconto')),
+      percentualOficial: shopeePct,
+      percentualExibido: shopeeFaixaReal ? null : shopeePct
+    } : null,
     productLink: p.productLink || p.permalink || p.urlOriginal || link,
     offerLink: p.offerLink || null,
     urlOriginal: p.urlOriginal || p.permalink || p.productLink || null,

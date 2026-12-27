@@ -501,6 +501,8 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     faixaCentavos: temFaixa ? { min: faixaMin, max: faixaMax } : null,
     tipoPreco,
     percentualOff,
+    percentualOficialNaoExibido: tipoPreco === 'a_partir_de'
+      ? (percentualComprovado(oferta) ? percentualComprovado(oferta).valor : null) : null,
     percentualOrigem,
     percentualFonte,
     condicaoPagamento: condicaoInfo.condicao,

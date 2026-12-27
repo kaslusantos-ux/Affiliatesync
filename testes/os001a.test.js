@@ -171,11 +171,11 @@ test('13 ajuste CTO: cacheLinksMl isolado por conta', async () => {
     return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map(() => ({ short_url: 'https://meli.la/' + corpo.tag })) }) };
   };
   const url = 'https://produto.mercadolivre.com.br/MLB-123456789';
-  const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
-  const b = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'mariana', etiqueta: 'contaB', cookie: 'ssid=y' }, fetchFake);
+  const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x; _csrf=c' }, fetchFake);
+  const b = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'mariana', etiqueta: 'contaB', cookie: 'ssid=y; _csrf=c' }, fetchFake);
   assert.strictEqual(a[url], 'https://meli.la/contaA');
   assert.strictEqual(b[url], 'https://meli.la/contaB'); // nao reaproveitou o link da conta A
-  const a2 = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
+  const a2 = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x; _csrf=c' }, fetchFake);
   assert.strictEqual(a2[url], 'https://meli.la/contaA');
   assert.strictEqual(chamadas, 2); // segunda vez da mesma conta veio do cache dela
 });

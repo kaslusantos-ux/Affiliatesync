@@ -17,8 +17,7 @@ test('titularidade: identidade unica com catalogo e vendedor em todos os caminho
   });
   // Simulacao usa o mesmo helper da aprovacao/envio (sem pre-checagem
   // divergente sem catalogo que barraria A17 aprovado).
-  assert.ok(ler('ambienteHomologacao.js').includes(
-    'envioSeguro.identidadeTitularidade(snapPre, item.oferta)'));
+  assert.ok(ler('ambienteHomologacao.js').includes('autorizarEnvio'));
   assert.ok((ler('envioSeguro.js').match(/identidadeTitularidade\(snap, oferta\)/g) || []).length >= 3);
 });
 
@@ -70,7 +69,7 @@ test('resumo simulacao: toast unico (inline), sem duplicar', () => {
   assert.ok(!op.includes('A.toast(E.labStatus);'));
   assert.ok(!op.includes("E.labStatus = r.mensagem || 'Simulação concluída.';"));
   assert.ok(op.includes("E.labStatus = '';"));
-  assert.ok(ler('public/index.html').includes('os001d-integral-23'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-24'));
 });
 
 test('links ML: log/resumo sanitizado por fonte no erro sem preco', () => {

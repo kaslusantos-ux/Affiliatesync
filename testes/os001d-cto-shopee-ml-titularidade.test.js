@@ -123,6 +123,6 @@ test('ML Perfil Social nao e alvo de createLink nem prova', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'mercadolivreApi.js'), 'utf8');
   assert.match(src, /alvo_social_nao_e_anuncio/);
   assert.match(src, /Perfil Social\/sec\/perfil nunca e alvo nem prova/);
-  assert.match(src, /recolete o cookie no tablet em Configurações \(homologação, sem senha\)/);
+  assert.match(src, /cookie no tablet em Configurações \(homologação, sem senha/);
   assert.doesNotMatch(src, /return \/\^\\\/\(\?:sec\|social\)\\\//);
 });

@@ -645,10 +645,15 @@ app.get('/api/shopee/buscar', async (req, res) => {
   }
 
   try {
-    const resultado = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais,
-      keyword: typeof req.query.q === 'string' ? req.query.q : '',
+    const qOriginal = typeof req.query.q === 'string' ? req.query.q : '';
+    const tentativasShopee = qOriginal.trim() && !shopId && !itemId
+      ? garimpoRelevancia.keywordsProgressivas(qOriginal) : [qOriginal];
+    let resultado = null;
+    for (let tentativaShopee = 0; tentativaShopee < tentativasShopee.length; tentativaShopee++) {
+    resultado = await shopeeApi.buscarOfertasShopee({ credenciais: (await credenciaisShopee(req)).credenciais,
+      keyword: tentativasShopee[tentativaShopee],
       page,
-      limit: (typeof req.query.q === 'string' && req.query.q.trim()) ? Math.min(40, Math.max(limit, limit * 2)) : limit,
+      limit: qOriginal.trim() ? Math.min(40, Math.max(limit, limit * 2)) : limit,
       sortType,
       listType,
       itemId,
@@ -657,9 +662,11 @@ app.get('/api/shopee/buscar', async (req, res) => {
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
       return responderErroDadosShopee(res, resultado);
     }
+    let nodesFinaisShopee = 0;
     try {
-      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const q = qOriginal;
       let nodes = resultado.dados && resultado.dados.data && resultado.dados.data.productOfferV2 && resultado.dados.data.productOfferV2.nodes;
+      const nodesApiShopee = Array.isArray(nodes) ? nodes.length : 0;
       if (Array.isArray(nodes)) {
         if (shopId) nodes = nodes.filter((n) => String(n.shopId) === String(shopId));
         if (itemId) nodes = nodes.filter((n) => String(n.itemId) === String(itemId));
@@ -695,9 +702,13 @@ app.get('/api/shopee/buscar', async (req, res) => {
         }));
         if (q.trim() && !shopId && !itemId) nodes = garimpoRelevancia.filtrarERanquear(nodes, q, limit);
         else nodes = nodes.slice(0, limit);
+        nodesFinaisShopee = nodes.length;
         resultado.dados.data.productOfferV2.nodes = nodes;
+        console.log('[shopee-buscar] tentativa=' + (tentativaShopee + 1) + '/' + tentativasShopee.length + ' tokens=' + tentativasShopee[tentativaShopee].split(/\s+/).filter(Boolean).length + ' nodesApi=' + nodesApiShopee + ' nodesRelevancia=' + nodesFinaisShopee);
       }
     } catch (e) { console.log('[shopee-buscar] normalizacao falhou codigo=' + (e.codigo || 'erro')); }
+    if (nodesFinaisShopee > 0 || tentativaShopee === tentativasShopee.length - 1) break;
+    }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
     return responderErroShopee(res, erro);

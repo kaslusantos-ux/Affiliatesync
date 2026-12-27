@@ -19,12 +19,10 @@ const PRODUCT_OFFER_FIELDS = `
   shopId
   shopType
 `;
-const PRODUCT_OFFER_FIELDS_EXTENDIDOS = PRODUCT_OFFER_FIELDS + `
-  priceBeforeDiscount
-  priceMinBeforeDiscount
-  priceMaxBeforeDiscount
-  originalPrice
-`;
+// Schema publico de afiliados nao expoe preco original/flash sale/
+// variacao: priceMin/priceMax sao faixa atual e priceDiscountRate e
+// taxa oficial sem variacao vinculada. Pedir campos inexistentes
+// dobrava latencia e mascarava erro de autenticacao/429.
 
 function obterCredenciaisShopee(credenciais) {
   // OS-001A: secret/appSecret unificados; credencial da conta nunca cai para ambiente de outra conta.
@@ -228,14 +226,6 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       .update(cred.appId + ':' + cred.secret).digest('hex').slice(0, 16);
     const cacheKey = ['ofertas', fingerprint, keyword.trim().toLowerCase(),
       itemId || '', shopId || '', page, limit, sortType, listType].join('|');
-    // Campos originais estruturados (De) quando o schema da conta os
-    // expoe; schema sem eles responde erro GraphQL e a busca repete
-    // com os campos base, sem inventar De a partir do percentual.
-    const extendido = await chamarShopeeGraphQL(
-      montarQuery(PRODUCT_OFFER_FIELDS_EXTENDIDOS), credenciais,
-      { retry: true, cacheKey: semCache ? null : cacheKey + '|ext' });
-    if (!erroDaRespostaShopee(extendido, 'marketplace')) return extendido;
-    console.log('[shopee] campos originais nao aceitos; repetindo busca base');
     return chamarShopeeGraphQL(montarQuery(PRODUCT_OFFER_FIELDS),
       credenciais, { retry: true, cacheKey: semCache ? null : cacheKey });
 }

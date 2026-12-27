@@ -217,7 +217,7 @@ for (const [codigo, catalogo, item] of [
     const p = r.produto;
     assert.equal(p.itemId, item);
     assert.equal(p.catalogoId, catalogo);
-    assert.equal(p.titularidadeComprovada, true);
+    assert.equal(p.titularidadeComprovada, true, JSON.stringify(p.diagnosticoTitularidadeDetalhe||p.diagnosticoTitularidade));
     assert.match(p.linkAfiliado, /^https:\/\/meli\.la\/gerado-/);
     assert.notEqual(p.linkAfiliado, 'https://meli.la/' + codigo);
     // Cookie sempre no formato header, nunca "ssid,abc".
