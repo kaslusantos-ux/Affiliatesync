@@ -370,14 +370,24 @@
     }
   }
   function erroPersistenciaFila(resultado) {
-    var detalhe = resultado && resultado.dados &&
-      (resultado.dados.erro || resultado.dados.aviso);
+    var dados = (resultado && resultado.dados) || {};
+    var detalhe = dados.erro || dados.aviso ||
+      (resultado && resultado.erro) || null;
+    var codigoServidor = dados.codigo || (resultado && resultado.codigo) || null;
+    var statusServidor = resultado && resultado.status
+      ? Number(resultado.status) : null;
+    var referencia = [statusServidor ? 'HTTP ' + statusServidor : '',
+      codigoServidor || ''].filter(Boolean).join(' · ');
     var erro = new Error(
       'A fila ainda não foi salva no servidor' +
+      (referencia ? ' (' + referencia + ')' : '') +
       (detalhe ? ': ' + detalhe : '.') +
       ' As ofertas continuam neste aparelho, sem duplicar. ' +
-      'Confira a conexão e toque em “Salvar fila novamente” em Lotes.');
+      'Toque em “Salvar fila novamente” em Lotes.');
     erro.codigo = 'fila_nao_persistida';
+    erro.codigoServidor = codigoServidor;
+    erro.statusServidor = statusServidor;
+    erro.resultado = resultado || null;
     return erro;
   }
   function salvarFilaAgora() {
@@ -408,7 +418,7 @@
         estado.filaPendentePersistencia = true;
         estado.filaErroPersistencia = erro.message || String(erro);
         throw erro.codigo === 'fila_nao_persistida'
-          ? erro : erroPersistenciaFila(null);
+          ? erro : erroPersistenciaFila(erro.resultado || null);
       });
   }
   function persistirFila() {
@@ -814,14 +824,21 @@
     aplicarAparencia();
     carregarDadosLocaisUsuario();
     if (window.FilaUsuario) {
-      window.FilaUsuario.iniciar({
+      Promise.resolve(window.FilaUsuario.iniciar({
         usuario: loginConta(),
         lerLocal: function () { return lerJson('affiliatesyncFilaAprovadasV1', []); },
         aplicar: function (fila) {
           salvarFilaLocal(fila);
           if (!estado.carregando) render();
         }
-      });
+      })).then(function (resultadoInicio) {
+        if (resultadoInicio && resultadoInicio.ok === false) {
+          var erroInicio = erroPersistenciaFila(resultadoInicio);
+          estado.filaPendentePersistencia = true;
+          estado.filaErroPersistencia = erroInicio.message;
+          if (!estado.carregando) render();
+        }
+      }).catch(function () {});
     }
     var pedidos = [
       apiOpcional('/api/homologacao/status'),

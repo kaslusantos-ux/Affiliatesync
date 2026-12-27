@@ -242,19 +242,31 @@ function configuracaoSupabase(opcoes) {
 
 function erroPersistenciaFila(erro) {
   const httpStatus = Number(erro && erro.httpStatus) || 0;
-  const tabelaAusente = httpStatus === 404;
+  const codigoSupabase = String((erro && erro.codigoSupabase) || '');
+  const tabelaAusente = httpStatus === 404 ||
+    /^(PGRST205|42P01)$/i.test(codigoSupabase) ||
+    /fila_aprovadas.*(does not exist|not found|schema cache)/i.test(String(erro && erro.message || ''));
+  const semPermissao = httpStatus === 401 || httpStatus === 403 ||
+    /^42501$/i.test(codigoSupabase);
   const e = new Error(tabelaAusente
     ? 'A fila não foi salva: a tabela fila_aprovadas não existe neste ambiente. ' +
       'Aplique supabase/migrations/20261227_fila_aprovadas_homologacao.sql somente ' +
       'no Supabase de homologação e toque em “Salvar fila novamente”. ' +
       'As ofertas e a aprovação registrada continuam preservadas, sem duplicar.'
-    : 'A fila não foi salva no servidor agora' +
+    : semPermissao
+      ? 'A fila não foi salva: o servidor não tem permissão para acessar fila_aprovadas neste ambiente. ' +
+        'Confira no Render de homologação se SUPABASE_URL aponta para o projeto de homologação e se ' +
+        'SUPABASE_SERVICE_ROLE_KEY é a chave service_role desse mesmo projeto (valores não exibidos). ' +
+        'As ofertas e a aprovação registrada continuam preservadas, sem duplicar.'
+      : 'A fila não foi salva no servidor agora' +
       (httpStatus ? ' (HTTP ' + httpStatus + ')' : '') +
       '. As ofertas e a aprovação registrada continuam preservadas neste ' +
       'aparelho, sem duplicar; toque em “Salvar fila novamente”.');
-  e.codigo = tabelaAusente ? 'fila_tabela_ausente' : 'fila_persistencia_indisponivel';
+  e.codigo = tabelaAusente ? 'fila_tabela_ausente'
+    : semPermissao ? 'fila_supabase_sem_permissao' : 'fila_persistencia_indisponivel';
   e.status = 503;
   e.httpStatus = httpStatus || null;
+  e.codigoSupabase = codigoSupabase || null;
   e.duravel = false;
   e.fonte = 'supabase';
   return e;
@@ -276,8 +288,12 @@ function criarRepositorioSupabase(opcoes) {
       headers: Object.assign({}, cabecalhos, (init && init.headers) || {})
     }));
     if (!resposta.ok) {
-      const erro = new Error('fila_aprovadas HTTP ' + resposta.status);
+      let detalhe = {};
+      try { detalhe = await resposta.json(); } catch (e) {}
+      const erro = new Error('fila_aprovadas HTTP ' + resposta.status +
+        (detalhe && detalhe.message ? ': ' + String(detalhe.message).slice(0, 180) : ''));
       erro.httpStatus = resposta.status;
+      erro.codigoSupabase = String((detalhe && detalhe.code) || '').slice(0, 32) || null;
       throw erro;
     }
     return resposta;
@@ -319,10 +335,47 @@ function criarRepositorioSupabase(opcoes) {
   };
 }
 
+function erroConfiguracaoFilaHomologacao(opcoes) {
+  const env = (opcoes && opcoes.env) || process.env;
+  if (String(env.HOMOLOGACAO || '') !== '1') return null;
+  // Ambiente publicado (Render) ou URL ja informada: config ausente/
+  // invalida e erro explicito. Teste local sem Supabase continua
+  // memoria sinalizada duravel:false, nunca sucesso duravel.
+  if (String(env.RENDER || '') !== 'true' && !String(env.SUPABASE_URL || '').trim()) return null;
+  const config = configuracaoSupabase(opcoes);
+  if (!config) {
+    const e = new Error('A fila não foi salva: Supabase de homologação não configurado no servidor. ' +
+      'Confira SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY no Render de homologação (valores não exibidos). ' +
+      'As ofertas continuam preservadas neste aparelho, sem duplicar.');
+    e.codigo = 'fila_supabase_nao_configurado'; e.status = 503; e.duravel = false; e.fonte = 'supabase';
+    return e;
+  }
+  const chave = config.chave;
+  let papel = '';
+  if (/^sb_secret_/.test(chave)) papel = 'service_role';
+  else if (/^sb_publishable_/.test(chave)) papel = 'anon';
+  else {
+    try {
+      const payload = JSON.parse(Buffer.from(chave.split('.')[1] || '', 'base64url').toString('utf8'));
+      papel = String(payload.role || '');
+    } catch (e) {}
+  }
+  if (papel && papel !== 'service_role') {
+    const e = new Error('A fila não foi salva: a chave configurada no servidor não é service_role do Supabase de homologação. ' +
+      'Corrija SUPABASE_SERVICE_ROLE_KEY no Render de homologação (valor não exibido). ' +
+      'As ofertas continuam preservadas neste aparelho, sem duplicar.');
+    e.codigo = 'fila_supabase_chave_invalida'; e.status = 503; e.duravel = false; e.fonte = 'supabase';
+    return e;
+  }
+  return null;
+}
+
 function criarServicoFila(opcoes) {
   const memoria = criarRepositorioMemoria();
   const supabase = criarRepositorioSupabase(opcoes);
+  const erroConfiguracao = erroConfiguracaoFilaHomologacao(opcoes);
   async function comFallback(operacao) {
+    if (erroConfiguracao) throw erroConfiguracao;
     if (!supabase) return { valor: await operacao(memoria), fonte: 'memoria' };
     try {
       return { valor: await operacao(supabase), fonte: 'supabase' };

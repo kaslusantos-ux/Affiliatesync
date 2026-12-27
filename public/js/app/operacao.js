@@ -518,7 +518,7 @@
     if (m) return m[0].replace(/[),.]+$/, '');
     // Link curto colado sem https (ex.: s.shopee.com.br/4LDXy5I5u5,
     // shp.ee/..., meli.la/...) tambem e o link exato da conta.
-    var curto = texto.match(/(?:^|\s)((?:[a-z0-9-]+\.)?(?:shopee\.com\.br|shp\.ee|meli\.la)\/[^\s]+)/i);
+    var curto = texto.match(/(?:^|\s)((?:[a-z0-9-]+\.)?(?:shopee\.com\.br|shp\.ee|shope\.ee|meli\.la)\/[^\s]+)/i);
     return curto ? 'https://' + curto[1].replace(/[),.]+$/, '') : '';
   }
   async function produtoPorLink(entrada) {
@@ -535,7 +535,7 @@
       }
       return listaMl[0];
     }
-    if (/(^|\.)(shopee\.com(\.br)?|shp\.ee)$/.test(host.toLowerCase())) {
+    if (/(^|\.)shopee\.com(\.br)?$/.test(host.toLowerCase()) || /^(shp|shope)\.ee$/.test(host.toLowerCase())) {
       var resolvido = await A.api('/api/resolver-link', 'POST', { url: url });
       if (!resolvido.itemId) {
         throw new Error('Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.');

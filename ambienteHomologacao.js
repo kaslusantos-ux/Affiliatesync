@@ -311,9 +311,17 @@ function classificarErroMarketplace(plataforma, erro) {
   } else if (/LINK_INVALIDO|FALHA_LINK_CURTO/i.test(codigoBruto)) {
     codigo = 'falha_link_curto'; httpStatus = 502; etapa = 'link_curto';
     mensagem = 'A ' + nome + ' respondeu, mas não gerou o link curto de afiliado agora. Tente de novo em alguns minutos. Nada foi inventado.';
-  } else if (/ML_NAO_LIDO|PRODUTO_NAO_CONFIRMADO|ITEM_NAO_CONFIRMADO/i.test(codigoBruto)) {
+  } else if (/ML_VERIFICACAO_PAGINA/i.test(codigoBruto)) {
     codigo = 'produto_nao_confirmado'; httpStatus = 422; etapa = 'identificacao_produto';
-    mensagem = 'O link foi resolvido, mas não foi possível confirmar o produto exato e a titularidade na conta do Mercado Livre. Nenhum semelhante foi substituído. Confira se o anúncio continua ativo e tente novamente. Nada foi inventado.';
+    mensagem = msg;
+  } else if (/url_nao_autorizada|dominio_nao_autorizado/i.test(codigoBruto)) {
+    codigo = 'url_nao_autorizada'; httpStatus = 400; etapa = 'identificacao_produto';
+    mensagem = msg || 'Link fora dos domínios autorizados; nenhuma credencial foi enviada ao destino.';
+  } else if (/produto_exato_nao_recuperado_hub|ML_NAO_LIDO|PRODUTO_NAO_CONFIRMADO|ITEM_NAO_CONFIRMADO|identidade_(nao_confirmada|divergente)|preco_nao_encontrado/i.test(codigoBruto)) {
+    codigo = 'produto_nao_confirmado'; httpStatus = 422; etapa = 'identificacao_produto';
+    mensagem = msg && /produto|item|catálogo|anúncio|semelhante/i.test(msg)
+      ? msg
+      : 'O link foi resolvido, mas não foi possível confirmar o produto exato e a titularidade na conta do Mercado Livre. Nenhum semelhante foi substituído. Confira se o anúncio continua ativo e tente novamente. Nada foi inventado.';
   } else if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
       /cole (etiqueta|a tag)|credenciais .*incompletas|ainda nao salvo|ainda não salvo|nao conectada|não conectada|defina shopee_app/i.test(msg)) {
     codigo = 'sem_credenciais'; httpStatus = 403; etapa = 'credenciais';

@@ -15,8 +15,8 @@ const HOSTS_ML = new Set([
   'lista.mercadolivre.com.br', 'mercadolibre.com', 'www.mercadolibre.com',
   'api.mercadolibre.com'
 ]);
-const HOSTS_SHOPEE_CURTO = new Set(['s.shopee.com.br', 'shp.ee']);
-const HOSTS_SHOPEE = new Set(['shopee.com.br', 'www.shopee.com.br', 's.shopee.com.br', 'shp.ee']);
+const HOSTS_SHOPEE_CURTO = new Set(['s.shopee.com.br', 'shp.ee', 'shope.ee']);
+const HOSTS_SHOPEE = new Set(['shopee.com.br', 'www.shopee.com.br', 's.shopee.com.br', 'shp.ee', 'shope.ee']);
 const HOSTS_AMAZON = new Set(['amazon.com.br', 'www.amazon.com.br', 'amzn.to', 'a.co']);
 
 function erroCodigo(codigo, mensagem, extra) {
@@ -246,12 +246,15 @@ function identidadeShopeeDaUrl(url) {
 // autorizado e elevado para https (nunca buscado em http); dominio
 // arbitrario continua bloqueado sem nenhuma requisicao ao destino.
 const DOMINIOS_RESOLUCAO = [
-  'shopee.com.br', 'shopee.com', 'shp.ee',
+  'shopee.com.br', 'shopee.com', 'shp.ee', 'shope.ee',
   'mercadolivre.com.br', 'mercadolibre.com', 'meli.la', 'mlstatic.com'
 ];
 function hostResolucaoAutorizado(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
-  return DOMINIOS_RESOLUCAO.some((d) => h === d || h.endsWith('.' + d));
+  const exatos = new Set(['shp.ee', 'shope.ee', 'meli.la']);
+  if (exatos.has(h)) return true;
+  return DOMINIOS_RESOLUCAO.some((d) => !exatos.has(d) &&
+    (h === d || h.endsWith('.' + d)));
 }
 // URL normalizada para resolucao ou null (protocolo/credencial/host
 // fora da allowlist). http so em host autorizado, ja elevado.

@@ -204,7 +204,7 @@ var cards=[];andarMl(dados,function(k,v){if(k==='polycards'&&Array.isArray(v))v.
 if(!cards.length){try{return extrairAnteriorMl(dados,etiqueta,limite);}catch(e){return [];}}
 var produtos=[],vistos={};
 cards.forEach(function(card){
-var titulo='',preco=0,precoAntigo=0,imagem='',url='',produtoId='',itemId='',comissao=0,pixExplicito=false,precoAlternativo=0,parcelas=null;
+var titulo='',preco=0,precoAntigo=0,imagem='',url='',produtoId='',itemId='',comissao=0,pixExplicito=false,pixRotuloCurto=false,precoAlternativo=0,parcelas=null;
 andarMl(card,function(k,v,pai){var chave=String(k).toLowerCase();
 if(!titulo&&chave==='text'&&pai==='title'&&typeof v==='string'&&v.trim().length>8)titulo=v.trim();
 if(!titulo&&(chave==='title'||chave==='name'||chave==='titulo')&&typeof v==='string'&&v.trim().length>8)titulo=v.trim();
@@ -225,10 +225,12 @@ if(/^(?:https?:)?\/\//i.test(v)||/^\/(?:p|up|produto|sec|social)\//i.test(v)){
     uu.protocol='https:';if(chave==='permalink'||chave==='target'||chave==='url'||!url)url=uu.toString();
   }}catch(e){}
 }
+if(/^\s*(?:pix|no pix|via pix|pelo pix|pre[cç]o no pix|pagamento no pix)\s*$/i.test(v))pixRotuloCurto=true;
 if(/\bpix\b/i.test(v)&&(pai==='price'||pai==='payment'||pai==='installments'||pai==='subtitle'||pai==='subtitles'||pai==='payment_methods'||pai==='payment_method'||/price|payment|pix|installment|subtitle/.test(chave)||/^\s*(?:no|via|pelo)\s+Pix\s*$/i.test(v)||/R\$\s*[\d.]+(?:,\d{2})?\s*(?:no|via|pelo)\s+Pix\b/i.test(v)))pixExplicito=true;
+if(/^pix$/i.test(v.trim())&&/payment|method|type|forma|meio/.test(chave))pixRotuloCurto=true;
 var mAltCard=v.match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)/i);
 if(mAltCard&&!precoAlternativo){var avCard=numMl(String(mAltCard[1]).replace(/\./g,'').replace(',','.'));if(avCard>0)precoAlternativo=avCard;}
-var mParc=v.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]*)/i);
+var mParc=v.match(/(?:em\s+at[eé]\s+)?(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]*)/i);
 if(mParc&&!parcelas){var pv=numMl(String(mParc[2]).replace(/\./g,'').replace(',','.'));if(pv>0)parcelas={quantidade:Number(mParc[1]),valor:pv,semJuros:/sem juros/i.test(mParc[3]||'')}; }
 }
 if((chave==='installments'||chave==='parcelas')&&v&&typeof v==='object'&&!Array.isArray(v)){
@@ -247,12 +249,16 @@ if(!titulo||!(preco>0))return;
 var unica=(produtoId||itemId||url||titulo).toLowerCase();if(vistos[unica])return;vistos[unica]=1;
 if(parcelas&&!precoAlternativo){var tot=Math.round(parcelas.quantidade*parcelas.valor*100)/100;if(Math.round(tot*100)!==Math.round(preco*100))precoAlternativo=tot;}
 if(precoAlternativo&&Math.round(precoAlternativo*100)===Math.round(preco*100))precoAlternativo=0;
+// Rotulo curto Pix no card so comprova condicao quando o mesmo card
+// traz alternativo/parcelas divergente do preco principal; Pix como
+// meio aceito isolado nao condiciona o preco.
+if(pixRotuloCurto&&(precoAlternativo||parcelas))pixExplicito=true;
 if(itemId&&produtoId&&itemId.toUpperCase()===String(produtoId).toUpperCase())itemId='';
 var condicaoPagamento=pixExplicito?{tipo:'pix',fonte:'hub-ml-card',precoAlternativo:precoAlternativo||null,parcelas:parcelas}:null;
 if(!pixExplicito){precoAlternativo=0;parcelas=null;}
 produtos.push({id:itemId||produtoId||url,itemId:itemId||null,catalogoId:produtoId||null,marketplace:'mercadolivre',plataforma:'mercadolivre',nome:titulo,titulo:titulo,preco:preco,precoAntigo:precoAntigo>preco?precoAntigo:0,imagem:imagem,foto:imagem,url:url,link:url,permalink:url,urlOriginal:url,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo||null,parcelas:parcelas,comissao:comissao,comissaoPercentual:comissao,vendedor:'',freteGratis:false,vendas:0});
 });
-try{var tipos=[];var comps=cards[0]&&cards[0].components;if(Array.isArray(comps))tipos=comps.map(function(c){return String((c&&c.type)||'?');});console.log('[garimpo-ml] parser polycard cards='+cards.length+' produtos='+produtos.length+' tipos='+tipos.join(','));}catch(e){}
+try{var tipos=[];var comps=cards[0]&&cards[0].components;if(Array.isArray(comps))tipos=comps.map(function(c){return String((c&&c.type)||'?');});console.log('[garimpo-ml] parser polycard cards='+cards.length+' produtos='+produtos.length+' comPix='+produtos.filter(function(p){return p.condicaoPagamento;}).length+' tipos='+tipos.join(','));}catch(e){}
 if(!produtos.length){try{return extrairAnteriorMl(dados,etiqueta,limite);}catch(e){return produtos;}}
 return limite?produtos.slice(0,limite):produtos;
 };
@@ -496,8 +502,15 @@ function extrairPrecosMlHtml(html){
   if(parcCand&&precoAlternativo&&Math.abs(parcCand.quantidade*parcCand.valor-precoAlternativo)<=0.05)parcelas=parcCand;
   // Pix comprovado: mencao no bloco de preco ligada ao preco principal
   // (valor igual ao preco no bloco, ou subtitulo "no Pix" do bloco).
+  var precoFormatado=preco.toFixed(2).replace('.',',')
+    .replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  var pixTextoBloco=/\bPix\b/i.test(texto);
   var pixNoBloco=/\bno Pix\b|\bvia Pix\b|\bpelo Pix\b/i.test(texto)||
-    (/\bPix\b/i.test(texto)&&new RegExp('R\\\\$\\\\s*'+String(preco.toFixed(2)).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'\\.')).test(texto));
+    (pixTextoBloco&&texto.indexOf('R$ '+precoFormatado)>=0)||
+    // Rotulo Pix dentro do bloco de preco + alternativo/parcelas
+    // divergente comprova preco condicionado; Pix isolado como meio
+    // aceito, sem alternativo, nao condiciona.
+    (pixTextoBloco&&(precoAlternativo||parcelas));
   if(pixNoBloco&&preco>0){
     condicaoPagamento={tipo:'pix',fonte:'pagina-ml'};
     if(precoAlternativo)condicaoPagamento.precoAlternativo=precoAlternativo;
@@ -506,7 +519,10 @@ function extrairPrecosMlHtml(html){
   return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,fonteDe:fonteDe,deComprovado:antigo!=null,
     condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,
     percentualOff:percentualOff,percentualComprovado:percentualOff!=null,
-    fontePercentual:percentualOff!=null?'pagina-ml':null,fontePreco:'pagina-ml'};
+    fontePercentual:percentualOff!=null?'pagina-ml':null,fontePreco:'pagina-ml',
+    diagnosticoCondicao:{pixTextoBloco:pixTextoBloco,
+      alternativoTexto:Boolean(precoAlternativo||mAlt),
+      parcelasTexto:Boolean(parcelas||parcCand)}};
 }
 module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;
 
@@ -1045,6 +1061,13 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
     throw erroSemId;
   }
   var dados = extrairPrecosMlHtml(html);
+  console.log('[ml-enriquecer] item=' + idOferta +
+    ' catalogo=' + (catalogoOferta || '-') +
+    ' precoCentavos=' + Math.round((dados.preco || 0) * 100) +
+    ' pix=' + (dados.condicaoPagamento ? 'sim' : 'nao') +
+    ' pixTextoBloco=' + (dados.diagnosticoCondicao && dados.diagnosticoCondicao.pixTextoBloco ? 'sim' : 'nao') +
+    ' alternativo=' + (dados.precoAlternativo ? 'sim' : 'nao') +
+    ' parcelas=' + (dados.parcelas ? 'sim' : 'nao'));
   if (!(dados.preco > 0)) {
     var erro = new Error('Preco do anuncio nao encontrado na pagina; oferta nao aprovada como incondicional.');
     erro.codigo = 'preco_nao_encontrado';
@@ -1220,6 +1243,100 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     return info;
   }
 
+
+  async function recuperarPaginaExata(info, opcoes, fetchFn) {
+    if (!fetchFn || !info || (!info.itemId && !info.catalogoId)) return null;
+    var envioSeguro = require('./envioSeguro');
+    var urls = [];
+    if (info.catalogoId) {
+      urls.push('https://www.mercadolivre.com.br/p/' + info.catalogoId +
+        (info.itemId ? '?pdp_filters=item_id:' + info.itemId : ''));
+    }
+    if (info.itemId) {
+      urls.push('https://produto.mercadolivre.com.br/' +
+        info.itemId.replace(/^(MLB)(\d+)$/, '$1-$2'));
+    }
+    if (info.urlFinal && envioSeguro.urlMlAutorizada(info.urlFinal) &&
+        !/meli\.la|account-verification|\/gz\//i.test(info.urlFinal) &&
+        urls.indexOf(info.urlFinal) < 0) urls.push(info.urlFinal);
+    var verificacaoPagina = false;
+    for (var i = 0; i < urls.length; i++) {
+      try {
+        var pagina = await envioSeguro.buscarPaginaMlSegura(
+          urls[i], { cookie: opcoes && opcoes.cookie }, fetchFn);
+        var html = String(pagina.html || '');
+        if (/account-verification|captcha|verifique que voc/i.test(
+            String(pagina.finalUrl || '') + ' ' + html.slice(0, 200000))) {
+          verificacaoPagina = true;
+        }
+        var identidade = (String(pagina.finalUrl || '') + ' ' +
+          html.slice(0, 500000)).toUpperCase().replace(/MLB-/g, 'MLB');
+        var itemOk = info.itemId
+          ? identidade.indexOf(info.itemId) >= 0
+          : identidade.indexOf(info.catalogoId) >= 0;
+        if (!itemOk) {
+          console.log('[ml-pagina-exata] item=' + (info.itemId || '-') +
+            ' catalogo=' + (info.catalogoId || '-') +
+            ' tentativa=' + (i + 1) + ' identidade=nao');
+          continue;
+        }
+        var tituloBruto = (html.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i) ||
+          html.match(/content=["']([^"']+)["'][^>]*property=["']og:title["']/i) ||
+          html.match(/<title[^>]*>([^<]+)<\/title>/i) || [])[1] || '';
+        var titulo = tituloBruto.replace(/&amp;/g, '&').replace(/&quot;/g, '"')
+          .replace(/\s*[|\-–]\s*Mercado Livre.*$/i, '').replace(/\s+/g, ' ').trim();
+        if (!titulo || /^(mercado livre|verifica|account|login|bloqueado)/i.test(titulo)) continue;
+        var dados = extrairPrecosMlHtml(html);
+        if (!(dados.preco > 0)) continue;
+        var imagem = (html.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i) || [])[1] || '';
+        console.log('[ml-pagina-exata] item=' + (info.itemId || '-') +
+          ' catalogo=' + (info.catalogoId || '-') +
+          ' tentativa=' + (i + 1) + ' achou=sim pix=' +
+          (dados.condicaoPagamento ? 'sim' : 'nao'));
+        return {
+          id: info.itemId || info.catalogoId,
+          itemId: info.itemId || null,
+          catalogoId: info.catalogoId || null,
+          marketplace: 'mercadolivre', plataforma: 'mercadolivre',
+          titulo: titulo, nome: titulo,
+          preco: dados.preco, precoAtual: dados.preco, precoPor: dados.preco,
+          precoAntigo: dados.precoAntigo || null,
+          precoOriginal: dados.precoOriginal || null,
+          fonteDe: dados.fonteDe || null,
+          deComprovado: dados.deComprovado === true,
+          condicaoPagamento: dados.condicaoPagamento || null,
+          precoAlternativo: dados.precoAlternativo || null,
+          parcelas: dados.parcelas || null,
+          percentualOff: dados.percentualOff || null,
+          percentualComprovado: dados.percentualComprovado === true,
+          fontePercentual: dados.fontePercentual || null,
+          imagem: imagem.replace(/&amp;/g, '&'),
+          urlOriginal: urls[i], urlFinal: pagina.finalUrl || urls[i],
+          fonte: 'pagina-ml-exata', fontePreco: 'pagina-ml'
+        };
+      } catch (e) {
+        console.log('[ml-pagina-exata] item=' + (info.itemId || '-') +
+          ' catalogo=' + (info.catalogoId || '-') +
+          ' tentativa=' + (i + 1) + ' achou=nao codigo=' +
+          String((e && (e.codigo || e.code)) || 'erro').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) +
+          ' http=' + (Number(e && e.httpStatus) || 0));
+      }
+    }
+    if (verificacaoPagina) {
+      var erroVerificacao = new Error(
+        'O Mercado Livre pediu verificação na página deste anúncio exato' +
+        (info.itemId ? ' (item ' + info.itemId + ')' : '') +
+        '. Nenhum semelhante foi usado. Recolete o cookie no tablet em ' +
+        'Configurações e tente novamente.');
+      erroVerificacao.codigo = 'ML_VERIFICACAO_PAGINA';
+      erroVerificacao.status = 422;
+      erroVerificacao.itemId = info.itemId || null;
+      erroVerificacao.catalogoId = info.catalogoId || null;
+      throw erroVerificacao;
+    }
+    return null;
+  }
+
   var central = async function (link, opcoes, fetchArg) {
     opcoes = opcoes || {};
     var envioSeguro = require('./envioSeguro');
@@ -1248,20 +1365,39 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     } catch (erro) {
       if (erro && (erro.codigo === 'ML_COOKIE_EXPIRADO' ||
           /expirada ou bloqueada/i.test(String(erro.message || '')))) throw erro;
-      var infoErro = { itemId: '', catalogoId: '' };
-      try { if (fetchFn) infoErro = await redirectSeguro(link, opcoes, fetchFn); } catch (e) {}
-      var idTxt = [infoErro.itemId && ('item ' + infoErro.itemId),
-        infoErro.catalogoId && ('catálogo ' + infoErro.catalogoId)]
-        .filter(Boolean).join(', ');
-      var verdadeiro = new Error(
-        'Não consegui ler este produto do Mercado Livre' +
-        (idTxt ? ' (' + idTxt + ')' : '') +
-        '. Nenhum semelhante foi usado.');
-      verdadeiro.codigo = 'produto_exato_nao_recuperado_hub';
-      verdadeiro.status = 422;
-      verdadeiro.itemId = infoErro.itemId || null;
-      verdadeiro.catalogoId = infoErro.catalogoId || null;
-      throw verdadeiro;
+      var infoErro = preInfo && (preInfo.itemId || preInfo.catalogoId)
+        ? preInfo : { itemId: '', catalogoId: '' };
+      try {
+        if (fetchFn && !infoErro.itemId && !infoErro.catalogoId) {
+          infoErro = await redirectSeguro(link, opcoes, fetchFn);
+        }
+      } catch (e) {}
+      var recuperado = await recuperarPaginaExata(infoErro, opcoes, fetchFn);
+      if (recuperado) {
+        resultado = { produtos: [recuperado], produto: recuperado, total: 1,
+          itemId: recuperado.itemId, catalogoId: recuperado.catalogoId };
+      } else {
+        var idTxt = [infoErro.itemId && ('item ' + infoErro.itemId),
+          infoErro.catalogoId && ('catálogo ' + infoErro.catalogoId)]
+          .filter(Boolean).join(', ');
+        var verdadeiro = new Error(
+          'Não consegui ler este produto do Mercado Livre' +
+          (idTxt ? ' (' + idTxt + ')' : '') +
+          '. Nenhum semelhante foi usado.');
+        verdadeiro.codigo = 'produto_exato_nao_recuperado_hub';
+        verdadeiro.codigoOriginal = String((erro && (erro.codigo || erro.code)) || '')
+          .replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || null;
+        verdadeiro.etapa = 'identificacao_produto';
+        verdadeiro.httpStatus = Number(erro && (erro.httpStatus || erro.status)) || null;
+        verdadeiro.status = 422;
+        verdadeiro.itemId = infoErro.itemId || null;
+        verdadeiro.catalogoId = infoErro.catalogoId || null;
+        console.log('[ml-link-exato] falhou item=' + (infoErro.itemId || '-') +
+          ' catalogo=' + (infoErro.catalogoId || '-') +
+          ' origem=' + (verdadeiro.codigoOriginal || 'sem-codigo') +
+          ' http=' + (verdadeiro.httpStatus || 0));
+        throw verdadeiro;
+      }
     }
     var produto = resultado && (resultado.produto ||
       (resultado.produtos && resultado.produtos[0]));

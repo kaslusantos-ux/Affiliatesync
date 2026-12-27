@@ -17,6 +17,7 @@
   var lerLocalAtual = function () { return []; };
   var sincronizando = false;
   var intervalo = null;
+  var ultimoErroServidor = null;
 
   function produto(item) { return (item && (item.p || item.oferta || item)) || {}; }
   function titulo(item) {
@@ -95,6 +96,27 @@
     return base;
   }
 
+  function registrarErroServidor(r) {
+    if (!r || r.ok) { ultimoErroServidor = null; return null; }
+    ultimoErroServidor = {
+      ok: false, status: r.status || 0, dados: r.dados || {},
+      codigo: (r.dados && r.dados.codigo) || null,
+      erro: (r.dados && (r.dados.erro || r.dados.aviso)) || null,
+      duravel: false
+    };
+    return ultimoErroServidor;
+  }
+  function erroRedeServidor() {
+    ultimoErroServidor = {
+      ok: false, status: 0,
+      dados: { codigo: 'fila_rede_indisponivel', duravel: false,
+        erro: 'Não foi possível falar com o servidor para salvar a fila.' },
+      codigo: 'fila_rede_indisponivel',
+      erro: 'Não foi possível falar com o servidor para salvar a fila.',
+      duravel: false
+    };
+    return ultimoErroServidor;
+  }
   function pedir(metodo, corpo) {
     return fetch('/api/whatsapp-auto/fila', {
       method: metodo,
@@ -135,6 +157,7 @@
       fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm
     }).then(function (r) {
       if (sessao !== sessaoLocal) return null;
+      registrarErroServidor(r);
       if (r.ok && r.dados) {
         // Memoria nao duravel nao e sucesso de servidor; descartes
         // e limite voltam para a UI avisar (idsConfirmados).
@@ -157,7 +180,7 @@
         r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
       }
       return r;
-    }).catch(function () { return null; });
+    }).catch(function () { return erroRedeServidor(); });
   }
 
   function salvarAgora(fila) {
@@ -172,8 +195,10 @@
         var reiniciar = opcoesInicio
           ? iniciar(opcoesInicio)
           : (promessaInicio || Promise.resolve(null));
-        return reiniciar.then(function () {
-          return pronto ? executarSalvar(filaLimpa, sessaoLocal) : null;
+        return reiniciar.then(function (resultadoInicio) {
+          return pronto ? executarSalvar(filaLimpa, sessaoLocal)
+            : (resultadoInicio && resultadoInicio.ok === false
+              ? resultadoInicio : ultimoErroServidor);
         });
       }
       return executarSalvar(filaLimpa, sessao);
@@ -231,6 +256,7 @@
     cadeiaSalvar = Promise.resolve();
     aplicarAtual = null;
     opcoesInicio = null;
+    ultimoErroServidor = null;
     lerLocalAtual = function () { return []; };
     sincronizando = false;
     clearTimeout(temporizador);
@@ -263,9 +289,16 @@
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
     promessaInicio = pedir('GET').then(function (r) {
       if (sessao !== sessaoLocal) return null;
+      registrarErroServidor(r);
       if (!r.ok || !r.dados || !r.dados.usuario) {
         pronto = false;
-        return null;
+        return ultimoErroServidor || {
+          ok: false, status: r.status || 0, dados: r.dados || {},
+          codigo: (r.dados && r.dados.codigo) || 'fila_usuario_nao_confirmado',
+          erro: (r.dados && r.dados.erro) ||
+            'O servidor não confirmou a conta da fila.',
+          duravel: false
+        };
       }
       var usuario = String(r.dados.usuario || '');
       if (usuarioEsperado &&
@@ -288,7 +321,7 @@
       return r;
     }).catch(function () {
       if (sessao === sessaoLocal) pronto = false;
-      return null;
+      return erroRedeServidor();
     });
     return promessaInicio;
   }
@@ -303,6 +336,7 @@
     salvarAgora: salvarAgora,
     precisamNovaAprovacao: precisamNovaAprovacao,
     aplicarFilaServidor: aplicarFilaServidor,
+    ultimoErro: function () { return ultimoErroServidor; },
     usuario: function () { return usuarioServidor; },
     pronto: function () { return pronto; }
   };
