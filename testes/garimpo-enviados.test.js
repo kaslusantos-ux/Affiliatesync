@@ -19,12 +19,12 @@ test("antes repetia, depois pula enviados e salva links para repetir", () => {
   assert.match(salvos[0].url, /shopee/);
 });
 test("garimpo pede 20 e nao inventa recentes na Shopee", () => {
-  const html = fs.readFileSync("public/index.html", "utf8");
+  const html = fs.readFileSync("public/index.html", "utf8") + fs.readFileSync("public/js/app/operacao.js", "utf8");
   const api = fs.readFileSync("shopeeApi.js", "utf8");
   const servidor = fs.readFileSync("server.js", "utf8");
   assert.match(html, /&limit=20/);
   assert.match(html, /garimpo-enviados\.js/);
-  assert.match(html, /ja enviados foram pulados|já enviados foram pulados/);
+  assert.match(html, /filtrarNovos|GarimpoEnviados/);
   assert.match(api, /limit = 20/);
   assert.match(servidor, /lerInteiro\(.limit., 20\)/);
   assert.match(api, /sem ordenação por mais recentes/);

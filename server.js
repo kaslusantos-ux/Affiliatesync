@@ -52,9 +52,7 @@ const { formatarOfertaMercadoLivre } = require('./mercadolivreService');
 const { statusMercadoLivre, buscarProdutosMercadoLivre } = require('./mercadolivreApi');
 const mercadolivreOAuth = require('./mercadolivreOAuth');
 const separacaoUsuario=require('./separacaoUsuario');const contasPainel = require('./contas');
-const { paginaContas } = require('./contas-pagina');
 const shopeeConta = require('./shopee-conta');
-const { paginaMinhaShopee } = require('./shopee-conta-pagina');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
 const garimpoRelevancia = require('./garimpoRelevancia'); const ambienteHomologacao = require('./ambienteHomologacao'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
@@ -154,48 +152,94 @@ function registrarFalhaLogin(ip) {
     lista.push(Date.now());
     tentativasLogin.set(ip, lista);
 }
-function paginaLogin(mensagem) {
-    const erro = mensagem ? `<div class="erro" role="alert">${mensagem}</div>` : "";
+function escaparPagina(valor) {
+    return String(valor == null ? "" : valor)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+function paginaAcesso(titulo, subtitulo, conteudo) {
     return `<!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="neon" data-font="original" data-font-size="normal">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel=manifest href=/manifest.webmanifest><link rel=icon type=image/png sizes=192x192 href=/icons/icon-192.png><link rel=apple-touch-icon href=/icons/apple-touch-icon.png><meta name=theme-color content=#7C3AED><title>AffiliateSync — Entrar</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;background:radial-gradient(circle at top left,rgba(124,58,237,.45),transparent 55%),radial-gradient(circle at bottom right,rgba(56,189,248,.35),transparent 55%),#070b1a;color:#f5f3ff;font-family:Arial,Helvetica,sans-serif}
-.card{width:min(92vw,380px);padding:32px;border:1px solid rgba(56,189,248,.35);border-radius:20px;background:rgba(124,58,237,.14);box-shadow:0 20px 60px rgba(0,0,0,.45)}
-h1{margin:0 0 8px;font-size:28px}
-h1 span{color:#38bdf8}
-p{margin:0 0 22px;color:#d8d2ff;line-height:1.5}
-label{display:block;margin-bottom:8px;font-weight:bold}
-input{width:100%;padding:13px 14px;border:1px solid rgba(56,189,248,.45);border-radius:12px;background:#0b1026;color:#fff;font-size:16px;outline:none}
-input:focus{border-color:#38bdf8;box-shadow:0 0 0 3px rgba(56,189,248,.25)}
-button{width:100%;margin-top:18px;padding:13px;border:0;border-radius:12px;background:linear-gradient(90deg,#7C3AED,#38bdf8);color:#fff;font-size:16px;font-weight:bold;cursor:pointer}
-.erro{margin-bottom:16px;padding:12px 14px;border:1px solid rgba(248,113,113,.55);border-radius:12px;background:rgba(220,38,38,.16);color:#fecaca}
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="theme-color" content="#7C3AED">
+<title>AffiliateSync — ${titulo}</title>
+<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-1">
 </head>
 <body>
-<main class="card">
-<h1>Affiliate<span>Sync</span></h1>
-<p>Digite a senha do painel para continuar.</p>
-${erro}
-<form method="post" action="/login">
-<label for="senha">Senha</label>
-<input id="usuario" name="usuario" autocomplete="username" placeholder="Usuario (lucas-barbara, patricia, mariana ou rafael)" autofocus><input id="senha" name="senha" type="password" autocomplete="current-password" required><p style="text-align:center"><a href="/primeiro-acesso">Primeiro acesso? Criar minha senha</a></p>
-<button type="submit">Entrar</button>
-</form>
+<main class="login-wrap">
+  <section class="card login-card">
+    <div class="login-brand">
+      <img src="/icons/logo-vemdescontinhoai.png" alt="Descontinhos da Babi">
+      <div><strong>Descontinhos da Babi</strong><span>Tecnologia AffiliateSync</span></div>
+    </div>
+    <h1>${titulo}</h1>
+    <p class="muted">${subtitulo}</p>
+    ${conteudo}
+    <div class="login-logo"><img src="/logo-affiliatesync.png" alt="AffiliateSync"></div>
+  </section>
 </main>
 </body>
 </html>`;
+}
+function paginaLogin(mensagem) {
+    const erro = mensagem
+        ? `<div class="alert" role="alert">${escaparPagina(mensagem)}</div>` : "";
+    return paginaAcesso("Entrar", "Digite seu usuário e sua senha para continuar.", `
+    ${erro}
+    <form method="post" action="/login" class="stack">
+      <div class="field">
+        <label for="usuario">Usuário</label>
+        <input id="usuario" name="usuario" autocomplete="username"
+          placeholder="lucas-barbara, patricia, mariana ou rafael" autofocus>
+      </div>
+      <div class="field">
+        <label for="senha">Senha</label>
+        <input id="senha" name="senha" type="password"
+          autocomplete="current-password" required>
+      </div>
+      <button class="btn primary full" type="submit">Entrar</button>
+      <p style="text-align:center;margin:0">
+        <a href="/primeiro-acesso">Primeiro acesso? Criar minha senha</a>
+      </p>
+    </form>`);
 }
 app.get("/oferta/:token", (req, res) => { const dados = ofertaPreview.decodificar(req.params.token); if (!dados) return res.status(404).send("Oferta nao encontrada"); const url = req.protocol + "://" + req.get("host") + req.originalUrl; res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": "text/html; charset=utf-8" }); return res.send(ofertaPreview.htmlPreviewOferta(dados, url)); });app.get("/o/:id", async (req, res) => { const dados = await linkCurto.buscarLinkCurto(req.params.id); if (!dados) { console.log(`[link-curto] rota resultado=404`); return res.status(404).type("html").send("<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Oferta não encontrada</title></head><body><h1>Oferta não encontrada</h1></body></html>"); } const decisao = linkCurto.decidirResposta({ userAgent: req.get("user-agent"), query: req.query }); const urlPropria = `${linkCurto.basePublica(process.env.PUBLIC_BASE_URL) || ""}/o/${req.params.id}`; console.log(`[link-curto] rota id=${req.params.id} decisao=${decisao} ua=${linkCurto.ehCrawler(req.get("user-agent")) ? "crawler" : "humano"}`); if (decisao === "redirect") { res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); return res.redirect(302, dados.link); } res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" }); return res.status(200).send(ofertaPreview.htmlPreviewOferta(dados, urlPropria, { semRedirect: true })); }); app.get(["/health","/saude"], (req, res) => {
     res.json({status:"ok",commit:process.env.RENDER_GIT_COMMIT||process.env.COMMIT_SHA||null,formatoOfertaV2:!/^(0|off|false)$/i.test(String(process.env.OFERTA_FORMATO_V2||""))})
 });
 // Contas-1: primeiro acesso, minha conta e trava de admin.
 function exigirAdmin(req, res, next) { if (ehAdmin(req)) return next(); return res.status(403).json({ erro: 'Somente Lucas + Barbara (admin) podem enviar para o grupo oficial.' }); }
-function paginaPrimeiroAcesso(erro) { return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Primeiro acesso</title><body style="font-family:system-ui;background:#0f172a;color:#e2e8f0;display:grid;place-items:center;min-height:100vh;margin:0"><form method="post" action="/primeiro-acesso" style="background:#1e293b;padding:28px;border-radius:16px;width:min(92vw,380px);display:grid;gap:12px"><h1 style="margin:0;font-size:22px">Primeiro acesso</h1><p style="margin:0;color:#94a3b8">Use o codigo de convite que o Lucas te passou e crie sua senha.</p>' + (erro ? '<p style="color:#fca5a5;margin:0">' + erro + '</p>' : '') + '<label>Usuario<input name="usuario" required autocomplete="username" placeholder="patricia, mariana ou rafael" style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><label>Codigo de convite<input name="convite" required style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><label>Nova senha<input name="senha" type="password" required minlength="8" autocomplete="new-password" style="width:100%;padding:12px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff;box-sizing:border-box"></label><button style="padding:13px;border:0;border-radius:10px;background:#f59e0b;color:#111;font-weight:700">Criar minha senha</button><a href="/login" style="color:#93c5fd;text-align:center">Ja tenho senha, entrar</a></form></body></html>'; }
+function paginaPrimeiroAcesso(erro) {
+    const aviso = erro
+        ? `<div class="alert" role="alert">${escaparPagina(erro)}</div>` : "";
+    return paginaAcesso("Primeiro acesso",
+        "Use o código de convite que o Lucas te passou e crie sua senha.", `
+    ${aviso}
+    <form method="post" action="/primeiro-acesso" class="stack">
+      <div class="field">
+        <label for="usuario">Usuário</label>
+        <input id="usuario" name="usuario" required autocomplete="username"
+          placeholder="patricia, mariana ou rafael">
+      </div>
+      <div class="field">
+        <label for="convite">Código de convite</label>
+        <input id="convite" name="convite" required autocomplete="one-time-code">
+      </div>
+      <div class="field">
+        <label for="senha">Nova senha</label>
+        <input id="senha" name="senha" type="password" required minlength="8"
+          autocomplete="new-password">
+      </div>
+      <button class="btn primary full" type="submit">Criar minha senha</button>
+      <p style="text-align:center;margin:0">
+        <a href="/login">Já tenho senha, entrar</a>
+      </p>
+    </form>`);
+}
 app.get('/primeiro-acesso', (req, res) => res.type('html').send(paginaPrimeiroAcesso()));
 app.post('/primeiro-acesso', async (req, res) => { try { await contasPainel.cadastrarPrimeiroAcesso(req.body && req.body.usuario, req.body && req.body.convite, req.body && req.body.senha); return res.redirect('/login'); } catch (e) { return res.status(e.status || 400).type('html').send(paginaPrimeiroAcesso(e.message)); } });
 app.get('/sair', (req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'); return res.redirect('/login'); });
@@ -203,7 +247,7 @@ app.get('/api/contas/eu', (req, res) => { if (!sessaoValida(req)) return res.sta
 app.get('/api/contas', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); return res.json({ contas: await contasPainel.listarContas() }); });
 app.post('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.body && req.body.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
 app.post('/api/contas/resetar', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json({ conta: await contasPainel.resetarConta(req.body && req.body.usuario) }); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
-app.get('/contas', async (req, res) => { if (!sessaoValida(req)) return res.redirect('/login'); if (!ehAdmin(req)) return res.redirect('/'); res.type('html').send(paginaContas(await contasPainel.listarContas())); });
+app.get('/contas', (req, res) => { if (!sessaoValida(req)) return res.redirect('/login'); if (!ehAdmin(req)) return res.redirect('/'); return res.redirect('/#config/conta'); });
 app.get('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.query.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
 app.get("/login", (req, res) => {
     if (!PANEL_PASSWORD && IS_PRODUCTION) {
@@ -238,7 +282,7 @@ app.get("/logout", (req, res) => {
     return res.redirect("/login");
 });
 app.use((req, res, next) => {
-    if (req.path.startsWith("/oferta/") || req.path.startsWith("/o/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout") return next();
+    if (req.path.startsWith("/oferta/") || req.path.startsWith("/o/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout" || req.path === "/primeiro-acesso" || req.path === "/css/prototipo.css" || req.path === "/logo-affiliatesync.png" || req.path === "/icons/logo-vemdescontinhoai.png") return next();
     if (!PANEL_PASSWORD) {
         if (IS_PRODUCTION) {
             if (req.path.startsWith("/api/")) {
@@ -532,7 +576,7 @@ app.post('/api/resolver-link', async (req, res) => {
     res.json({ finalUrl, shopId, itemId, titulo: /opaanlp/i.test(og('title')) ? '' : og('title'), imagem: og('image'), preco: precoMeta });
   } catch (e) { res.status(400).json({ erro: 'Não foi possível resolver este link.' }); }
 });
-app.get("/minha-shopee", (req, res) => { if (!sessaoValida(req)) return res.redirect("/login"); const nome = req.conta ? req.conta.nome : "Lucas"; res.type("html").send(paginaMinhaShopee(nome)); });
+app.get("/minha-shopee", (req, res) => { if (!sessaoValida(req)) return res.redirect("/login"); return res.redirect("/#config/integracoes"); });
 app.get("/api/minha-shopee/status", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); try { const login = loginAtual(req); const status = await shopeeConta.statusDaConta(login); res.json({ conectado: status.conectado, fallbackAdmin: login === "lucas-barbara" && !status.conectado }); } catch (erro) { return responderErroShopee(res, erro); } });
 app.post("/api/minha-shopee/conectar", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); const appId = String((req.body || {}).appId || "").trim(); const secret = String((req.body || {}).secret || "").trim(); if (!appId || !secret) return res.status(400).json({ erro: "Cole o App ID e o Secret completos." }); try { await shopeeApi.testarCredenciaisShopee({ appId, secret }); await shopeeConta.salvarCredenciais(loginAtual(req), appId, secret); res.json({ conectado: true }); } catch (erro) { return responderErroShopee(res, erro); } });
 app.post("/api/minha-shopee/remover", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); try { await shopeeConta.removerCredenciais(loginAtual(req)); res.json({ conectado: false }); } catch (erro) { return responderErroShopee(res, erro); } });

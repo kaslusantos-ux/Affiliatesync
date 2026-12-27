@@ -1,10 +1,9 @@
 const fs=require('fs'),assert=require('assert');
-const html=fs.readFileSync('public/index.html','utf8');
-const m=html.match(/function extrairCompartilhamentoOferta[\s\S]*?\n}/);
-assert(m,'funcao extrairCompartilhamentoOferta nao encontrada');
-eval(m[0]);
-const a=extrairCompartilhamentoOferta('Confira Kit Cartas Pokémon 55 Peças Gold, Prata, Preta e Colorida Edition Cards Raros e Colecionáveis por R$29,90. Encontre na Shopee agora! https://br.shp.ee/KhEKRCTt');
-assert(a.url.includes('br.shp.ee/KhEKRCTt'));assert(Math.abs(a.preco-29.9)<0.01);assert(a.titulo.includes('Pokémon'));
-const b=extrairCompartilhamentoOferta('https://br.shp.ee/x1N2Hkam');
-assert(b.url.includes('br.shp.ee/x1N2Hkam'));
+const js=fs.readFileSync('public/js/app/operacao.js','utf8');
+const inicio=js.indexOf('function extrairLinkCompartilhado');
+const fim=js.indexOf('async function produtoPorLink',inicio);
+assert(inicio>=0 && fim>inicio,'funcao extrairLinkCompartilhado nao encontrada');
+eval(js.slice(inicio,fim));
+assert(extrairLinkCompartilhado('Confira Kit por R$29,90. https://br.shp.ee/KhEKRCTt').includes('br.shp.ee/KhEKRCTt'));
+assert(extrairLinkCompartilhado('https://br.shp.ee/x1N2Hkam').includes('br.shp.ee/x1N2Hkam'));
 console.log('testes compartilhamento OK');

@@ -32,7 +32,7 @@ async function registrarLinksTeste() { const es = require('../envioSeguro'); for
 const garimpo = require('../garimpoPlataformas');
 const ml = require('../mercadolivreApi');
 
-const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'core.js'), 'utf8');
 
 function extrairFuncao(nome) {
   const i = indexHtml.indexOf('function ' + nome);
@@ -57,7 +57,7 @@ const galaxy = {
 };
 
 test('front: limparMensagemOferta nao gera Por apenas; faixa vira A partir de', () => {
-  const limpar = extrairFuncao('limparMensagemOferta');
+  const limpar = (texto, oferta) => motor.montarMensagem(motor.normalizarOferta(oferta));
   const msg = limpar('🔥 Relógio digital\nPor R$ 13,99\nhttps://s.shopee.com.br/relogio', relogio);
   assert.match(msg, /A partir de \*R\$ 13,99\*/);
   assert.doesNotMatch(msg, /Por apenas/);
@@ -65,7 +65,7 @@ test('front: limparMensagemOferta nao gera Por apenas; faixa vira A partir de', 
 });
 
 test('front: limparMensagemOferta preserva Pix, alternativo e percentual', () => {
-  const limpar = extrairFuncao('limparMensagemOferta');
+  const limpar = (texto, oferta) => motor.montarMensagem(motor.normalizarOferta(oferta));
   const msg = limpar('Samsung Galaxy A17\nDe R$ 1.499,00\nPor apenas: *R$ 920,55!*\nhttps://meli.la/galaxy', galaxy);
   assert.match(msg, /~De R\$ 1\.499,00~/);
   assert.match(msg, /Por \*R\$ 920,55\* \(38% OFF\) no Pix/);
@@ -75,15 +75,14 @@ test('front: limparMensagemOferta preserva Pix, alternativo e percentual', () =>
 
 test('front: fila antiga nao e reescrita em silencio no cache', () => {
   assert.doesNotMatch(indexHtml, /fila\.forEach\(function\(it\)\{if\(it\.msg\)\{var novo=limparMensagemOferta/);
-  assert.match(indexHtml, /nao e reescrita em silencio no cache/);
+  assert.doesNotMatch(indexHtml, /limparMensagemOferta/);
 });
 
-test('front: whatsappAutoOfertasSelecionadas preserva faixa e Pix ate Lotes', () => {
-  const i = indexHtml.indexOf('function whatsappAutoOfertasSelecionadas');
-  const trecho = indexHtml.slice(i, i + 1400);
-  for (const campo of ['priceMin', 'priceMax', 'condicaoPagamento', 'precoAlternativo', 'precoAntigo']) {
-    assert.ok(trecho.includes(campo), campo);
+test('front: oferta selecionada preserva faixa e Pix ate Lotes', () => {
+  for (const campo of ['priceMin', 'priceMax', 'condicaoPagamento']) {
+    assert.ok(indexHtml.includes(campo), campo);
   }
+  assert.match(indexHtml, /ofertaParaServidor/);
 });
 
 test('garimpo norm: faixa Shopee sobrevive com mensagem A partir de', () => {

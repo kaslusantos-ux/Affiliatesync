@@ -5,7 +5,7 @@ const { registrarErro, mensagemQrNaoGerado } = require("./supabaseErro");
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const OfertasRegras = require('./public/js/ofertas-regras.js');
+const OfertasRegras = require('./ofertasRegras.js');
 const supabaseHistorico = require('./supabaseHistorico');
 const loteEstado = require('./loteEstado'); const filaUsuario = require('./filaUsuario');const ofertaPreview = require('./ofertaPreview'); const linkCurto = require('./linkCurto');
 const sessaoCriptografada = require('./sessaoCriptografada');

@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const preview=require('../ofertaPreview');
 const whats=require('../whatsappAuto');
-test('destino do lote não usa variável inexistente',()=>{const s=fs.readFileSync('public/index.html','utf8');assert.ok(s.includes('function loteAcompanharPrimeiroEnvio(destino,'));assert.ok(s.includes('loteAcompanharPrimeiroEnvio(window.__gruposDestinoSelecionados'));});
+test('destino do lote não usa variável inexistente',()=>{const s=fs.readFileSync('public/js/app/operacao.js','utf8');assert.ok(s.includes('destinoJid: E.destino.jid'));assert.ok(s.includes('Marque explicitamente o grupo de destino'));});
 test('ML De Por com percentual comprovado e urgência final (OS-001B)',()=>{const t=preview.gerarTextoOferta({nome:'Philips',preco:80,precoOriginal:100,linkAfiliado:'https://meli.la/abc'});assert.match(t,/~De R\$ 100,00~/);assert.match(t,/Por \*R\$ 80,00\*/);assert.ok(t.includes('(20% OFF)'));assert.ok(t.endsWith('_Esta oferta pode acabar a qualquer momento!_'));});
 test('sem original real não inventa De',()=>{const t=preview.gerarTextoOferta({nome:'Philips',preco:80,linkAfiliado:'https://meli.la/abc'});assert.ok(!/^De /m.test(t));});
 test('preview ML longo é bloqueado e meli.la aceito',()=>{const base='https://exemplo.com';assert.equal(preview.montarUrlPreview(base,{titulo:'Philips',descricao:'R$ 80,00',imagem:'https://http2.mlstatic.com/x.jpg',link:'https://www.mercadolivre.com.br/social/x?matt_word=y'}),null);assert.ok(preview.montarUrlPreview(base,{titulo:'Philips',descricao:'R$ 80,00',imagem:'https://http2.mlstatic.com/x.jpg',link:'https://meli.la/abc'}));});

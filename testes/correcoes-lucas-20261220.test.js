@@ -1,7 +1,13 @@
 const test=require("node:test");const assert=require("node:assert");const fs=require("fs");
-test("correcoes Lucas 2026-12-20",()=>{
-const idx=fs.readFileSync("public/index.html","utf8");const lote=fs.readFileSync("public/js/lote-status.js","utf8");const wa=fs.readFileSync("public/js/whatsapp-usuario.js","utf8");
-assert.match(lote,/position:static;top:auto/);assert.doesNotMatch(lote,/position:sticky/);assert.match(lote,/__paginaAtual!=="lotes"/);
-assert.match(idx,/pagina===.configuracoes./);assert.match(idx,/lucas-mobile-20261220/);
-assert.match(wa,/meu-whatsapp-lotes/);assert.match(wa,/mw-caixa.*remove|remove.*mw-caixa/s);assert.match(wa,/filaAprovadasLer/);assert.match(wa,/whatsappAutoDestino/);assert.match(wa,/btn-oficial-grande\" id=\"wa-grupos/);
-assert.doesNotMatch(wa,/WhatsApp pode bloquear/);});
+test("correcoes Lucas 2026-12-20 na interface integral",()=>{
+const core=fs.readFileSync("public/js/app/core.js","utf8");
+const operacao=fs.readFileSync("public/js/app/operacao.js","utf8");
+const config=fs.readFileSync("public/js/app/configuracoes.js","utf8");
+const css=fs.readFileSync("public/css/prototipo.css","utf8");
+assert.match(core,/Descontinhos da Babi/);
+assert.match(operacao,/Grupo de destino/);
+assert.match(operacao,/Um único destino por lote/);
+assert.match(config,/Meu WhatsApp/);
+assert.match(config,/aceite: true/);
+assert.match(css,/@media\(max-width:760px\)/);
+});

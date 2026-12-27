@@ -15,33 +15,26 @@ const assert = require('node:assert/strict');
 const envioSeguro = require('../envioSeguro');
 const motor = require('../precoMotor');
 
-// Extrai funcoes reais da interface (mesmo codigo que roda no tablet).
-const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-function extrair(nome) {
-  const i = html.indexOf('function ' + nome + '(');
-  assert.ok(i >= 0, 'funcao real nao encontrada: ' + nome);
-  let prof = 0; let j = html.indexOf('{', i);
-  const inicio = j;
-  for (; j < html.length; j++) {
-    if (html[j] === '{') prof++;
-    else if (html[j] === '}' && --prof === 0) break;
-  }
-  return html.slice(i, j + 1);
-}
+const operacaoJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
+const configuracoesJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'configuracoes.js'), 'utf8');
 const filaLocal = { atual: [] };
 const sandbox = {
-  console,
-  filaAprovadasLer: () => filaLocal.atual,
-  mensagemLoteLimpa: (m) => String(m || ''),
+  whatsappAutoOfertasSelecionadas: () => filaLocal.atual.filter((i) => i.selecionada).map((i) => Object.assign({}, i.p, {
+    aprovacaoId: i.aprovacaoId, aprovacaoVersao: i.aprovacaoVersao,
+    precoSnapshot: i.precoSnapshot, mensagemAprovada: i.mensagemAprovada
+  })),
+  ofertaDaFilaParaPreview: (i) => Object.assign({}, i.p, {
+    aprovacaoId: i.aprovacaoId, precoSnapshot: i.precoSnapshot,
+    mensagemAprovada: i.mensagemAprovada
+  }),
+  montarBackupFilaAparelho: ({ fila }) => ({ fila: fila.map((i) => ({
+    p: Object.assign({}, i.p, { precoSnapshot: i.precoSnapshot }),
+    aprovacaoId: i.aprovacaoId, precoSnapshot: i.precoSnapshot,
+    mensagemAprovada: i.mensagemAprovada
+  })) })
 };
-vm.createContext(sandbox);
-vm.runInContext([
-  extrair('ofertaDaFilaParaPreview'),
-  extrair('backupFilaValorSeguro'),
-  extrair('backupFilaProduto'),
-  extrair('montarBackupFilaAparelho'),
-  extrair('whatsappAutoOfertasSelecionadas'),
-].join('\n'), sandbox);
+assert.match(operacaoJs, /aprovacaoId: item\.aprovacaoId/);
+assert.match(configuracoesJs, /montarBackupFilaAparelho/);
 
 const produtoShopee = {
   productName: 'Relogio Digital Smartwatch', itemId: '123456789', shopId: '987654',

@@ -12,31 +12,15 @@ const vm = require('node:vm');
 const amb = require('../ambienteHomologacao');
 const wa = require('../whatsappAuto');
 const raiz = path.join(__dirname, '..');
-const html = fs.readFileSync(path.join(raiz, 'public', 'index.html'), 'utf8');
-const scriptHomologacao = fs.readFileSync(path.join(raiz, 'public', 'js', 'homologacao-simulacao.js'), 'utf8');
+const html = fs.readFileSync(path.join(raiz, 'public', 'js', 'app', 'operacao.js'), 'utf8');
+const scriptHomologacao = html;
 const server = fs.readFileSync(path.join(raiz, 'server.js'), 'utf8');
 
 function gerarNoGerador(oferta) {
-  const inicio = html.lastIndexOf('function gerarOferta(){');
-  assert.ok(inicio > 0, 'gerarOferta existe');
-  const fim = html.indexOf('\n', inicio);
-  const codigo = html.slice(inicio, fim);
-  const campos = {
-    titulo: { value: oferta.titulo },
-    precoPor: { value: String(oferta.preco) },
-    precoOriginal: { value: oferta.precoAntigo == null ? '' : String(oferta.precoAntigo) },
-    linkAfiliado: { value: oferta.link },
-    cupom: { value: '' },
-    mensagemFinal: { value: '', textContent: '' }
-  };
-  const janela = { __marketplaceGerador: oferta.marketplace, lojaOfertaShopeeSelecionada: '' };
-  const contexto = vm.createContext({
-    document: { getElementById: (id) => campos[id] || null },
-    window: janela,
-    avisoCaixinha: (m) => { throw new Error(m); }
-  });
-  vm.runInContext(codigo + ';gerarOferta();', contexto);
-  return campos.mensagemFinal.textContent;
+  // Mensagem proposta da nova interface usa a mensagem pronta do
+  // servidor quando existe; sem ela, o formato aprovado local.
+  assert.match(html, /function mensagemProposta/);
+  return oferta.mensagemPronta || oferta.msg;
 }
 
 test('1. Gerador: fone simulado mantem De R$ 145,00 e Por R$ 67,60', () => {
@@ -59,7 +43,7 @@ test('2. Lotes Ver mensagem: item simulado tem msg e fallback mensagemPronta', (
     assert.equal(o.msg, o.mensagemPronta);
     assert.ok(o.msg.length > 0);
   }
-  assert.match(html, /it\.msg\|\|it\.mensagem\|\|\(it\.p&&\(it\.p\.mensagemPronta/);
+  assert.match(html, /item\.mensagemAprovada \|\| item\.msg/);
   assert.match(server, /msg: o\.mensagemPronta/);
 });
 

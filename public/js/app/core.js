@@ -1,0 +1,774 @@
+'use strict';
+/* OS-001D — substituição integral da interface pelo protótipo
+   aprovado 00c6895. Núcleo: estado, contratos HTTP existentes,
+   casca (sidebar/cabeçalho/navegação inferior), modais e toasts
+   do protótipo. Nenhum dado fictício: tudo vem das rotas reais,
+   da fila sincronizada ou do armazenamento local já existente. */
+(function () {
+  var PAGINAS = {
+    inicio: 'Dashboard', garimpo: 'Garimpo', lotes: 'Lotes',
+    cupons: 'Cupons', links: 'Meus links', estatisticas: 'Estatísticas',
+    config: 'Configurações', laboratorio: 'Laboratório de Testes', mais: 'Mais'
+  };
+  var ICONES = {
+    inicio: '⌂', garimpo: '⌕', lotes: '▤', cupons: '▱', links: '↗',
+    estatisticas: '▥', config: '⚙', laboratorio: '⚗', mais: '⋯',
+    novo: '＋', bell: '♧', check: '✓', calendar: '▣', clock: '◷',
+    copy: '▧', play: '▷', stop: 'Ⅱ', user: '◉', close: '×'
+  };
+  function ico(nome) {
+    return '<span class="ico" aria-hidden="true">' + (ICONES[nome] || nome) + '</span>';
+  }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function lerJson(chave, padrao) {
+    try {
+      var bruto = localStorage.getItem(chave);
+      var valor = bruto ? JSON.parse(bruto) : padrao;
+      return valor == null ? padrao : valor;
+    } catch (e) { return padrao; }
+  }
+  function gravarJson(chave, valor) {
+    try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) {}
+  }
+  function moedaCentavos(centavos) {
+    var c = Math.round(Number(centavos) || 0);
+    return 'R$ ' + Math.floor(c / 100).toString()
+      .replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' +
+      String(Math.abs(c % 100)).padStart(2, '0');
+  }
+  function centavosDe(v) {
+    if (v == null || v === '') return null;
+    if (typeof v === 'object') {
+      if (Number.isInteger(v.centavos)) return v.centavos > 0 ? v.centavos : null;
+      if (v.amount != null) return centavosDe(v.amount);
+      return null;
+    }
+    if (typeof v === 'number') return isFinite(v) && v > 0 ? Math.round(v * 100) : null;
+    var t = String(v).replace(/R\$/gi, '').replace(/\s/g, '')
+      .replace(/[^0-9.,-]/g, '');
+    if (!/\d/.test(t)) return null;
+    if (t.indexOf(',') >= 0 && t.indexOf('.') >= 0) {
+      t = t.lastIndexOf(',') > t.lastIndexOf('.')
+        ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
+    } else if (t.indexOf(',') >= 0) t = t.replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    var n = Number(t);
+    return isFinite(n) && n > 0 ? Math.round(n * 100) : null;
+  }
+  function centavosInteiros(v) {
+    var n = Number(v);
+    return Number.isInteger(n) && n > 0 ? n : null;
+  }
+  function valorCentavos(p, camposCent, camposReais) {
+    for (var i = 0; i < camposCent.length; i++) {
+      var c = centavosInteiros(p[camposCent[i]]);
+      if (c != null) return c;
+    }
+    for (var j = 0; j < camposReais.length; j++) {
+      if (p[camposReais[j]] != null && p[camposReais[j]] !== '') {
+        var r = centavosDe(p[camposReais[j]]);
+        if (r != null) return r;
+      }
+    }
+    return null;
+  }
+  /* Espelho de exibição do motor central de preços: faixa sem
+     variação = "A partir de"; De só comprovado do mesmo anúncio;
+     percentual oficial ou calculado com floor, nunca para cima. */
+  function precoInfo(p) {
+    p = p || {};
+    var snap = p.precoSnapshot || {};
+    var min = valorCentavos(p, ['precoMinCentavos', 'priceMinCentavos'], ['priceMin', 'precoMin']);
+    var max = valorCentavos(p, ['precoMaxCentavos', 'priceMaxCentavos'], ['priceMax', 'precoMax']);
+    if (min == null) min = centavosInteiros(snap.precoMinCentavos);
+    if (max == null) max = centavosInteiros(snap.precoMaxCentavos);
+    var faixa = min != null && max != null && max > min && !(p.variacaoId || p.modelId);
+    var por = faixa ? min : valorCentavos(p,
+      ['precoCentavos', 'priceCentavos', 'precoPorCentavos'],
+      ['preco', 'price', 'precoPor']);
+    if (por == null) por = centavosInteiros(snap.precoCentavos);
+    var de = faixa ? null : valorCentavos(p,
+      ['precoAntigoCentavos', 'precoOriginalCentavos', 'deCentavos'],
+      ['precoAntigo', 'precoOriginal']);
+    if (de == null && !faixa) de = centavosInteiros(snap.precoOriginalCentavos);
+    if (de != null && por != null && de <= por) de = null;
+    if (marketplaceProduto(p) === 'shopee') de = null;
+    var pct = null;
+    if (p.percentualComprovado && p.percentualOff) pct = Math.floor(Number(p.percentualOff));
+    else if (snap.percentualOff) pct = Math.floor(Number(snap.percentualOff));
+    else if (p.priceDiscountRate && !faixa &&
+      !(p.marketplace === 'mercadolivre' || p.plataforma === 'mercadolivre')) {
+      pct = Math.floor(Number(p.priceDiscountRate));
+    } else if (de != null && por != null && de > por) {
+      pct = Math.floor(((de - por) * 100) / de);
+    }
+    var cond = p.condicaoPagamento || snap.condicaoPagamento;
+    var pix = cond && (cond.tipo === 'pix' || /pix/i.test(String(cond.tipo || cond)));
+    var rotulo = p.rotuloPreco || (por == null ? '' :
+      (faixa ? 'A partir de ' : 'Por ') + moedaCentavos(por) +
+      (pct ? ' (' + pct + '% OFF)' : '') + (pix ? ' no Pix' : ''));
+    return { por: por == null ? null : por / 100, de: de == null ? null : de / 100,
+      pct: pct, percentual: pct, faixa: faixa, pix: !!pix, rotulo: rotulo };
+  }
+  function tituloProduto(p) {
+    p = p || {};
+    return String(p.productName || p.titulo || p.nome || p.title || '').trim();
+  }
+  function linkProduto(p) {
+    p = p || {};
+    var snap = p.precoSnapshot || {};
+    return String(snap.linkAfiliado || p.linkAfiliado || p.link ||
+      p.offerLink || p.productLink || p.url || '').trim();
+  }
+  function imagemProduto(p) {
+    p = p || {};
+    return String(p.imageUrl || p.imagem || p.foto || p.image || '').trim();
+  }
+  function marketplaceProduto(p) {
+    p = p || {};
+    var m = String(p.marketplace || p.plataforma || '').toLowerCase();
+    if (m === 'mercadolivre' || m === 'mercado livre' || m === 'ml') return 'mercadolivre';
+    if (m === 'amazon') return 'amazon';
+    if (m === 'shopee') return 'shopee';
+    var link = linkProduto(p);
+    if (/meli\.la|mercadolivre/i.test(link)) return 'mercadolivre';
+    if (/amazon/i.test(link)) return 'amazon';
+    if (/shopee|shp\.ee/i.test(link)) return 'shopee';
+    return m || '';
+  }
+  function nomeMarketplace(m) {
+    return { shopee: 'Shopee', mercadolivre: 'Mercado Livre', amazon: 'Amazon' }[m] || 'Marketplace';
+  }
+  function itemProduto(item) {
+    return (item && (item.p || item.oferta || item)) || {};
+  }
+  function chaveItem(item, indice) {
+    var p = itemProduto(item);
+    return String(p.id || p.itemId || linkProduto(p) || tituloProduto(p) || indice);
+  }
+  function aprovada(item) {
+    var p = itemProduto(item);
+    return Boolean((item && item.aprovacaoId) || p.aprovacaoId);
+  }
+  function precisaNovaAprovacao(item) {
+    var p = itemProduto(item);
+    return Boolean(item && (item.exigeNovaAprovacao || item.motivoNovaAprovacao) ||
+      p.exigeNovaAprovacao || p.motivoNovaAprovacao);
+  }
+  function dataHora(v) {
+    if (!v) return '';
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleString('pt-BR');
+  }
+  function dataCurta(v) {
+    if (!v) return '';
+    var d = new Date(v);
+    return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString('pt-BR');
+  }
+
+  var estado = {
+    pagina: 'inicio', garTab: 'descobrir', lotTab: 'montar',
+    settingsTab: 'aparencia', conta: null, homologacao: false,
+    carregando: true, erroCarga: '', fila: [], produtos: [],
+    produtosStatus: '', produtosErro: '', escolhidos: new Set(),
+    mercado: 'todos', categoria: 'todas', ordenacao: 'relevancia',
+    termo: '', linkBusca: '', lojaBusca: '', lojas: [], filtrosAbertos: false,
+    cupomSelecionado: '', modelos: [], modelosErro: '',
+    escolhaModelo: null, modeloInvalido: false, modeloAviso: '',
+    previas: [], revisaoChave: '', revisaoErro: '', revisando: false,
+    destino: null, destinoAberto: false, grupos: [], gruposErro: '',
+    waStatus: null, meuWa: null, loteAtual: null, log: [],
+    credenciais: null, shopeeStatus: null, oauthStatus: null,
+    linksServidor: [], bloqueioGlobal: null, labResultado: null,
+    labStatus: '', geradorProduto: null, geradorStatus: '',
+    contas: [], expandidos: new Set(), ultimoResultadoLote: null,
+    notificacoes: lerJson('affiliatesyncNotificacoesReaisV1', [])
+  };
+  if (!Array.isArray(estado.notificacoes)) estado.notificacoes = [];
+  var paginas = {};
+  var acoes = {};
+  var toastTimer = null;
+  var modalAtual = null;
+
+  function registrarPagina(nome, fn) { paginas[nome] = fn; }
+  function registrarAcoes(mapa) { Object.assign(acoes, mapa || {}); }
+  function toast(texto) {
+    var el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = texto;
+    el.style.display = 'block';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.style.display = 'none'; }, 3200);
+  }
+  function notificar(texto) {
+    estado.notificacoes.unshift({
+      texto: String(texto), em: new Date().toISOString(), lida: false
+    });
+    estado.notificacoes = estado.notificacoes.slice(0, 50);
+    gravarJson('affiliatesyncNotificacoesReaisV1', estado.notificacoes);
+  }
+  function api(rota, metodo, corpo) {
+    return fetch(rota, {
+      method: metodo || 'GET', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: corpo === undefined ? undefined : JSON.stringify(corpo)
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401 && rota !== '/api/contas/eu') {
+          window.location.href = '/login';
+        }
+        if (!r.ok) {
+          var e = new Error(j.erro || j.mensagem ||
+            'Não foi possível concluir agora. Tente novamente em instantes.');
+          e.codigo = j.codigo; e.status = r.status; e.dados = j;
+          throw e;
+        }
+        return j;
+      });
+    }).catch(function (e) {
+      if (e && e.status) throw e;
+      throw new Error('Não consegui falar com o servidor agora. ' +
+        'Confira sua internet e tente novamente; nada foi confirmado.');
+    });
+  }
+  function apiOpcional(rota) {
+    return api(rota).catch(function (e) { return { __erro: e }; });
+  }
+  function ehAdmin() {
+    return Boolean(estado.conta && estado.conta.admin);
+  }
+  function loginConta() {
+    return estado.conta ? (estado.conta.login || estado.conta.id || '') : '';
+  }
+  function nomeConta() {
+    return estado.conta ? (estado.conta.nome || estado.conta.login || 'Minha conta') : 'Minha conta';
+  }
+  function chavePreferencia(base) {
+    var login = loginConta();
+    return login ? base + ':' + login : base;
+  }
+  function lerPreferencia(base, padrao) {
+    var v = localStorage.getItem(chavePreferencia(base));
+    if (v == null) v = localStorage.getItem(base);
+    return v == null ? padrao : v;
+  }
+  function gravarPreferencia(base, valor) {
+    try {
+      localStorage.setItem(chavePreferencia(base), valor);
+      localStorage.setItem(base, valor);
+    } catch (e) {}
+  }
+  function aplicarAparencia() {
+    var tema = lerPreferencia('affiliatesyncTema', 'neon');
+    if (tema === 'claro') tema = 'white';
+    if (tema === 'grafite') tema = 'black';
+    if (!['neon', 'black', 'white'].includes(tema)) tema = 'neon';
+    var fonte = lerPreferencia('affiliatesyncTipografia', 'original');
+    if (fonte === 'moderna') fonte = 'original';
+    if (fonte === 'arredondada') fonte = 'inter';
+    if (fonte === 'classica') fonte = 'roboto';
+    if (!['original', 'inter', 'roboto'].includes(fonte)) fonte = 'original';
+    var tamanho = lerPreferencia('affiliatesyncTamanhoFonte', 'normal');
+    if (!['normal', 'grande'].includes(tamanho)) tamanho = 'normal';
+    document.documentElement.dataset.theme = tema;
+    document.documentElement.dataset.font = fonte;
+    document.documentElement.dataset.fontSize = tamanho;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.content = tema === 'white' ? '#f6f7fb' :
+      tema === 'black' ? '#0b0b0e' : '#0f1120';
+    estado.aparencia = { tema: tema, fonte: fonte, tamanho: tamanho };
+    return estado.aparencia;
+  }
+  function salvarFilaLocal(fila) {
+    estado.fila = Array.isArray(fila) ? fila : [];
+    gravarJson('affiliatesyncFilaAprovadasV1', estado.fila);
+    if (window.GarimpoEnviados) {
+      window.GarimpoEnviados.marcarEnviados(estado.fila
+        .filter(function (i) { return i && i.estado === 'enviada'; })
+        .map(function (i) { return itemProduto(i); }));
+    }
+  }
+  function persistirFila() {
+    salvarFilaLocal(estado.fila);
+    if (window.FilaUsuario) window.FilaUsuario.agendarSalvar(estado.fila);
+  }
+  function salvarFilaAgora() {
+    salvarFilaLocal(estado.fila);
+    if (!window.FilaUsuario) return Promise.resolve(null);
+    return window.FilaUsuario.salvarAgora(estado.fila);
+  }
+  function invalidarRevisao() {
+    estado.previas = [];
+    estado.revisaoChave = '';
+    estado.revisaoErro = '';
+  }
+
+  function botaoNav(pagina) {
+    var contagem = pagina === 'lotes' && estado.fila.length
+      ? '<span class="count">' + estado.fila.length + '</span>' : '';
+    return '<button type="button" class="' +
+      (estado.pagina === pagina ? 'active' : '') + '" data-go="' + pagina +
+      '" title="' + esc(PAGINAS[pagina]) + '">' + ico(pagina) +
+      '<span>' + esc(PAGINAS[pagina]) + '</span>' + contagem + '</button>';
+  }
+  function cabecalho() {
+    var naoLidas = estado.notificacoes.filter(function (n) { return !n.lida; }).length;
+    var inicial = nomeConta().trim().charAt(0).toUpperCase() || 'A';
+    return '<header class="topbar">' +
+      '<div class="crumb"><span>AffiliateSync</span><span aria-hidden="true">›</span>' +
+      '<b>' + esc(PAGINAS[estado.pagina] || estado.pagina) + '</b></div>' +
+      '<div class="mobile-brand"><img src="/icons/logo-vemdescontinhoai.png" alt="">' +
+      '<div><strong>Descontinhos da Babi</strong><small>AffiliateSync</small></div></div>' +
+      '<div class="head-right">' +
+      (estado.homologacao ? '<span class="prototype">Homologação</span>' : '') +
+      '<span class="icon-wrap"><button type="button" class="iconbtn" data-action="notificacoes" ' +
+      'aria-label="Abrir notificações">' + ico('bell') + '</button>' +
+      (naoLidas ? '<span class="badge-dot" aria-label="' + naoLidas +
+        ' não lidas">' + naoLidas + '</span>' : '') + '</span>' +
+      '<button type="button" class="profile" data-action="perfil" aria-label="Abrir perfil">' +
+      '<span class="avatar" aria-hidden="true">' + esc(inicial) + '</span>' +
+      '<span class="profile-name">' + esc(nomeConta()) +
+      '<small>Minha conta</small></span><span class="caret" aria-hidden="true">⌄</span></button>' +
+      '</div></header>';
+  }
+  function barraLateral() {
+    return '<aside class="sidebar" aria-label="Navegação principal">' +
+      '<div class="brand"><img src="/icons/logo-vemdescontinhoai.png" alt="Logo Descontinhos da Babi">' +
+      '<div><strong>Descontinhos da Babi</strong><small>Tecnologia AffiliateSync</small></div></div>' +
+      '<div class="section-label">Operação</div><nav class="nav">' +
+      botaoNav('inicio') + botaoNav('garimpo') + botaoNav('lotes') + '</nav>' +
+      '<div class="section-label">Gestão</div><nav class="nav">' +
+      botaoNav('cupons') + botaoNav('links') + botaoNav('estatisticas') + '</nav>' +
+      '<div class="section-label">Sistema</div><nav class="nav">' +
+      botaoNav('config') +
+      (estado.homologacao ? botaoNav('laboratorio') : '') + '</nav>' +
+      '<div class="side-bottom"><img src="/logo-affiliatesync.png" alt="Logo AffiliateSync">' +
+      '<div><strong>AffiliateSync</strong><small class="muted" style="display:block">' +
+      (estado.homologacao ? 'Homologação' : 'Operação') + '</small></div></div></aside>';
+  }
+  function navegacaoInferior() {
+    function item(pagina, rotulo) {
+      return '<button type="button" class="' +
+        (estado.pagina === pagina ? 'active' : '') + '" data-go="' + pagina + '">' +
+        ico(pagina) + '<span>' + rotulo + '</span></button>';
+    }
+    return '<nav class="bottom" aria-label="Navegação do celular">' +
+      item('inicio', 'Início') + item('garimpo', 'Garimpo') +
+      '<button type="button" class="add" data-action="nova-oferta" ' +
+      'aria-label="Nova oferta">＋</button>' +
+      item('lotes', 'Lotes') + item('mais', 'Mais') + '</nav>';
+  }
+  function paginaMais() {
+    var itens = ['cupons', 'links', 'estatisticas', 'config']
+      .concat(estado.homologacao ? ['laboratorio'] : []);
+    return '<div class="page-head"><div><h1>Mais</h1>' +
+      '<p class="muted">Gestão e sistema</p></div></div>' +
+      '<section class="card menu-card">' + itens.map(function (p) {
+        return '<button type="button" data-go="' + p + '">' + ico(p) +
+          '<span>' + esc(PAGINAS[p]) + '</span></button>';
+      }).join('') + '</section>';
+  }
+  function render() {
+    var app = document.getElementById('app');
+    if (!app) return;
+    app.setAttribute('aria-busy', estado.carregando ? 'true' : 'false');
+    var conteudo;
+    if (estado.carregando) {
+      conteudo = '<section class="card"><h1>Carregando sua operação…</h1>' +
+        '<p class="muted" style="margin-top:8px">Buscando conta, fila e integrações reais.</p></section>';
+    } else if (estado.erroCarga) {
+      conteudo = '<section class="card"><h1>Não foi possível carregar</h1>' +
+        '<p class="muted" style="margin:8px 0 16px">' + esc(estado.erroCarga) + '</p>' +
+        '<button type="button" class="btn primary" data-action="recarregar">Tentar novamente</button></section>';
+    } else if (estado.pagina === 'mais') {
+      conteudo = paginaMais();
+    } else if (paginas[estado.pagina]) {
+      conteudo = paginas[estado.pagina]();
+    } else {
+      conteudo = '<section class="card"><h1>Página indisponível</h1></section>';
+    }
+    app.innerHTML = '<div class="layout">' + barraLateral() +
+      '<div class="main">' + cabecalho() +
+      '<main class="content">' + conteudo +
+      '<p class="footer-note">AffiliateSync · Descontinhos da Babi' +
+      (estado.homologacao ? ' · ambiente de homologação, sem envio real' : '') +
+      '</p></main></div></div>' + navegacaoInferior();
+  }
+  function ir(pagina) {
+    if (!PAGINAS[pagina]) return;
+    if (pagina === 'laboratorio' && !estado.homologacao) {
+      toast('O Laboratório existe somente em homologação.');
+      return;
+    }
+    estado.pagina = pagina;
+    fecharModal();
+    var destinoHash = pagina === 'config' && estado.settingsTab !== 'aparencia'
+      ? '#config/' + estado.settingsTab : '#' + pagina;
+    if (window.location.hash !== destinoHash) {
+      history.replaceState(null, '', destinoHash);
+    }
+    render();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  function aplicarHash() {
+    var bruto = String(window.location.hash || '').replace(/^#/, '');
+    if (!bruto) return;
+    var partes = bruto.split('/');
+    var pagina = partes[0];
+    if (pagina === 'config' && partes[1]) estado.settingsTab = partes[1];
+    if (PAGINAS[pagina] && pagina !== estado.pagina) ir(pagina);
+    else if (pagina === 'config') render();
+  }
+  function abrirModal(titulo, corpo, opcoes) {
+    opcoes = opcoes || {};
+    modalAtual = opcoes;
+    var overlay = document.getElementById('overlay');
+    overlay.innerHTML = '<div class="modal-bg" data-action="fechar-modal-fundo">' +
+      '<section class="modal" role="dialog" aria-modal="true" aria-label="' +
+      esc(titulo) + '"><div class="card-head"><h2>' + esc(titulo) + '</h2>' +
+      '<button type="button" class="iconbtn" data-action="fechar-modal" ' +
+      'aria-label="Fechar">' + ico('close') + '</button></div>' + corpo +
+      (opcoes.acoes ? '<div class="modal-actions">' + opcoes.acoes + '</div>' : '') +
+      '</section></div>';
+    var foco = overlay.querySelector('[autofocus], input, select, textarea, button');
+    if (foco) foco.focus();
+    if (typeof opcoes.aoAbrir === 'function') opcoes.aoAbrir(overlay);
+  }
+  function fecharModal() {
+    var overlay = document.getElementById('overlay');
+    if (overlay) overlay.innerHTML = '';
+    modalAtual = null;
+  }
+  function confirmar(titulo, mensagem, rotuloConfirmar) {
+    return new Promise(function (resolve) {
+      abrirModal(titulo, '<p class="muted">' + esc(mensagem) + '</p>', {
+        acoes: '<button type="button" class="btn secondary" data-confirmar="nao">Cancelar</button>' +
+          '<button type="button" class="btn primary" data-confirmar="sim">' +
+          esc(rotuloConfirmar || 'Confirmar') + '</button>',
+        aoAbrir: function (overlay) {
+          overlay.querySelectorAll('[data-confirmar]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              var sim = b.dataset.confirmar === 'sim';
+              fecharModal();
+              resolve(sim);
+            });
+          });
+        }
+      });
+    });
+  }
+  function aviso(titulo, mensagem) {
+    abrirModal(titulo, '<p class="muted">' + esc(mensagem) + '</p>', {
+      acoes: '<button type="button" class="btn primary" data-action="fechar-modal">Entendi</button>'
+    });
+  }
+  function cabecalhoPagina(titulo, subtitulo, acoesHtml) {
+    return '<div class="page-head"><div><h1>' + esc(titulo) + '</h1>' +
+      (subtitulo ? '<p class="muted">' + esc(subtitulo) + '</p>' : '') +
+      '</div>' + (acoesHtml ? '<div class="row">' + acoesHtml + '</div>' : '') + '</div>';
+  }
+  function abas(itens, atual, acao) {
+    return '<div class="tabs" role="tablist">' + itens.map(function (item) {
+      return '<button type="button" role="tab" aria-selected="' +
+        (item[0] === atual) + '" class="' + (item[0] === atual ? 'active' : '') +
+        '" data-action="' + acao + '" data-valor="' + esc(item[0]) + '">' +
+        esc(item[1]) + '</button>';
+    }).join('') + '</div>';
+  }
+  function metrica(rotulo, valor, detalhe, icone) {
+    return '<section class="card metric">' + ico(icone || 'check') +
+      '<div class="muted">' + esc(rotulo) + '</div><div class="value">' +
+      esc(valor) + '</div><div class="muted">' + esc(detalhe) + '</div></section>';
+  }
+  function statusHtml(texto, tipo) {
+    return '<span class="status ' + esc(tipo || '') + '">' + esc(texto) + '</span>';
+  }
+  function vazio(titulo, texto, acaoHtml) {
+    return '<div class="empty"><h3>' + esc(titulo) + '</h3><p>' + esc(texto) +
+      '</p>' + (acaoHtml || '') + '</div>';
+  }
+  function thumb(p, pequena) {
+    var img = imagemProduto(p);
+    return '<div class="thumb' + (pequena ? ' small' : '') + '">' +
+      (img ? '<img src="' + esc(img) + '" alt="" loading="lazy" ' +
+        'onerror="this.remove()">' : '<span aria-hidden="true">◇</span>') + '</div>';
+  }
+  function copiar(texto, mensagem) {
+    function pronto() { toast(mensagem || 'Copiado.'); }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(texto).then(pronto)
+        .catch(function () { aviso('Copiar', 'Não foi possível copiar automaticamente. Selecione o texto e copie manualmente.'); });
+    }
+    var area = document.createElement('textarea');
+    area.value = texto;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    try { document.execCommand('copy'); pronto(); }
+    catch (e) { aviso('Copiar', 'Não foi possível copiar automaticamente.'); }
+    area.remove();
+    return Promise.resolve();
+  }
+  function baixar(nome, conteudo, tipo) {
+    var blob = new Blob([conteudo], { type: tipo || 'text/plain;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = nome;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+  function escaparCsv(v) {
+    return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  }
+
+  function escolhaModeloSalva() {
+    var bruto = lerPreferencia('affiliatesyncModeloLoteEscolha', '');
+    try { return bruto ? JSON.parse(bruto) : null; } catch (e) { return null; }
+  }
+  function aplicarEscolhaModelo(escolha) {
+    estado.modeloInvalido = false;
+    estado.modeloAviso = '';
+    if (!escolha || escolha.tipo === 'padrao') {
+      estado.escolhaModelo = { tipo: 'padrao' };
+      return;
+    }
+    if (escolha.tipo === 'sem') {
+      estado.escolhaModelo = { tipo: 'sem' };
+      return;
+    }
+    var id = escolha.id || escolha.modeloId;
+    estado.escolhaModelo = { tipo: 'especifico', modeloId: id };
+    if (!estado.modelos.some(function (m) { return m.id === id; })) {
+      estado.modeloInvalido = true;
+      estado.modeloAviso = 'O modelo escolhido não existe mais. Escolha outro ' +
+        'antes de aprovar — nada será substituído em silêncio.';
+    }
+  }
+  function gruposReais() {
+    var lista = [];
+    var vistos = {};
+    function adicionar(g, origem) {
+      if (!g) return;
+      var jid = g.jid || g.id;
+      if (!jid || vistos[jid]) return;
+      vistos[jid] = true;
+      lista.push({
+        jid: jid, nome: g.nome || g.name || g.subject || jid,
+        participantes: g.participantes || g.size || null, origem: origem
+      });
+    }
+    if (ehAdmin()) {
+      estado.grupos.forEach(function (g) { adicionar(g, 'principal'); });
+      if (estado.waStatus && estado.waStatus.grupoJid) {
+        adicionar({ jid: estado.waStatus.grupoJid, nome: estado.waStatus.grupoNome }, 'principal');
+      }
+    } else if (estado.meuWa) {
+      (estado.meuWa.grupos || []).forEach(function (g) { adicionar(g, 'meu'); });
+    }
+    return lista.sort(function (a, b) { return a.nome.localeCompare(b.nome); });
+  }
+  async function carregarTudo() {
+    estado.carregando = true;
+    estado.erroCarga = '';
+    render();
+    var contaResp = await apiOpcional('/api/contas/eu');
+    if (contaResp.__erro) {
+      estado.carregando = false;
+      estado.erroCarga = contaResp.__erro.status === 401
+        ? 'Sua sessão expirou. Faça login novamente.'
+        : 'Não foi possível confirmar sua conta agora.';
+      render();
+      return;
+    }
+    estado.conta = contaResp.conta || contaResp;
+    aplicarAparencia();
+    salvarFilaLocal(lerJson('affiliatesyncFilaAprovadasV1', []));
+    if (window.FilaUsuario) {
+      window.FilaUsuario.iniciar({
+        lerLocal: function () { return lerJson('affiliatesyncFilaAprovadasV1', []); },
+        aplicar: function (fila) {
+          salvarFilaLocal(fila);
+          if (!estado.carregando) render();
+        }
+      });
+    }
+    var pedidos = [
+      apiOpcional('/api/homologacao/status'),
+      apiOpcional('/api/whatsapp-auto/status'),
+      apiOpcional('/api/whatsapp-auto/grupos'),
+      apiOpcional('/api/whatsapp-auto/lote-atual'),
+      apiOpcional('/api/whatsapp-auto/log'),
+      apiOpcional('/api/meu-whatsapp'),
+      apiOpcional('/api/minhas-credenciais'),
+      apiOpcional('/api/shopee/status'),
+      apiOpcional('/api/modelos-mensagens'),
+      apiOpcional('/api/meus-links'),
+      apiOpcional('/api/disparos/bloqueio-global')
+    ];
+    if (ehAdmin()) {
+      pedidos.push(apiOpcional('/api/mercadolivre/oauth/status'));
+      pedidos.push(apiOpcional('/api/contas'));
+    } else {
+      pedidos.push(Promise.resolve(null));
+      pedidos.push(Promise.resolve(null));
+    }
+    var r = await Promise.all(pedidos);
+    estado.homologacao = Boolean(r[0] && !r[0].__erro && r[0].homologacao);
+    estado.waStatus = r[1] && !r[1].__erro ? r[1] : null;
+    estado.grupos = r[2] && !r[2].__erro ? (r[2].grupos || []) : [];
+    estado.gruposErro = r[2] && r[2].__erro ? r[2].__erro.message : '';
+    estado.loteAtual = r[3] && !r[3].__erro ? r[3] : null;
+    estado.log = r[4] && !r[4].__erro ? (r[4].log || []) : [];
+    estado.meuWa = r[5] && !r[5].__erro ? r[5] : null;
+    estado.credenciais = r[6] && !r[6].__erro ? (r[6].status || r[6]) : null;
+    estado.shopeeStatus = r[7] && !r[7].__erro ? r[7] : null;
+    if (r[8] && !r[8].__erro) {
+      estado.modelos = r[8].modelos || [];
+      estado.modelosErro = '';
+    } else {
+      estado.modelos = [];
+      estado.modelosErro = 'Não foi possível carregar os modelos. ' +
+        'Aprovação bloqueada até recarregar — nada será substituído em silêncio.';
+      estado.modeloInvalido = true;
+      estado.modeloAviso = estado.modelosErro;
+    }
+    estado.linksServidor = r[9] && !r[9].__erro ? (r[9].links || []) : [];
+    estado.bloqueioGlobal = r[10] && !r[10].__erro ? Boolean(r[10].bloqueioGlobal) : null;
+    estado.oauthStatus = r[11] && !r[11].__erro ? r[11] : null;
+    estado.contas = r[12] && !r[12].__erro ? (r[12].contas || []) : [];
+    if (!estado.modelosErro) aplicarEscolhaModelo(escolhaModeloSalva());
+    estado.carregando = false;
+    render();
+  }
+  async function atualizarOperacao() {
+    var r = await Promise.all([
+      apiOpcional('/api/whatsapp-auto/status'),
+      apiOpcional('/api/whatsapp-auto/grupos'),
+      apiOpcional('/api/whatsapp-auto/lote-atual'),
+      apiOpcional('/api/whatsapp-auto/log'),
+      apiOpcional('/api/meu-whatsapp')
+    ]);
+    if (r[0] && !r[0].__erro) estado.waStatus = r[0];
+    if (r[1] && !r[1].__erro) { estado.grupos = r[1].grupos || []; estado.gruposErro = ''; }
+    else if (r[1] && r[1].__erro) estado.gruposErro = r[1].__erro.message;
+    if (r[2] && !r[2].__erro) estado.loteAtual = r[2];
+    if (r[3] && !r[3].__erro) estado.log = r[3].log || [];
+    if (r[4] && !r[4].__erro) estado.meuWa = r[4];
+    render();
+  }
+  function abrirNotificacoes() {
+    var lista = estado.notificacoes;
+    abrirModal('Notificações',
+      lista.length ? '<div class="stack">' + lista.map(function (n) {
+        return '<div class="line"><div><h3>' + esc(n.texto) + '</h3>' +
+          '<p class="muted">' + esc(dataHora(n.em)) + '</p></div>' +
+          (n.lida ? '' : statusHtml('Nova', 'pending')) + '</div>';
+      }).join('') + '</div>'
+        : vazio('Nenhuma notificação ainda',
+          'Avisos reais do painel aparecem aqui.'),
+      { acoes: '<button type="button" class="btn primary" data-action="fechar-modal">Fechar</button>' });
+    estado.notificacoes.forEach(function (n) { n.lida = true; });
+    gravarJson('affiliatesyncNotificacoesReaisV1', estado.notificacoes);
+    try { localStorage.setItem('affiliatesync_notificacoes_lidas', '1'); } catch (e) {}
+    setTimeout(render, 0);
+  }
+  function abrirPerfil() {
+    abrirModal('Minha conta',
+      '<div class="stack"><div class="line"><div><h3>' + esc(nomeConta()) +
+      '</h3><p class="muted">@' + esc(loginConta()) + ' · ' +
+      (ehAdmin() ? 'Administrador' : 'Operador') + '</p></div>' +
+      statusHtml(estado.homologacao ? 'Homologação' : 'Operação',
+        estado.homologacao ? 'pending' : 'ok') + '</div>' +
+      '<p class="muted">Descontinhos da Babi · AffiliateSync</p></div>',
+      { acoes: '<button type="button" class="btn secondary" data-action="perfil-config">Configurações</button>' +
+        '<a class="btn danger-btn" href="/logout">Sair</a>' });
+  }
+  document.addEventListener('click', function (e) {
+    var irBtn = e.target.closest && e.target.closest('[data-go]');
+    if (irBtn) { ir(irBtn.dataset.go); return; }
+    var btn = e.target.closest && e.target.closest('[data-action]');
+    if (!btn) return;
+    var acao = btn.dataset.action;
+    if (acao === 'fechar-modal') { fecharModal(); return; }
+    if (acao === 'fechar-modal-fundo' && e.target === btn) { fecharModal(); return; }
+    if (acao === 'notificacoes') { abrirNotificacoes(); return; }
+    if (acao === 'perfil') { abrirPerfil(); return; }
+    if (acao === 'perfil-config') { fecharModal(); ir('config'); return; }
+    if (acao === 'recarregar') { carregarTudo(); return; }
+    if (acoes[acao]) {
+      var resultado = acoes[acao](btn, e);
+      if (resultado && resultado.catch) {
+        resultado.catch(function (erro) {
+          aviso('Não foi possível concluir', erro.message ||
+            'Tente novamente em instantes.');
+        });
+      }
+    }
+  });
+  document.addEventListener('change', function (e) {
+    var campo = e.target.closest && e.target.closest('[data-change]');
+    if (!campo) return;
+    var fn = acoes['change:' + campo.dataset.change];
+    if (fn) {
+      var resultado = fn(campo, e);
+      if (resultado && resultado.catch) {
+        resultado.catch(function (erro) { aviso('Não foi possível concluir', erro.message); });
+      }
+    }
+  });
+  document.addEventListener('input', function (e) {
+    var campo = e.target.closest && e.target.closest('[data-input]');
+    if (!campo) return;
+    var fn = acoes['input:' + campo.dataset.input];
+    if (fn) fn(campo, e);
+  });
+  document.addEventListener('submit', function (e) {
+    var form = e.target.closest && e.target.closest('[data-form]');
+    if (!form) return;
+    e.preventDefault();
+    var fn = acoes['form:' + form.dataset.form];
+    if (fn) {
+      var resultado = fn(form, e);
+      if (resultado && resultado.catch) {
+        resultado.catch(function (erro) { aviso('Não foi possível concluir', erro.message); });
+      }
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') fecharModal();
+  });
+  aplicarAparencia();
+  window.AffiliateSyncApp = {
+    estado: estado, esc: esc, ico: ico, api: api, apiOpcional: apiOpcional,
+    render: render, ir: ir, toast: toast, notificar: notificar,
+    abrirModal: abrirModal, fecharModal: fecharModal, confirmar: confirmar,
+    aviso: aviso, cabecalhoPagina: cabecalhoPagina, abas: abas,
+    metrica: metrica, statusHtml: statusHtml, vazio: vazio, thumb: thumb,
+    copiar: copiar, baixar: baixar, escaparCsv: escaparCsv,
+    lerJson: lerJson, gravarJson: gravarJson, moedaCentavos: moedaCentavos,
+    precoInfo: precoInfo, tituloProduto: tituloProduto,
+    linkProduto: linkProduto, imagemProduto: imagemProduto,
+    marketplaceProduto: marketplaceProduto, nomeMarketplace: nomeMarketplace,
+    itemProduto: itemProduto, chaveItem: chaveItem, aprovada: aprovada,
+    precisaNovaAprovacao: precisaNovaAprovacao, dataHora: dataHora,
+    dataCurta: dataCurta, ehAdmin: ehAdmin, loginConta: loginConta,
+    nomeConta: nomeConta, lerPreferencia: lerPreferencia,
+    gravarPreferencia: gravarPreferencia, aplicarAparencia: aplicarAparencia,
+    persistirFila: persistirFila, salvarFilaAgora: salvarFilaAgora,
+    salvarFilaLocal: salvarFilaLocal, invalidarRevisao: invalidarRevisao,
+    aplicarEscolhaModelo: aplicarEscolhaModelo, gruposReais: gruposReais,
+    carregarTudo: carregarTudo, atualizarOperacao: atualizarOperacao,
+    registrarPagina: registrarPagina, registrarAcoes: registrarAcoes
+  };
+  window.addEventListener('hashchange', aplicarHash);
+  aplicarHash();
+  window.addEventListener('DOMContentLoaded', carregarTudo);
+})();

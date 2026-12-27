@@ -96,22 +96,21 @@ test('alterar modelo depois nao reescreve oferta aprovada', async () => {
   assert.doesNotMatch(validacao.mensagem, /Cabecalho novo/);
 });
 
-test('interface: temas, tipografia, modelos em Configuracoes e seletor em Lotes', () => {
+test('interface integral: temas, tipografia, modelos e seletor em Lotes', () => {
   const raiz = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(raiz, 'public', 'index.html'), 'utf8');
-  const js = fs.readFileSync(path.join(raiz, 'public', 'js', 'os001d-interface.js'), 'utf8');
-  const css = fs.readFileSync(path.join(raiz, 'public', 'css', 'os001d.css'), 'utf8');
-  assert.match(html, /os001d-interface\.js/);
-  assert.match(html, /os001d\.css/);
-  assert.match(html, /__os001dModeloEscolhido/);
+  const js = ['core', 'operacao', 'configuracoes'].map((n) =>
+    fs.readFileSync(path.join(raiz, 'public', 'js', 'app', n + '.js'), 'utf8')).join('\n');
+  const css = fs.readFileSync(path.join(raiz, 'public', 'css', 'prototipo.css'), 'utf8');
+  assert.match(html, /js\/app\/configuracoes\.js/);
+  assert.match(html, /css\/prototipo\.css/);
   for (const tema of ['neon', 'black', 'white']) assert.ok(js.includes("'" + tema + "'"), tema);
   for (const fonte of ['original', 'inter', 'roboto']) assert.ok(js.includes("'" + fonte + "'"), fonte);
-  assert.match(js, /Modelos de Mensagens/);
-  assert.match(js, /Pré-visualização/);
+  assert.match(js, /Modelos de mensagens/);
+  assert.match(js, /Prévia em tempo real/);
   assert.match(js, /Modelo da mensagem/);
-  assert.match(css, /data-theme="white"/);
-  assert.match(css, /data-font="roboto"/);
-  assert.ok(!/os001d-painel|painel-flutuante/.test(css), 'sem caixa flutuante sobre o conteudo');
+  assert.match(css, /data-theme=white]/);
+  assert.match(css, /data-font=roboto]/);
   const migracao = fs.readFileSync(path.join(raiz, 'supabase-os001d-modelos-mensagens.sql'), 'utf8');
   assert.match(migracao, /enable row level security/);
   assert.match(migracao, /revoke all on public\.modelos_mensagens from anon/);

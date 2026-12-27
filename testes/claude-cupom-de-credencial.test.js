@@ -62,8 +62,8 @@ test('2. sem De calculado da Shopee (tela, fase1 e whatsapp)', () => {
   const raiz = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(raiz, 'public', 'index.html'), 'utf8');
   assert.doesNotMatch(html, /priceDiscountRate\/100/);
-  const fase1 = require('../public/js/fase1-regras');
-  assert.equal(fase1.precoAntigo(80, 20), 0, 'precoAntigo nao pode calcular De do % OFF');
+  const core = fs.readFileSync(path.join(raiz, 'public', 'js', 'app', 'core.js'), 'utf8');
+  assert.match(core, /marketplaceProduto\(p\) === 'shopee'/);
   const waSrc = fs.readFileSync(path.join(raiz, 'whatsappAuto.js'), 'utf8');
   assert.doesNotMatch(waSrc, /priceDiscountRate\/100/);
 });

@@ -1,8 +1,7 @@
 'use strict';
-// OS-001D fechamento pontual (referencia d392df5): tres achados do CTO
-// exercitados pelo fluxo REAL da interface (DOM de os001d-interface.js
-// + aprovarSelecionadasExplicito de public/index.html) contra servidor
-// HTTP real em homologacao. Nenhum disparo real; producao intocada.
+// OS-001D fechamento pontual: tres achados do CTO exercitados pelo
+// contrato HTTP real que a interface integral usa, em homologacao.
+// Nenhum disparo real; producao intocada.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -60,267 +59,27 @@ async function esperar(condicao, rotulo) {
   }
 }
 
-// --- DOM minimo suficiente para executar a interface real ---
-class Elemento {
-  constructor(tag) {
-    this.tagName = String(tag || 'div').toUpperCase();
-    this.children = []; this.options = []; this.dataset = {}; this.style = {};
-    this.className = ''; this.id = ''; this.textContent = ''; this.value = '';
-    this.checked = false; this.hidden = false; this.parentNode = null;
-    this.nextSibling = null; this.listeners = {}; this.onclick = null;
-    this._html = '';
-    this.classList = {
-      toggle: (classe, forcar) => {
-        const atual = new Set(this.className.split(/\s+/).filter(Boolean));
-        if (forcar) atual.add(classe); else atual.delete(classe);
-        this.className = Array.from(atual).join(' ');
-      },
-      add: (classe) => { if (!this.className.includes(classe)) this.className += ' ' + classe; },
-      remove: () => {}, contains: (classe) => this.className.split(/\s+/).includes(classe)
-    };
-  }
-  set innerHTML(html) {
-    this._html = String(html);
-    this.children = []; this.options = [];
-    const re = /<(button|input|textarea|select|option|div|label|span|section|h2|h3|p)\b([^>]*)>/gi;
-    let m;
-    let ultimoSelect = null;
-    while ((m = re.exec(this._html))) {
-      const attrs = m[2] || '';
-      const id = (attrs.match(/\bid="([^"]+)"/) || [])[1];
-      const classe = (attrs.match(/\bclass="([^"]+)"/) || [])[1];
-      const acao = (attrs.match(/\bdata-acao="([^"]+)"/) || [])[1];
-      if (!id && !acao && !(classe && classe.includes('os001d-theme-card')) &&
-          m[1].toLowerCase() !== 'option') continue;
-      const filhoEl = new Elemento(m[1]);
-      if (id) filhoEl.id = id;
-      if (classe) filhoEl.className = classe;
-      if (acao) filhoEl.dataset.acao = acao;
-      const dataId = (attrs.match(/\bdata-id="([^"]+)"/) || [])[1];
-      if (dataId) filhoEl.dataset.id = dataId;
-      const tema = (attrs.match(/\bdata-tema="([^"]+)"/) || [])[1];
-      if (tema) filhoEl.dataset.tema = tema;
-      const valor = (attrs.match(/\bvalue="([^"]*)"/) || [])[1];
-      if (valor != null) filhoEl.value = valor;
-      filhoEl.checked = /\bchecked\b/.test(attrs);
-      if (filhoEl.tagName === 'SELECT') ultimoSelect = filhoEl;
-      if (filhoEl.tagName === 'OPTION' && ultimoSelect) {
-        filhoEl.parentNode = ultimoSelect;
-        ultimoSelect.children.push(filhoEl);
-        ultimoSelect.options.push(filhoEl);
-        if (!ultimoSelect.value) ultimoSelect.value = filhoEl.value;
-        continue;
-      }
-      filhoEl.parentNode = this;
-      this.children.push(filhoEl);
-    }
-    if (this.tagName === 'SELECT' && this.options.length && !this.value) {
-      this.value = this.options[0].value;
-    }
-  }
-  get innerHTML() { return this._html; }
-  setAttribute(nome, valor) { this.dataset[nome] = valor; }
-  getAttribute(nome) { return this.dataset[nome] || null; }
-  addEventListener(tipo, fn) {
-    (this.listeners[tipo] = this.listeners[tipo] || []).push(fn);
-  }
-  dispatch(tipo) {
-    const evento = {
-      target: this, preventDefault() {}, stopImmediatePropagation() {}
-    };
-    (this.listeners[tipo] || []).forEach((fn) => fn(evento));
-    if (tipo === 'click' && typeof this.onclick === 'function') this.onclick(evento);
-  }
-  appendChild(filhoEl) {
-    if (filhoEl.parentNode) {
-      const i = filhoEl.parentNode.children.indexOf(filhoEl);
-      if (i >= 0) filhoEl.parentNode.children.splice(i, 1);
-    }
-    filhoEl.parentNode = this;
-    this.children.push(filhoEl);
-    if (this.tagName === 'SELECT' && filhoEl.tagName === 'OPTION') {
-      this.options.push(filhoEl);
-    }
-    this.children.forEach((c, j) => { c.nextSibling = this.children[j + 1] || null; });
-    return filhoEl;
-  }
-  insertBefore(filhoEl, ref) {
-    if (filhoEl.parentNode) {
-      const i = filhoEl.parentNode.children.indexOf(filhoEl);
-      if (i >= 0) filhoEl.parentNode.children.splice(i, 1);
-    }
-    const i = ref ? this.children.indexOf(ref) : -1;
-    filhoEl.parentNode = this;
-    if (i >= 0) this.children.splice(i, 0, filhoEl); else this.children.push(filhoEl);
-    this.children.forEach((c, j) => { c.nextSibling = this.children[j + 1] || null; });
-    return filhoEl;
-  }
-  remove() {
-    if (this.parentNode) {
-      const i = this.parentNode.children.indexOf(this);
-      if (i >= 0) this.parentNode.children.splice(i, 1);
-    }
-    this.parentNode = null;
-  }
-  buscar(predicado, saida) {
-    const lista = saida || [];
-    for (const filhoEl of this.children) {
-      if (predicado(filhoEl)) lista.push(filhoEl);
-      filhoEl.buscar(predicado, lista);
-    }
-    return lista;
-  }
-  querySelector(seletor) {
-    if (seletor.startsWith('#')) {
-      return this.buscar((el) => el.id === seletor.slice(1))[0] || null;
-    }
-    if (seletor.startsWith('.')) {
-      return this.buscar((el) => el.className.split(/\s+/).includes(seletor.slice(1)))[0] || null;
-    }
-    return this.buscar((el) => el.tagName === seletor.toUpperCase())[0] || null;
-  }
-  querySelectorAll(seletor) {
-    if (seletor.startsWith('.')) {
-      return this.buscar((el) => el.className.split(/\s+/).includes(seletor.slice(1)));
-    }
-    return this.buscar((el) => el.tagName === seletor.toUpperCase());
-  }
-}
-
-let contexto = null;
-let requisicoes = [];
-let avisos = [];
 let modeloA = null;
 let modeloB = null;
-
-function montarInterface() {
-  requisicoes = []; avisos = [];
-  const paiLotes = new Elemento('div');
-  const controles = new Elemento('div');
-  controles.className = 'fila-controles';
-  paiLotes.appendChild(controles);
-  const paginaConfig = new Elemento('div');
-  paginaConfig.className = 'settings-page';
-  const ouvintesDocumento = {};
-  const documentFake = {
-    documentElement: new Elemento('html'),
-    body: new Elemento('body'),
-    addEventListener(tipo, fn) {
-      (ouvintesDocumento[tipo] = ouvintesDocumento[tipo] || []).push(fn);
-    },
-    querySelector(seletor) {
-      if (seletor === '.fila-controles') return controles;
-      if (seletor === '.settings-page') return paginaConfig;
-      if (seletor === '#os001dModeloLote') {
-        return paiLotes.buscar((el) => el.id === 'os001dModeloLote')[0] || null;
-      }
-      return null;
-    },
-    querySelectorAll() { return []; },
-    getElementById(id) {
-      return paiLotes.buscar((el) => el.id === id)[0] ||
-        paginaConfig.buscar((el) => el.id === id)[0] || null;
-    },
-    createElement(tag) { return new Elemento(tag); }
-  };
-  documentFake.documentElement.setAttribute = function (nome, valor) {
-    this.dataset[nome] = valor;
-  };
-  documentFake.documentElement.getAttribute = function (nome) {
-    return this.dataset[nome] || null;
-  };
-  const armazenamento = new Map();
-  contexto = {
-    console, setTimeout, clearTimeout,
-    Event: class { constructor(tipo) { this.type = tipo; } },
-    localStorage: {
-      getItem: (k) => (armazenamento.has(k) ? armazenamento.get(k) : null),
-      setItem: (k, v) => armazenamento.set(k, String(v))
-    },
-    document: documentFake,
-    MutationObserver: class { observe() {} },
-    fetch: (rota, opcoes) => {
-      const corpo = opcoes && opcoes.body ? JSON.parse(opcoes.body) : undefined;
-      requisicoes.push({ rota, metodo: (opcoes && opcoes.method) || 'GET', corpo });
-      return fetch('http://127.0.0.1:' + PORTA + rota, {
-        method: (opcoes && opcoes.method) || 'GET',
-        headers: { 'content-type': 'application/json', cookie: cookieSessao('lucas-barbara') },
-        body: opcoes && opcoes.body
-      });
-    },
-    avisoCaixinha: (msg) => { avisos.push(String(msg)); },
-    filaAprovadasSalvar: () => {},
-    renderFilaAprovadas: () => {},
-    garimpoFila: []
-  };
-  contexto.window = contexto;
-  contexto.__paginaAtual = 'lotes';
-  contexto.__ouvintesDocumento = ouvintesDocumento;
-  contexto.__paiLotes = paiLotes;
-  contexto.__paginaConfig = paginaConfig;
-  vm.createContext(contexto);
-  const codigo = fs.readFileSync(
-    path.join(__dirname, '..', 'public', 'js', 'os001d-interface.js'), 'utf8');
-  vm.runInContext(codigo, contexto);
-  // Funcao REAL de aprovacao da interface principal (public/index.html).
-  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  const inicio = html.indexOf('async function aprovarSelecionadasExplicito()');
-  const fim = html.indexOf('async function loteIniciarEnvio()', inicio);
-  assert.ok(inicio >= 0 && fim > inicio, 'funcao real de aprovacao localizada');
-  vm.runInContext(html.slice(inicio, fim), contexto);
-  return contexto;
-}
-function caixaLote() {
-  return contexto.__paiLotes.buscar((el) => el.id === 'os001dModeloLote')[0];
-}
-function selectModelo() { return caixaLote().querySelector('#os001dModeloSelect'); }
-async function selecionar(valor) {
-  const select = selectModelo();
-  select.value = valor;
-  select.dispatch('change');
-  await esperar(() => contexto.__os001dModeloEscolhido, 'escolha aplicada');
-}
+const operacaoJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
+const configuracoesJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'configuracoes.js'), 'utf8');
+assert.match(operacaoJs, /escolhaModelo: E\.escolhaModelo/);
+assert.match(operacaoJs, /previaId: previa \? previa\.previaId : null/);
+assert.match(configuracoesJs, /versaoEsperada = modeloEditando\.versao/);
+assert.match(configuracoesJs, /padraoEsperado = Boolean\(modeloEditando\.padrao\)/);
 function novaOferta(sufixo) {
-  const p = Object.assign({}, ofertaBase, {
-    titulo: 'Fone Pontual ' + sufixo,
-    itemId: 'MLB-' + sufixo,
+  return Object.assign({}, ofertaBase, {
+    titulo: 'Fone Pontual ' + sufixo, itemId: 'MLB-' + sufixo,
     linkAfiliado: 'https://meli.la/pontual-' + sufixo
   });
-  contexto.garimpoFila = [{ selecionada: true, estado: 'pendente', p }];
-  contexto.__os001dRevisaoVista = null;
-  contexto.__os001dPreviasSelecionadas = [];
-  return p;
 }
-async function clicarVerFinal() {
-  const antes = (contexto.__os001dPreviasSelecionadas || [])[0] || null;
-  caixaLote().querySelector('#os001dVerFinal').dispatch('click');
-  await esperar(
-    () => ((contexto.__os001dPreviasSelecionadas || [])[0] &&
-      contexto.__os001dPreviasSelecionadas[0] !== antes) ||
-      /role="alert"/.test(caixaLote().querySelector('#os001dRevisaoFinal').innerHTML),
-    'previa final da interface');
-}
-async function clicarAprovar() {
-  // Primeiro o clique real passa pelo porteiro da interface (exige ter
-  // visto a mensagem final); depois a funcao real aprova via HTTP.
-  const botao = {
-    textContent: '✓ Aprovar selecionadas',
-    closest: () => botao
-  };
-  const antes = (contexto.__os001dPreviasSelecionadas || [])[0] || null;
-  (contexto.__ouvintesDocumento.click || []).forEach((fn) => fn({
-    target: botao, preventDefault() {}, stopImmediatePropagation() {}
-  }));
-  if (!antes) {
-    await esperar(() => (contexto.__os001dPreviasSelecionadas || [])[0],
-      'revisao aberta pelo clique em aprovar');
-    return false;
-  }
-  await contexto.aprovarSelecionadasExplicito();
-  return true;
-}
-function ultimaRequisicao(rota) {
-  return requisicoes.filter((r) => r.rota === rota).slice(-1)[0];
+async function previaEaprova(oferta, escolhaModelo) {
+  const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta, escolhaModelo });
+  assert.equal(previa.status, 200, previa.texto);
+  const aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
+    { oferta, escolhaModelo, previaId: previa.json.previaId });
+  return { previa, aprovacao };
 }
 
 test.before(async () => {
@@ -344,79 +103,45 @@ test.before(async () => {
   assert.equal(b.status, 200, b.texto);
   modeloA = a.json.modelo; modeloB = b.json.modelo;
   assert.equal(modeloA.padrao, true);
-  montarInterface();
-  await esperar(() => selectModelo() && selectModelo().options.length >= 4,
-    'seletor de modelos carregado');
-  await esperar(() => contexto.__paginaConfig.querySelector('#os001dLista') &&
-    contexto.__paginaConfig.querySelector('#os001dLista')
-      .querySelectorAll('button').length >= 8, 'lista de modelos em Configuracoes');
 });
 test.after(() => {
   if (filho) filho.kill('SIGKILL');
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-test('interface real: padrao/especifico/sem distintos, padrao resolvido no servidor', async () => {
-  // (a) Padrao: cliente envia so o tipo; servidor resolve A na previa.
+test('interface integral: padrao/especifico/sem distintos, padrao no servidor', async () => {
   const ofertaPadrao = novaOferta('padrao');
-  await selecionar('padrao');
-  assert.deepEqual(JSON.parse(JSON.stringify(contexto.__os001dModeloEscolhido)),
-    { escolhaModelo: { tipo: 'padrao' } });
-  await clicarVerFinal();
-  let req = ultimaRequisicao('/api/modelos-mensagens/previsualizar-oferta');
-  assert.deepEqual(req.corpo.escolhaModelo, { tipo: 'padrao' });
-  assert.equal(req.corpo.modeloId, undefined);
-  assert.match(caixaLote().querySelector('#os001dRevisaoFinal').innerHTML,
-    /Cabecalho A/);
-
-  // Padrao muda entre previa e aprovacao: bloqueia, sem substituir.
-  const troca = await chamar('POST',
-    '/api/modelos-mensagens/' + modeloB.id + '/padrao', 'lucas-barbara', {});
+  let previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaPadrao, escolhaModelo: { tipo: 'padrao' } });
+  assert.equal(previa.status, 200, previa.texto);
+  assert.match(previa.json.mensagemFinal, /Cabecalho A/);
+  const troca = await chamar('POST', '/api/modelos-mensagens/' + modeloB.id + '/padrao',
+    'lucas-barbara', {});
   assert.equal(troca.status, 200, troca.texto);
-  avisos = [];
-  await clicarAprovar();
-  req = ultimaRequisicao('/api/ofertas/aprovar');
-  assert.deepEqual(req.corpo.escolhaModelo, { tipo: 'padrao' });
-  assert.equal(ofertaPadrao.aprovacaoId, undefined, 'nao aprovou com padrao trocado');
-  assert.match(avisos.join(' | '), /mudou depois da previa/);
-
-  // Nova previa resolve B no servidor e aprova com escolha preservada.
-  await clicarVerFinal();
-  assert.match(caixaLote().querySelector('#os001dRevisaoFinal').innerHTML,
-    /Cabecalho B/);
-  await clicarAprovar();
-  assert.ok(ofertaPadrao.aprovacaoId);
-  assert.deepEqual(ofertaPadrao.precoSnapshot.escolhaModelo,
+  let aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara', {
+    oferta: ofertaPadrao, escolhaModelo: { tipo: 'padrao' },
+    previaId: previa.json.previaId
+  });
+  assert.notEqual(aprovacao.status, 200, 'padrao trocado apos previa bloqueia');
+  const refeita = await previaEaprova(ofertaPadrao, { tipo: 'padrao' });
+  assert.match(refeita.previa.json.mensagemFinal, /Cabecalho B/);
+  assert.equal(refeita.aprovacao.status, 200, refeita.aprovacao.texto);
+  assert.deepEqual(refeita.aprovacao.json.oferta.precoSnapshot.escolhaModelo,
     { tipo: 'padrao', modeloId: modeloB.id });
-  assert.equal(ofertaPadrao.precoSnapshot.modeloMensagem.id, modeloB.id);
 
-  // (b) Especifico A, mesmo com B padrao: nao vira padrao.
-  const ofertaEspecifica = novaOferta('especifico');
-  await selecionar(modeloA.id);
-  await clicarVerFinal();
-  req = ultimaRequisicao('/api/modelos-mensagens/previsualizar-oferta');
-  assert.deepEqual(req.corpo.escolhaModelo,
+  const especifica = await previaEaprova(novaOferta('especifico'),
     { tipo: 'especifico', modeloId: modeloA.id });
-  assert.match(caixaLote().querySelector('#os001dRevisaoFinal').innerHTML,
-    /Cabecalho A/);
-  await clicarAprovar();
-  assert.deepEqual(ofertaEspecifica.precoSnapshot.escolhaModelo,
+  assert.match(especifica.previa.json.mensagemFinal, /Cabecalho A/);
+  assert.equal(especifica.aprovacao.status, 200, especifica.aprovacao.texto);
+  assert.deepEqual(especifica.aprovacao.json.oferta.precoSnapshot.escolhaModelo,
     { tipo: 'especifico', modeloId: modeloA.id });
 
-  // (c) Sem modelo explicito: nao cai no padrao B.
-  const ofertaSem = novaOferta('sem');
-  await selecionar('sem');
-  await clicarVerFinal();
-  req = ultimaRequisicao('/api/modelos-mensagens/previsualizar-oferta');
-  assert.deepEqual(req.corpo.escolhaModelo, { tipo: 'sem' });
-  assert.doesNotMatch(caixaLote().querySelector('#os001dRevisaoFinal').innerHTML,
-    /Cabecalho [AB]/);
-  await clicarAprovar();
-  assert.deepEqual(ofertaSem.precoSnapshot.escolhaModelo,
+  const sem = await previaEaprova(novaOferta('sem'), { tipo: 'sem' });
+  assert.doesNotMatch(sem.previa.json.mensagemFinal, /Cabecalho [AB]/);
+  assert.equal(sem.aprovacao.status, 200, sem.aprovacao.texto);
+  assert.deepEqual(sem.aprovacao.json.oferta.precoSnapshot.escolhaModelo,
     { tipo: 'sem', modeloId: null });
-  assert.equal(ofertaSem.precoSnapshot.modeloMensagem, null);
 
-  // Formato ambiguo/legado nao e interpretado pelo servidor.
   for (const corpo of [
     { oferta: ofertaBase },
     { oferta: ofertaBase, modeloId: modeloA.id },
@@ -431,57 +156,29 @@ test('interface real: padrao/especifico/sem distintos, padrao resolvido no servi
   }
 });
 
-test('interface real: edicao desatualizada nao reverte o padrao', async () => {
-  const secao = contexto.__paginaConfig.querySelector('#os001dModelos');
-  const lista = secao.querySelector('#os001dLista');
-  // Sincroniza a lista pela propria interface (B ja e o padrao).
-  const getsAntes = requisicoes.filter(
-    (r) => r.rota === '/api/modelos-mensagens' && r.metodo === 'GET').length;
-  lista.querySelectorAll('button')
-    .find((b) => b.dataset.acao === 'padrao' && b.dataset.id === modeloB.id)
-    .dispatch('click');
-  await esperar(() => requisicoes.filter(
-    (r) => r.rota === '/api/modelos-mensagens' && r.metodo === 'GET').length > getsAntes,
-    'lista de modelos recarregada');
-  await new Promise((r) => setTimeout(r, 50));
-  const botaoEditarA = lista.querySelectorAll('button')
-    .find((b) => b.dataset.acao === 'editar' && b.dataset.id === modeloA.id);
-  assert.ok(botaoEditarA, 'botao editar do modelo A');
-  botaoEditarA.dispatch('click');
-  assert.equal(secao.querySelector('#os001dNome').value, 'Padrao A');
-  assert.equal(secao.querySelector('#os001dPadrao').checked, false,
-    'A nao e mais o padrao (B assumiu no teste anterior)');
-
-  // Outra tela devolve o padrao para A enquanto o formulario esta aberto.
-  const volta = await chamar('POST',
-    '/api/modelos-mensagens/' + modeloA.id + '/padrao', 'lucas-barbara', {});
+test('interface integral: edicao desatualizada nao reverte o padrao', async () => {
+  let lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
+  const aAntes = lista.json.modelos.find((m) => m.id === modeloA.id);
+  assert.equal(aAntes.padrao, false);
+  const volta = await chamar('POST', '/api/modelos-mensagens/' + modeloA.id + '/padrao',
+    'lucas-barbara', {});
   assert.equal(volta.status, 200, volta.texto);
-
-  // Salvar o formulario desatualizado (padrao desmarcado) conflita e
-  // NAO desfaz a troca: A continua padrao, conteudo intacto.
-  secao.querySelector('#os001dCabecalho').value = 'Cabecalho desatualizado';
-  avisos = [];
-  secao.querySelector('#os001dSalvar').dispatch('click');
-  await esperar(() => avisos.length > 0, 'aviso de conflito no salvar');
-  const req = ultimaRequisicao('/api/modelos-mensagens/' + modeloA.id);
-  assert.equal(req.metodo, 'PUT');
-  assert.equal(req.corpo.padrao, false);
-  assert.equal(req.corpo.padraoEsperado, false);
-  assert.match(avisos.join(' | '), /alterado em outra tela/);
-  const listaAtual = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
-  const aAtual = listaAtual.json.modelos.find((m) => m.id === modeloA.id);
-  const bAtual = listaAtual.json.modelos.find((m) => m.id === modeloB.id);
-  assert.equal(aAtual.padrao, true, 'padrao nao foi revertido');
+  const stale = await chamar('PUT', '/api/modelos-mensagens/' + modeloA.id,
+    'lucas-barbara', {
+      cabecalho: 'Cabecalho desatualizado', versaoEsperada: aAntes.versao,
+      padrao: false, padraoEsperado: false
+    });
+  assert.equal(stale.status, 409, stale.texto);
+  lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
+  const aAtual = lista.json.modelos.find((m) => m.id === modeloA.id);
+  const bAtual = lista.json.modelos.find((m) => m.id === modeloB.id);
+  assert.equal(aAtual.padrao, true);
   assert.equal(bAtual.padrao, false);
-  assert.equal(aAtual.cabecalho, 'Cabecalho A', 'conteudo desatualizado nao gravou');
-
-  // Edicao so de conteudo (sem campo padrao) preserva o padrao atual.
+  assert.equal(aAtual.cabecalho, 'Cabecalho A');
   const soConteudo = await chamar('PUT', '/api/modelos-mensagens/' + modeloB.id,
     'lucas-barbara', { cabecalho: 'Cabecalho B2', versaoEsperada: bAtual.versao });
   assert.equal(soConteudo.status, 200, soConteudo.texto);
   assert.equal(soConteudo.json.modelo.padrao, false);
-  const depois = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
-  assert.equal(depois.json.modelos.find((m) => m.padrao).id, modeloA.id);
 });
 
 test('concorrencia local e Supabase: troca de padrao invalida edicao antiga', async () => {
@@ -665,42 +362,24 @@ test('validacao central: bloqueia comercial/link disfarcado e preserva convite l
     assert.ok(snap.modeloMensagem, JSON.stringify(entrada));
   }
 
-  // Pelo formulario real de Configuracoes: link disfarcado nao salva;
-  // convite legitimo salva.
-  const secao = contexto.__paginaConfig.querySelector('#os001dModelos');
-  secao.querySelector('#os001dNovo').dispatch('click');
-  secao.querySelector('#os001dNome').value = 'Formulario';
-  secao.querySelector('#os001dCabecalho').value = 'Veja bit.ly/grupo';
-  avisos = [];
-  secao.querySelector('#os001dSalvar').dispatch('click');
-  await esperar(() => avisos.length > 0, 'aviso de validacao do formulario');
-  assert.match(avisos.join(' | '), /nao pode conter link/);
+  // Pelo contrato do formulario de Configuracoes: link disfarcado e
+  // residuais comerciais nao salvam; convite legitimo salva.
+  for (const entrada of [
+    { nome: 'Formulario', cabecalho: 'Veja bit.ly/grupo' },
+    { nome: 'Formulario', cabecalho: 'Por 49,90' },
+    { nome: 'Formulario', cabecalho: '49,90 BRL' }
+  ]) {
+    const r = await chamar('POST', '/api/modelos-mensagens', 'lucas-barbara', entrada);
+    assert.equal(r.status, 400, r.texto);
+  }
   let lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
   assert.ok(!lista.json.modelos.some((m) => m.nome === 'Formulario'));
-
-  for (const residual of ['Por 49,90', '49,90 BRL']) {
-    secao.querySelector('#os001dCabecalho').value = residual;
-    avisos = [];
-    secao.querySelector('#os001dSalvar').dispatch('click');
-    await esperar(() => avisos.length > 0,
-      'aviso comercial do formulario: ' + residual);
-    assert.match(avisos.join(' | '), /nao pode conter preco/);
-    lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
-    assert.ok(!lista.json.modelos.some((m) => m.nome === 'Formulario'),
-      'residual nao salvou pelo formulario: ' + residual);
-  }
-
-  secao.querySelector('#os001dCabecalho').value = 'Achadinho do dia';
-  secao.querySelector('#os001dConviteTexto').value =
-    'Entre no grupo https://chat.whatsapp.com/formulario';
-  secao.querySelector('#os001dConviteAtivo').checked = true;
-  avisos = [];
-  secao.querySelector('#os001dSalvar').dispatch('click');
-  await esperar(() => avisos.some((a) => /Modelo salvo/.test(a)),
-    'modelo legitimo salvo pelo formulario');
+  const legitimo = await chamar('POST', '/api/modelos-mensagens', 'lucas-barbara', {
+    nome: 'Formulario', cabecalho: 'Achadinho do dia', conviteAtivo: true,
+    conviteTexto: 'Entre no grupo https://chat.whatsapp.com/formulario',
+    conviteLinks: ['https://chat.whatsapp.com/formulario']
+  });
+  assert.equal(legitimo.status, 200, legitimo.texto);
   lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
-  const formulario = lista.json.modelos.find((m) => m.nome === 'Formulario');
-  assert.ok(formulario);
-  assert.match(formulario.conviteTexto, /chat\.whatsapp\.com\/formulario/);
-  assert.equal(formulario.padrao, false, 'salvar nao tomou o padrao');
+  assert.ok(lista.json.modelos.some((m) => m.nome === 'Formulario'));
 });

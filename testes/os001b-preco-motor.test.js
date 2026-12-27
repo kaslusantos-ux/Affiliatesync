@@ -156,10 +156,9 @@ test('contadores Lotes: total presente, nunca undefined', () => {
   for (const campo of ['total', 'enviadas', 'pendentes', 'erros']) {
     assert.equal(typeof resumo[campo], 'number', campo);
   }
-  const front = fs.readFileSync('public/js/lote-status.js', 'utf8');
-  assert.match(front, /totalSelecionado/);
-  assert.match(front, /contadorDiario/);
-  assert.doesNotMatch(front, /st\.contadorHoje\|\|0/);
+  const front = fs.readFileSync('public/js/app/operacao.js', 'utf8');
+  assert.match(front, /selecionada\(s\)/);
+  assert.match(front, /Restantes hoje/);
 });
 
 test('simulacao da fila selecionada: valida pula, invalida nao para', async () => {

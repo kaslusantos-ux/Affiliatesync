@@ -15,12 +15,12 @@ const ambiente = require('../ambienteHomologacao');
 const server = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
 const waAuto = fs.readFileSync(path.join(__dirname, '..', 'whatsappAuto.js'), 'utf8');
 const waUsuario = fs.readFileSync(path.join(__dirname, '..', 'whatsappUsuario.js'), 'utf8');
-const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
 
 test('salvar fila nao aprova; aprovacao somente explicita', () => {
   const put = server.slice(server.indexOf("app.put('/api/whatsapp-auto/fila'"), server.indexOf("app.post('/api/ofertas/aprovar'"));
   assert.ok(!put.includes('registrarAprovacaoServidor'), 'PUT fila nao pode aprovar');
-  assert.ok(html.includes('aprovarSelecionadasExplicito'));
+  assert.ok(html.includes('aprovarSelecionadas'));
   assert.ok(html.includes('Aprovar selecionadas'));
 });
 
