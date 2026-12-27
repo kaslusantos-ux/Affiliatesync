@@ -41,8 +41,10 @@ function aplicarFaixa(p) {
   const cent = (v) => { const c = motor.parseCentavos(v); return c == null ? 0 : c / 100; };
   const mn = cent(p.priceMin ?? p.precoMin ?? p.price_min ?? p.preco_minimo);
   const mx = cent(p.priceMax ?? p.precoMax ?? p.price_max ?? p.preco_maximo);
-  if (mn > 0 && mx > mn && !(p.variacaoId || p.modelId)) {
-    // [faixa-pr30] sem De: faixa sem variacao comprovada = A partir de
+  if (mn > 0 && mx > mn && !(p.variacaoId || p.modelId) &&
+      !(p.fonteDe && Number(p.precoOriginal) > mn)) {
+    // [faixa-pr30] sem De: faixa sem variacao comprovada = A partir de.
+    // Com De estruturado comprovado (Shopee Luxor), preco unico manda.
     p.faixaPreco = true;
     p.tipoPreco = 'a_partir_de';
     p.preco = mn;
@@ -81,7 +83,51 @@ function norm(p, plat) {
       p.precoOriginal != null ? p.precoOriginal
         : p.precoAntigo != null ? p.precoAntigo
         : p.original_price != null ? p.original_price : p.precoDe);
-  const original = originalCentavosNorm != null ? originalCentavosNorm / 100 : 0;
+  let original = originalCentavosNorm != null ? originalCentavosNorm / 100 : 0;
+  // Shopee (RO-001): priceDiscountRate e o desconto oficial do mesmo
+  // anuncio; campos originais estruturados (priceBeforeDiscount e
+  // variantes) sao o De. priceMax>priceMin com desconto conferindo
+  // e sem faixa original separada e De da variacao mais barata, nao
+  // faixa (Bolsa Luxor 22,99/75,00/69%). Sem prova, nada e deduzido:
+  // preco unico sem De ganha Por+% oficial; faixa real mantem
+  // "A partir de"; sem desconto, sem De e sem %.
+  let shopeeDe = null, shopeePct = null, shopeeFaixaReal = null;
+  if (plat === 'shopee') {
+    const centShopee = (v) => motor.parseCentavos(v);
+    const minC = centShopee(p.priceMin ?? p.precoMin);
+    const maxC = centShopee(p.priceMax ?? p.precoMax);
+    const precoC = precoCentavosNorm;
+    const taxaBruta = Number(p.priceDiscountRate != null ? p.priceDiscountRate
+      : (p.percentualOff != null ? p.percentualOff : 0));
+    const taxa = taxaBruta > 0 && taxaBruta <= 1 ? taxaBruta * 100 : taxaBruta;
+    if (taxa > 0 && taxa < 100) shopeePct = Math.floor(taxa);
+    const origCampos = [p.priceBeforeDiscount, p.originalPrice,
+      p.priceOriginal, p.precoOriginal, p.precoAntigo]
+      .map(centShopee).find((v) => v != null && precoC != null && v > precoC);
+    const minAntes = centShopee(p.priceMinBeforeDiscount);
+    const maxAntes = centShopee(p.priceMaxBeforeDiscount);
+    const temFaixaOriginal = minAntes != null || maxAntes != null;
+    if (origCampos != null) shopeeDe = origCampos / 100;
+    else if (minAntes != null && maxAntes != null && minAntes === maxAntes &&
+        precoC != null && minAntes > precoC) shopeeDe = minAntes / 100;
+    else if (minC != null && maxC != null && maxC > minC && !temFaixaOriginal &&
+        shopeePct != null &&
+        Math.floor(((maxC - minC) * 100) / maxC) === shopeePct &&
+        (precoC == null || precoC === minC) && p.itemId && p.shopId) {
+      shopeeDe = maxC / 100;
+    }
+    if (shopeeDe != null) {
+      original = shopeeDe;
+      shopeeFaixaReal = false;
+    } else if (minC != null && maxC != null && maxC > minC) {
+      shopeeFaixaReal = true;
+    } else {
+      shopeeFaixaReal = false;
+    }
+    if (shopeeDe != null && shopeePct == null && precoC != null) {
+      shopeePct = Math.floor(((shopeeDe * 100 - precoC) * 100) / (shopeeDe * 100));
+    }
+  }
   // Link de afiliado comprovado manda; na Shopee offerLink e o
   // link da conta e productLink e apenas a pagina do anuncio.
   let link = plat === 'shopee'
@@ -118,14 +164,20 @@ function norm(p, plat) {
       (original > preco || p.fonteDe || p.precoOriginalFonte)
       ? original : null,
     fonteDe: p.fonteDe || p.precoOriginalFonte ||
+      (plat === 'shopee' && shopeeDe != null && p.itemId && p.shopId
+        ? 'shopee-api-item-exato' : null) ||
       (plat === 'mercadolivre' && /^MLB\d{6,}$/i.test(String(p.itemId || '')) &&
         original > preco ? 'hub-ml-item-exato' : null),
     deVariacaoId: p.deVariacaoId || null,
     // Percentual so com fonte/semantica comprovada; nunca da taxa crua.
-    priceDiscountRate: (p.percentualOff && p.fontePercentual) ? Number(p.percentualOff) : 0,
-    percentualOff: p.percentualOff != null ? Number(p.percentualOff) : null,
-    percentualComprovado: p.percentualComprovado === true && Boolean(p.fontePercentual),
-    fontePercentual: p.fontePercentual || null,
+    priceDiscountRate: plat === 'shopee' && shopeePct != null ? shopeePct
+      : ((p.percentualOff && p.fontePercentual) ? Number(p.percentualOff) : 0),
+    percentualOff: plat === 'shopee' && shopeePct != null ? shopeePct
+      : (p.percentualOff != null ? Number(p.percentualOff) : null),
+    percentualComprovado: (plat === 'shopee' && shopeePct != null) ||
+      (p.percentualComprovado === true && Boolean(p.fontePercentual)),
+    fontePercentual: p.fontePercentual ||
+      (plat === 'shopee' && shopeePct != null ? 'shopee-api' : null),
     productLink: p.productLink || p.permalink || p.urlOriginal || link,
     offerLink: p.offerLink || null,
     urlOriginal: p.urlOriginal || p.permalink || p.productLink || null,
@@ -157,8 +209,13 @@ function norm(p, plat) {
     vendedor: p.vendedor || p.seller || null,
     variacaoId: p.variacaoId || null,
     modelId: p.modelId || null,
-    priceMin: motor.parseCentavos(p.priceMin ?? p.precoMin) != null ? motor.parseCentavos(p.priceMin ?? p.precoMin) / 100 : null,
-    priceMax: motor.parseCentavos(p.priceMax ?? p.precoMax) != null ? motor.parseCentavos(p.priceMax ?? p.precoMax) / 100 : null,
+    priceMin: plat === 'shopee' && shopeeFaixaReal === false && preco > 0 ? preco
+      : (motor.parseCentavos(p.priceMin ?? p.precoMin) != null ? motor.parseCentavos(p.priceMin ?? p.precoMin) / 100 : null),
+    priceMax: plat === 'shopee' && shopeeFaixaReal === false && preco > 0 ? preco
+      : (motor.parseCentavos(p.priceMax ?? p.precoMax) != null ? motor.parseCentavos(p.priceMax ?? p.precoMax) / 100 : null),
+    priceBeforeDiscount: p.priceBeforeDiscount != null ? p.priceBeforeDiscount : null,
+    priceMinBeforeDiscount: p.priceMinBeforeDiscount != null ? p.priceMinBeforeDiscount : null,
+    priceMaxBeforeDiscount: p.priceMaxBeforeDiscount != null ? p.priceMaxBeforeDiscount : null,
     condicaoPagamento: p.condicaoPagamento || null,
     precoAlternativo: p.precoAlternativo != null && motor.parseCentavos(p.precoAlternativo) != null ? motor.parseCentavos(p.precoAlternativo) / 100 : null,
     parcelas: p.parcelas || null,
@@ -399,6 +456,14 @@ function propostaComLinkShopee(ofertaCliente, shortLink, origem, identidade) {
       imageUrl: o.imagem || o.imageUrl || '',
       itemId: identidade.itemId, shopId: identidade.shopId,
       variacaoId: o.variacaoId || o.modelId || null,
+      priceDiscountRate: o.priceDiscountRate,
+      percentualOff: o.percentualOff, fontePercentual: o.fontePercentual,
+      precoOriginal: o.precoOriginal, precoAntigo: o.precoAntigo,
+      fonteDe: o.fonteDe,
+      priceBeforeDiscount: o.priceBeforeDiscount,
+      priceMinBeforeDiscount: o.priceMinBeforeDiscount,
+      priceMaxBeforeDiscount: o.priceMaxBeforeDiscount,
+      shopName: o.shopName || o.loja || null,
       offerLink: shortLink,
       productLink: origem || null
     }, 'shopee');

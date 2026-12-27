@@ -23,9 +23,30 @@ function snapshotAtualShopee(oferta, resultado) {
     shopId: evidencia.shopId || resultado.shopId || null,
     precoMin: evidencia.priceMin != null ? evidencia.priceMin : resultado.precoAtualMin,
     precoMax: evidencia.priceMax != null ? evidencia.priceMax : resultado.precoAtualMax,
-    preco: evidencia.priceMin != null ? evidencia.priceMin : resultado.precoAtualMin,
-    // priceDiscountRate da Shopee sem semantica comprovada nao vira
-    // percentual afirmado: omitido ate prova da plataforma.
+    preco: evidencia.price != null ? evidencia.price
+      : (evidencia.priceMin != null ? evidencia.priceMin : resultado.precoAtualMin),
+    // Desconto/original reconfirmados NESTA consulta entram com a
+    // mesma interpretacao do Garimpo (motor): De so com campo
+    // original estruturado ou priceMax conferindo com o desconto
+    // oficial; percentual oficial sem De fabricado.
+    priceDiscountRate: evidencia.priceDiscountRate != null
+      ? evidencia.priceDiscountRate : null,
+    percentualOff: evidencia.priceDiscountRate != null
+      ? evidencia.priceDiscountRate : null,
+    fontePercentual: evidencia.priceDiscountRate != null ? 'shopee-api' : null,
+    priceBeforeDiscount: evidencia.priceBeforeDiscount != null
+      ? evidencia.priceBeforeDiscount : null,
+    priceMinBeforeDiscount: evidencia.priceMinBeforeDiscount != null
+      ? evidencia.priceMinBeforeDiscount : null,
+    priceMaxBeforeDiscount: evidencia.priceMaxBeforeDiscount != null
+      ? evidencia.priceMaxBeforeDiscount : null,
+    precoOriginal: evidencia.originalPrice != null
+      ? evidencia.originalPrice : null,
+    fonteDe: (evidencia.priceBeforeDiscount != null ||
+      evidencia.originalPrice != null ||
+      (evidencia.priceMinBeforeDiscount != null &&
+       evidencia.priceMinBeforeDiscount === evidencia.priceMaxBeforeDiscount))
+      ? 'shopee-api-item-exato' : null,
     imagem: evidencia.imageUrl || null,
     fontePreco: 'shopee-api-reconfirmacao',
     consultadoEm: new Date().toISOString(),

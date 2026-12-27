@@ -107,7 +107,7 @@ test('2 Shopee: cupom/Pix/percentual antigos nao sao prova atual', async () => {
   const rPct = await verificar(comPct);
   assert.equal(rPct.ok, false);
   assert.ok(rPct.divergencias.includes('percentual_off'), JSON.stringify(rPct));
-  assert.equal(rPct.snapshotAtual.percentualOff, null); // priceDiscountRate sem semantica comprovada: omitido (OS-001D)
+  assert.equal(rPct.snapshotAtual.percentualOff, 20); // CTO RO-001: priceDiscountRate e o desconto oficial do mesmo anuncio; divergente do aprovado bloqueia
   // Oferta limpa com preco/identidade reconfirmados: confirma, e a
   // evidencia nao carrega nenhuma condicao herdada.
   const limpa = await aprovada();

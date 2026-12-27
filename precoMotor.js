@@ -116,24 +116,30 @@ function marketplaceDaOferta(oferta, link) {
 // De comprovado: somente fonte estruturada conhecida, do mesmo
 // anuncio (identidade presente) e, quando a fonte declara variacao,
 // da mesma variacao. Ser ML, ter link meli.la, texto da mensagem ou
-// uma flag/fonte qualquer do cliente nao comprova De. Shopee nunca
-// exibe De nesta etapa (sem fonte estruturada aprovada).
+// uma flag/fonte qualquer do cliente nao comprova De. Shopee so
+// exibe De com campo original estruturado da API do mesmo
+// item/loja (fonte shopee-api-item-exato); percentual sozinho nunca
+// deduz De, e nem toda oferta Shopee ganha De.
 const FONTES_DE_ESTRUTURADAS = new Set([
   'pagina-ml-bloco', 'json-ml-bloco', 'api-ml-item', 'hub-ml-card',
   'hub-ml-item-exato', 'hub-ml-cookie-item-exato', 'hub-ml-titulo-exato',
   'oauth-ml-item-exato', 'oauth-ml-multiget-exato',
   'oauth-ml-busca-item-exato', 'oauth-ml-catalogo-exato',
-  'oauth-ml-catalogo-oferta-exata'
+  'oauth-ml-catalogo-oferta-exata', 'shopee-api-item-exato'
 ]);
 function fonteEstruturadaValida(fonte) {
   return FONTES_DE_ESTRUTURADAS.has(String(fonte || '').trim().toLowerCase());
 }
 function deComprovado(oferta, marketplace) {
-  if (marketplace !== 'mercadolivre') return false;
   const fonte = primeiro(oferta, ['fonteDe', 'precoOriginalFonte', 'deFonte', 'fontePrecoOriginal']);
   if (!fonteEstruturadaValida(fonte)) return false;
   const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio']);
-  if (!anuncioId || !/^MLB\d+$/i.test(String(anuncioId).replace('-', ''))) return false;
+  if (marketplace === 'shopee') {
+    if (String(fonte || '').trim().toLowerCase() !== 'shopee-api-item-exato') return false;
+    const shopId = primeiro(oferta, ['shopId', 'lojaId']);
+    if (!anuncioId || !shopId) return false;
+  } else if (marketplace !== 'mercadolivre') return false;
+  else if (!anuncioId || !/^MLB\d+$/i.test(String(anuncioId).replace('-', ''))) return false;
   const variacaoDe = primeiro(oferta, ['deVariacaoId', 'precoOriginalVariacaoId', 'variacaoDeId']);
   const variacao = primeiro(oferta, ['variacaoId', 'variationId', 'modelId', 'skuId']);
   if (variacaoDe && String(variacaoDe) !== String(variacao || '')) return false;
@@ -143,8 +149,9 @@ function deComprovado(oferta, marketplace) {
 function percentualComprovado(oferta) {
   const bruto = primeiro(oferta, ['percentualOff', 'percentualDesconto', 'descontoPercentual', 'priceDiscountRate', 'discountPercent']);
   if (bruto == null) return null;
-  const n = Number(String(bruto).replace('%', '').replace(',', '.'));
+  let n = Number(String(bruto).replace('%', '').replace(',', '.'));
   if (!Number.isFinite(n) || n <= 0 || n >= 100) return null;
+  if (n <= 1) n = n * 100; // taxa fracionaria 0.69 = 69% OFF
   const fonte = primeiro(oferta, ['fontePercentual', 'percentualFonte', 'percentualOrigem']);
   const fontesPercentual = new Set(['pagina-ml', 'pagina-ml-bloco', 'json-ml-bloco',
     'api-ml-item', 'hub-ml-card', 'hub-ml-item-exato', 'shopee-api',
@@ -387,7 +394,39 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     : valorMonetario(oferta, ['precoMinCentavos'], ['precoMin', 'priceMin', 'precoFaixaMin']);
   const faixaMax = centavosInteiros(faixaObj.max) != null ? centavosInteiros(faixaObj.max)
     : valorMonetario(oferta, ['precoMaxCentavos'], ['precoMax', 'priceMax', 'precoFaixaMax']);
-  const temFaixa = faixaMin != null && faixaMax != null && faixaMax > faixaMin;
+  let temFaixa = faixaMin != null && faixaMax != null && faixaMax > faixaMin;
+  // Shopee: priceMax maior que priceMin nem sempre e faixa de
+  // variacoes. Quando o desconto oficial do mesmo anuncio confere
+  // exatamente com priceMin -> priceMax e nao ha faixa original
+  // separada (min/maxBeforeDiscount), priceMax e o De comprovado da
+  // variacao mais barata (ex.: Bolsa Luxor 22,99/75,00/69% OFF):
+  // preco unico De/Por/%, nunca "A partir de". Faixa real de
+  // variacoes (sem desconto conferindo, ou com faixa original
+  // propria) continua "A partir de".
+  let deShopeeFaixaCentavos = null;
+  if (marketplace === 'shopee' && temFaixa && !variacaoId) {
+    const taxaBruta = Number(primeiro(oferta,
+      ['priceDiscountRate', 'percentualOff', 'descontoPercentual']));
+    const taxa = taxaBruta > 0 && taxaBruta <= 1 ? taxaBruta * 100 : taxaBruta;
+    const precoTopo = valorMonetario(oferta, ['precoCentavos'],
+      ['preco', 'precoPor', 'price']);
+    const temFaixaOriginal = primeiro(oferta,
+      ['priceMinBeforeDiscount', 'priceMaxBeforeDiscount',
+       'precoMinOriginal', 'precoMaxOriginal']) != null;
+    const calculadoFaixa = Math.floor(((faixaMax - faixaMin) * 100) / faixaMax);
+    if (!temFaixaOriginal && taxa > 0 && taxa < 100 &&
+        Math.floor(taxa) === calculadoFaixa &&
+        (precoTopo == null || precoTopo === faixaMin) &&
+        primeiro(oferta, ['shopId', 'lojaId']) &&
+        primeiro(oferta, ['itemId', 'anuncioId'])) {
+      deShopeeFaixaCentavos = faixaMax;
+      temFaixa = false;
+      oferta.precoOriginalCentavos = faixaMax;
+      oferta.fonteDe = 'shopee-api-item-exato';
+      oferta.percentualOff = Math.floor(taxa);
+      oferta.fontePercentual = 'shopee-api';
+    }
+  }
 
   let precoCentavos = null;
   let tipoPreco = 'por';
@@ -410,7 +449,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   let erroDeInvalido = null;
   let deIgualPor = false;
   if (precoCentavos != null && tipoPreco === 'por' && deComprovado(oferta, marketplace)) {
-    const de = valorMonetario(oferta, ['precoOriginalCentavos'], ['precoAntigo', 'precoOriginal', 'precoDe', 'originalPrice', 'priceOriginal', 'precoCheio', 'original_price', 'previous_price', 'list_price', 'regular_amount', 'previous_amount']);
+    const de = valorMonetario(oferta, ['precoOriginalCentavos'], ['precoAntigo', 'precoOriginal', 'precoDe', 'originalPrice', 'priceOriginal', 'precoCheio', 'original_price', 'previous_price', 'list_price', 'regular_amount', 'previous_amount', 'priceBeforeDiscount', 'priceMinBeforeDiscount']);
     if (de != null && de > precoCentavos) precoOriginalCentavos = de;
     else if (de != null && de < precoCentavos) {
       // RO-001: De estruturado afirmado menor que o Por e

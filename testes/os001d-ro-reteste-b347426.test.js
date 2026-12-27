@@ -35,7 +35,7 @@ test('contratos UI: lote isolado, fila servidor aplicada, Shopee, historico, Ger
   assert.ok(server.includes("registrarAtividade({ tipo: 'simulacao'"));
   assert.ok(server.includes('supabaseHistorico').valueOf());
   assert.ok(css.includes('.modal .product .product-head'));
-  assert.ok(ler('public/index.html').includes('os001d-integral-22'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-23'));
 });
 
 test('fonte estruturada preservada e exigencia obsoleta limpa', async () => {

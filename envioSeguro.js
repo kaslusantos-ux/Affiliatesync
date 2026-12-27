@@ -694,9 +694,23 @@ async function aprovarComPreviaServidor(oferta, usuario, previaId, opcoes) {
     divergencias.push('hash_integral');
   }
   if (divergencias.length) {
+    // RO-003: motivo especifico e acionavel, nunca aviso generico
+    // em loop. Sem mudanca real de conteudo nao ha divergencia e a
+    // segunda confirmacao conclui a aprovacao da previa exibida.
+    const rotulos = {
+      usuario: 'a conta', anuncio: 'o anuncio',
+      snapshot: 'preco/condicao do anuncio', modelo: 'o modelo de mensagem',
+      modelo_versao: 'a versao do modelo',
+      modelo_conteudo: 'o texto do modelo',
+      escolha_modelo: 'a escolha do modelo', mensagem: 'a mensagem final',
+      link: 'o link de afiliado', hash_integral: 'o conteudo integral'
+    };
+    const motivos = divergencias.map((d) => rotulos[d] || d);
     throw erroCodigo('previa_divergente',
-      'A oferta mudou depois da previa final (' + divergencias.join(', ') +
-      '); confira a mensagem final completa e aprove de novo.',
+      'Mudou depois da conferencia: ' + motivos.join(', ') +
+      '. Nada foi aprovado com conteudo diferente do exibido; ' +
+      'toque em Aprovar para gerar a nova mensagem final, confira ' +
+      'e aprove explicitamente de novo.',
       { status: 409, divergencias });
   }
   const aprovada = await registrarAprovacaoServidor(oferta, usuario, opcoes);

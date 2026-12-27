@@ -123,7 +123,12 @@ function resumoFila(itens) {
   for (const item of fila) {
     if (!item || typeof item !== 'object') continue;
     const p = produtoDoItem(item);
-    if (item.selecionada === true && estadoDoItem(item) !== 'enviada') selecionadas++;
+    const bloqueadoResumo = p.titularidadeComprovada === false ||
+      item.titularidadeComprovada === false ||
+      p.selecionavel === false || item.selecionavel === false ||
+      /^Não selecionável/i.test(String(p.motivoBloqueio || item.motivoBloqueio || ''));
+    if (!bloqueadoResumo && item.selecionada === true &&
+        estadoDoItem(item) !== 'enviada') selecionadas++;
     // Fixture de simulacao nao e aprovavel nem pendente: nao entra em
     // aprovadas/precisamNovaAprovacao (status unico: simulacao).
     if (require('./ambienteHomologacao').ehOfertaSimulada(p) ||
@@ -319,7 +324,9 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
     // mesmo se o cliente contornar a selecao do Garimpo e salvar o
     // item, ele entra desmarcado, em revisao e sem aprovacao valida.
     if (p.titularidadeComprovada === false ||
-        item.titularidadeComprovada === false) {
+        item.titularidadeComprovada === false ||
+        p.selecionavel === false || item.selecionavel === false ||
+        /^Não selecionável/i.test(String(p.motivoBloqueio || item.motivoBloqueio || ''))) {
       item.selecionada = false;
       for (const alvo of alvos) {
         alvo.titularidadeComprovada = false;

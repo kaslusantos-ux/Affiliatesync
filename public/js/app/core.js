@@ -481,6 +481,7 @@
     estado.previas = [];
     estado.revisaoChave = '';
     estado.revisaoErro = '';
+    gravarJson('affiliatesyncRevisaoPreviaV1', null);
   }
 
   function botaoNav(pagina) {

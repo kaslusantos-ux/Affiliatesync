@@ -78,6 +78,26 @@
       A.tituloProduto(p) && A.linkProduto(p) &&
       A.precoInfo(p).por && A.imagemProduto(p));
   }
+  // Elegibilidade unica tambem na fila/Lotes: item bloqueado (sem
+  // titularidade, selecionavel=false ou motivo Nao selecionavel)
+  // nao pode ser selecionado manual/automaticamente, contado,
+  // aberto no Gerador nem processado. Legado que precisa nova
+  // aprovacao continua selecionavel para reconfirmar/reaprovar.
+  function itemBloqueadoFila(item) {
+    if (!item) return true;
+    var p = A.itemProduto(item) || {};
+    if (ehFixtureSimulacao(item)) return false;
+    return p.titularidadeComprovada === false ||
+      item.titularidadeComprovada === false ||
+      p.selecionavel === false || item.selecionavel === false ||
+      /^Não selecionável/i.test(String(p.motivoBloqueio || item.motivoBloqueio || ''));
+  }
+  function motivoItemBloqueado(item) {
+    var p = A.itemProduto(item) || {};
+    return p.motivoBloqueio || item.motivoBloqueio || p.motivoTitularidade ||
+      item.motivoTitularidade || item.motivo ||
+      'Não selecionável: titularidade do link não comprovada nesta conta.';
+  }
   function escolhidosElegiveis() {
     return Array.from(E.escolhidos).filter(function (i) {
       return produtoElegivelGarimpo(E.produtos[Number(i)]);
@@ -356,7 +376,7 @@
       (A.linkProduto(p) ? '<a class="btn secondary" target="_blank" rel="noopener" href="' +
         esc(A.linkProduto(p)) + '">Ver oferta</a>' : '') +
       '<button type="button" class="btn secondary" data-action="produto-gerador" data-indice="' +
-      indice + '">Abrir no Gerador</button>' +
+      indice + '"' + (!elegivel ? ' disabled' : '') + '>Abrir no Gerador</button>' +
       '<button type="button" class="btn primary" data-action="produto-adicionar" data-indice="' +
       indice + '"' + (!elegivel ? ' disabled' : '') +
       '>Adicionar à fila</button></div></article>';
@@ -440,7 +460,9 @@
       var p = A.itemProduto(item);
       return '<article class="card queue-card">' +
         '<input type="checkbox" data-change="fila-selecionada" data-indice="' + i + '"' +
-        (item.selecionada ? ' checked' : '') + ' aria-label="Selecionar oferta salva">' +
+        (item.selecionada && !itemBloqueadoFila(item) ? ' checked' : '') +
+        (itemBloqueadoFila(item) ? ' disabled' : '') +
+        ' aria-label="Selecionar oferta salva">' +
         A.thumb(p, true) + '<div class="info"><span class="tiny">' +
         esc(A.nomeMarketplace(A.marketplaceProduto(p))) + '</span><h3>' +
         esc(A.tituloProduto(p)) + '</h3>' +
@@ -455,7 +477,7 @@
         '</div><button type="button" class="btn plain" data-action="fila-menu" data-indice="' +
         i + '" aria-label="Ações da oferta">⋯</button>' +
         '<div class="actions"><button type="button" class="btn secondary" data-action="fila-gerador" data-indice="' +
-        i + '">Abrir no Gerador</button>' +
+        i + '"' + (itemBloqueadoFila(item) ? ' disabled' : '') + '>Abrir no Gerador</button>' +
         '<button type="button" class="btn secondary" data-action="fila-mensagem" data-indice="' +
         i + '">Ver mensagem</button>' +
         '<button type="button" class="btn primary" data-go="lotes">Revisar em Lotes</button></div>' +
@@ -646,22 +668,82 @@
   /* ---------------- Lotes ---------------- */
   function selecionadas() {
     return E.fila.map(function (item, indice) { return { item: item, indice: indice }; })
-      .filter(function (x) { return x.item.selecionada && x.item.estado !== 'enviada'; });
+      .filter(function (x) {
+        return x.item.selecionada && x.item.estado !== 'enviada' &&
+          !itemBloqueadoFila(x.item);
+      });
   }
-  function chaveRevisaoAtual() {
-    return selecionadas().map(function (x) {
-      var p = A.itemProduto(x.item);
-      var info = A.precoInfo(p);
-      return [p.anuncioId || p.itemId || p.id || '', p.shopId || '',
-        p.variacaoId || p.modelId || '', A.tituloProduto(p),
-        info.porCentavos || '', info.deCentavos || '',
-        info.tipoPreco || '',
-        info.faixaCentavos ? info.faixaCentavos.min + '-' +
-          (info.faixaCentavos.max || '') : '',
-        info.alternativoCentavos || '', info.pct || '',
-        info.pix ? 'pix' : '', JSON.stringify(info.condicaoPagamento || {}),
-        A.linkProduto(p), x.item.cupom || p.cupom || ''].join(':');
-    }).join('|') + '::' + JSON.stringify(E.escolhaModelo || {});
+  // RO-003: a chave da conferencia usa identidade e snapshot
+  // estaveis (nunca titulo derivado, ordem de chaves JSON nem
+  // indice na fila). Recarregar/salvar a fila ou reordenar itens
+  // nao invalida uma previa ja conferida sem mudanca de conteudo;
+  // o hash integral do servidor continua sendo a prova final.
+  function canonicoRevisao(valor) {
+    if (Array.isArray(valor)) return valor.map(canonicoRevisao);
+    if (valor && typeof valor === 'object') {
+      var saida = {};
+      Object.keys(valor).sort().forEach(function (k) {
+        if (valor[k] !== undefined) saida[k] = canonicoRevisao(valor[k]);
+      });
+      return saida;
+    }
+    return valor === undefined ? null : valor;
+  }
+  function chaveItemRevisao(item) {
+    var p = A.itemProduto(item);
+    var snap = p.precoSnapshot || {};
+    var info = A.precoInfo(p);
+    return JSON.stringify(canonicoRevisao({
+      marketplace: A.marketplaceProduto(p),
+      anuncioId: String(snap.anuncioId || p.anuncioId || p.itemId || p.id || ''),
+      catalogoId: String(snap.catalogoId || p.catalogoId || ''),
+      shopId: String(snap.shopId || p.shopId || ''),
+      variacaoId: String(snap.variacaoId || p.variacaoId || p.modelId || ''),
+      precoCentavos: info.porCentavos || null,
+      precoOriginalCentavos: info.deCentavos || null,
+      tipoPreco: info.tipoPreco || 'por',
+      faixaCentavos: info.faixaCentavos || null,
+      alternativoCentavos: info.alternativoCentavos || null,
+      percentualOff: info.pct || null,
+      condicaoPagamento: info.condicaoPagamento || null,
+      linkAfiliado: String(snap.linkAfiliado || A.linkProduto(p) || ''),
+      cupom: String(item.cupom || p.cupom || snap.cupom || '')
+    }));
+  }
+  function chaveRevisaoDe(sel) {
+    var escolha = E.escolhaModelo || {};
+    return JSON.stringify({
+      itens: (sel || []).map(function (x) { return chaveItemRevisao(x.item); }),
+      escolhaModelo: {
+        tipo: escolha.tipo || '',
+        modeloId: escolha.modeloId || escolha.id || null
+      }
+    });
+  }
+  function chaveRevisaoAtual() { return chaveRevisaoDe(selecionadas()); }
+  // Previa conferida sobrevive a refresh (mesma conta): previaId,
+  // mensagem exibida e chave ficam no armazenamento local do
+  // usuario; aprovar continua exigindo o hash integral no servidor.
+  function persistirRevisao() {
+    A.gravarJson('affiliatesyncRevisaoPreviaV1', {
+      previas: E.previas, revisaoChave: E.revisaoChave,
+      revisaoFalhas: E.revisaoFalhas || []
+    });
+  }
+  function restaurarRevisaoPersistida() {
+    if (E.previas.length || E.revisaoChave) return;
+    var salva = A.lerJson('affiliatesyncRevisaoPreviaV1', null);
+    if (!salva || !Array.isArray(salva.previas) || !salva.previas.length ||
+        !salva.revisaoChave) return;
+    E.previas = salva.previas;
+    E.revisaoChave = salva.revisaoChave;
+    E.revisaoFalhas = Array.isArray(salva.revisaoFalhas)
+      ? salva.revisaoFalhas : [];
+  }
+  function previaDoItem(item) {
+    var chave = chaveItemRevisao(item);
+    return E.previas.find(function (p) { return p.chaveItem === chave; }) ||
+      null;
   }
   function ofertaParaServidor(item) {
     var p = A.itemProduto(item);
@@ -702,7 +784,8 @@
             oferta: ofertaParaServidor(sel[i].item), escolhaModelo: E.escolhaModelo
           });
           previas.push({
-            indice: sel[i].indice, previaId: r.previaId,
+            indice: sel[i].indice, chaveItem: chaveItemRevisao(sel[i].item),
+            previaId: r.previaId,
             mensagemFinal: r.mensagemFinal, linkAfiliado: r.linkAfiliado || null,
             titulo: A.tituloProduto(A.itemProduto(sel[i].item))
           });
@@ -716,6 +799,7 @@
       E.revisaoChave = chaveRevisaoAtual();
       E.revisaoErro = falhas.length
         ? 'Não entraram na prévia: ' + falhas.join(' ') : '';
+      persistirRevisao();
       if (!previas.length) throw new Error(E.revisaoErro || 'Nenhuma prévia válida.');
       return previas;
     } finally {
@@ -724,6 +808,7 @@
     }
   }
   async function aprovarSelecionadas() {
+    restaurarRevisaoPersistida();
     // Aprovacao explicita da previa JA exibida. Sem previa atual,
     // monta e mostra a mensagem final e PARA: nunca aprova no
     // mesmo toque uma mensagem que o usuario ainda nao conferiu.
@@ -747,7 +832,7 @@
     }
     var sel = selTodas.filter(function (entrada) {
       return !ehFixtureSimulacao(entrada.item) &&
-        E.previas.some(function (p) { return p.indice === entrada.indice; });
+        Boolean(previaDoItem(entrada.item));
     });
     var aprovadas = 0, falhas = (E.revisaoFalhas || []).slice();
     // Sequencial, nao paralelo, com falha isolada por item. Item
@@ -792,7 +877,7 @@
     }
     for (var k = 0; k < sel.length; k++) {
       var entrada = sel[k];
-      var previa = E.previas.find(function (p) { return p.indice === entrada.indice; });
+      var previa = previaDoItem(entrada.item);
       try {
         await aprovarEntrada(entrada, previa || null);
       } catch (e1) {
@@ -903,7 +988,9 @@
       item.estado === 'erro' ? ['Erro', 'err'] : ['Aguardando aprovação', 'pending'];
     return '<article class="card queue-card">' +
       '<input type="checkbox" data-change="fila-selecionada" data-indice="' + indice + '"' +
-      (item.selecionada ? ' checked' : '') + ' aria-label="Selecionar oferta">' +
+      (item.selecionada && !itemBloqueadoFila(item) ? ' checked' : '') +
+      (itemBloqueadoFila(item) ? ' disabled' : '') +
+      ' aria-label="Selecionar oferta">' +
       A.thumb(p, true) + '<div class="info"><span class="tiny">' +
       esc(A.nomeMarketplace(A.marketplaceProduto(p))) + '</span><h3>' +
       esc(A.tituloProduto(p)) + '</h3>' +
@@ -927,12 +1014,14 @@
       '<button type="button" class="btn secondary" data-action="fila-mensagem" data-indice="' +
       indice + '">Ver mensagem</button>' +
       '<button type="button" class="btn primary" data-action="fila-aprovar" data-indice="' +
-      indice + '">Aprovar</button></div>' +
+      indice + '"' + (itemBloqueadoFila(item) ? ' disabled' : '') +
+      '>Aprovar</button></div>' +
       (E.expandidos.has('fila-' + indice) ? '<div class="detail preview">' +
         esc(item.mensagemAprovada || item.msg || mensagemProposta(p)) + '</div>' : '') +
       '</article>';
   }
   function paginaLotes() {
+    restaurarRevisaoPersistida();
     var sel = selecionadas();
     var aprovadasSel = sel.filter(function (x) {
       return A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item);
@@ -944,7 +1033,10 @@
     var montar = '<div class="grid lotes-grid"><div>' +
       '<div class="action-strip"><label class="checkline">' +
       '<input type="checkbox" data-change="fila-todas"' +
-      (E.fila.length && E.fila.every(function (i) { return i.selecionada; }) ? ' checked' : '') +
+      (E.fila.some(function (i) { return !itemBloqueadoFila(i); }) &&
+        E.fila.every(function (i) {
+          return itemBloqueadoFila(i) || i.selecionada;
+        }) ? ' checked' : '') +
       '>Selecionar todas</label><span>' + sel.length + ' selecionada(s)</span>' +
       '<button type="button" class="btn secondary" data-action="fila-misturar">Misturar categorias</button>' +
       '<button type="button" class="btn secondary" data-action="fila-restaurar-ordem">Restaurar ordem</button>' +
@@ -996,12 +1088,15 @@
                 ? ' — ' + esc(r.motivoDetalhe || r.motivo) : '') + '</p>';
           }).join('') + '</div>' : '') +
       '<button type="button" class="btn secondary full" data-action="lote-revisar"' +
-      (E.revisando ? ' disabled' : '') + '>' +
+      (E.revisando || !sel.length ? ' disabled' : '') + '>' +
       (E.revisando ? 'Montando mensagem final…' : 'Ver mensagem final completa') + '</button>' +
-      '<button type="button" class="btn primary full" data-action="lote-aprovar">✓ Aprovar selecionadas</button>' +
+      '<button type="button" class="btn primary full" data-action="lote-aprovar"' +
+      (sel.length ? '' : ' disabled') + '>✓ Aprovar selecionadas</button>' +
       (E.homologacao
-        ? '<button type="button" class="btn primary full" data-action="lote-simular">Revisar e simular</button>'
-        : '<button type="button" class="btn primary full" data-action="lote-enviar">Revisar e enviar lote</button>') +
+        ? '<button type="button" class="btn primary full" data-action="lote-simular"' +
+          (sel.length ? '' : ' disabled') + '>Revisar e simular</button>'
+        : '<button type="button" class="btn primary full" data-action="lote-enviar"' +
+          (sel.length ? '' : ' disabled') + '>Revisar e enviar lote</button>') +
       '<div class="row"><button type="button" class="btn secondary" data-action="lote-pausar">Pausar</button>' +
       '<button type="button" class="btn secondary" data-action="lote-retomar">Retomar</button>' +
       '<button type="button" class="btn danger-btn" data-action="lote-cancelar">Cancelar lote</button>' +
@@ -1160,6 +1255,10 @@
     return null;
   }
   async function simularIndividual(indice) {
+    if (itemBloqueadoFila(E.fila[indice])) {
+      A.aviso('Oferta bloqueada', motivoItemBloqueado(E.fila[indice]));
+      return;
+    }
     if (!destinoSimulacao()) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular.');
     }
@@ -1328,11 +1427,20 @@
     'produto-gerador': function (btn) {
       var p = E.produtos[Number(btn.dataset.indice)] || E.geradorProduto;
       if (!p) return;
+      if (!produtoElegivelGarimpo(p)) {
+        A.aviso('Oferta bloqueada', p.motivoBloqueio || p.motivoTitularidade ||
+          'Não selecionável: titularidade do link não comprovada nesta conta.');
+        return;
+      }
       abrirGerador(p, { status: 'Oferta real do Garimpo. Confira a mensagem antes de adicionar à fila.' });
     },
     'fila-gerador': function (btn) {
       var item = E.fila[Number(btn.dataset.indice)];
       if (!item) return;
+      if (itemBloqueadoFila(item)) {
+        A.aviso('Oferta bloqueada', motivoItemBloqueado(item));
+        return;
+      }
       var p = Object.assign({}, A.itemProduto(item), {
         precoSnapshot: item.precoSnapshot || (A.itemProduto(item) || {}).precoSnapshot,
         mensagemAprovada: item.mensagemAprovada || (A.itemProduto(item) || {}).mensagemAprovada
@@ -1380,6 +1488,13 @@
     'change:fila-selecionada': function (campo) {
       var item = E.fila[Number(campo.dataset.indice)];
       if (!item) return;
+      if (campo.checked && itemBloqueadoFila(item)) {
+        item.selecionada = false;
+        campo.checked = false;
+        A.aviso('Oferta bloqueada', motivoItemBloqueado(item));
+        A.render();
+        return;
+      }
       item.selecionada = campo.checked;
       item.selecionadaEm = new Date().toISOString();
       A.invalidarRevisao();
@@ -1388,7 +1503,7 @@
     },
     'change:fila-todas': function (campo) {
       E.fila.forEach(function (item) {
-        item.selecionada = campo.checked;
+        item.selecionada = campo.checked && !itemBloqueadoFila(item);
         item.selecionadaEm = new Date().toISOString();
       });
       A.invalidarRevisao();
@@ -1437,6 +1552,8 @@
             A.ir('lotes');
             if (E.homologacao) {
               await simularIndividual(i);
+            } else if (itemBloqueadoFila(item)) {
+              A.aviso('Oferta bloqueada', motivoItemBloqueado(item));
             } else {
               var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
               try {
@@ -1464,13 +1581,25 @@
     },
     'fila-aprovar': async function (btn) {
       var i = Number(btn.dataset.indice);
+      if (itemBloqueadoFila(E.fila[i])) {
+        A.aviso('Oferta bloqueada', motivoItemBloqueado(E.fila[i]));
+        return;
+      }
       var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
       try {
         E.fila.forEach(function (item, indice) {
           item.selecionada = indice === i;
           item.selecionadaEm = new Date().toISOString();
         });
-        A.invalidarRevisao();
+        // RO-003: segundo toque no mesmo item, sem mudanca de
+        // conteudo, conclui a aprovacao da previa ja conferida.
+        // Invalidar aqui a cada toque criava o loop infinito de
+        // conferencia. So invalida se nao houver previa vigente
+        // exatamente para este item/modelo.
+        restaurarRevisaoPersistida();
+        var previaVigente = E.revisaoChave === chaveRevisaoAtual() &&
+          Boolean(previaDoItem(E.fila[i]));
+        if (!previaVigente) A.invalidarRevisao();
         await A.salvarFilaAgora();
         if (E.pagina !== 'lotes') A.ir('lotes');
         await aprovarSelecionadas();
@@ -1651,6 +1780,6 @@
     aprovarSelecionadas: aprovarSelecionadas, selecionadas: selecionadas,
     produtoElegivelGarimpo: produtoElegivelGarimpo,
     escolhidosElegiveis: escolhidosElegiveis,
-    abrirGerador: abrirGerador, cardProduto: cardProduto
+    abrirGerador: abrirGerador, cardProduto: cardProduto, itemBloqueadoFila: itemBloqueadoFila, cardFila: cardFila
   };
 })();

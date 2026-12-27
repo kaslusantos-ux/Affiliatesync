@@ -69,10 +69,15 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   };
   const origemValida=u=>{
     if(!envioSeguro.urlMlAutorizada(u))return false;
-    if(itemDaUrl(u)||catalogoDaUrl(u))return true;
-    try{return /^\/(?:sec|social)\//i.test(new URL(u).pathname);}catch(e){return false;}
+    // Perfil Social/sec nao e anuncio nem prova de titularidade:
+    // createLink sobre ele nao regenera o link do produto exato.
+    try{if(/^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(new URL(u).pathname))return false;}catch(e){return false;}
+    return Boolean(itemDaUrl(u)||catalogoDaUrl(u));
   };
-  urls=(Array.isArray(urls)?urls:[]).filter(origemValida);
+  const urlsBrutas=Array.isArray(urls)?urls:[];
+  urls=urlsBrutas.filter(origemValida);
+  if(urlsBrutas.length&&!urls.length)registrarDiagnostico('alvo_social_nao_e_anuncio');
+  if(!etiqueta)registrarDiagnostico('etiqueta_ausente');
   if(!urls.length||!etiqueta)return{};
   const mapa={}; const faltando=[];
   for(const u of urls){
@@ -1918,10 +1923,11 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         var idTxt = [infoErro.itemId && ('item ' + infoErro.itemId),
           infoErro.catalogoId && ('catálogo ' + infoErro.catalogoId)]
           .filter(Boolean).join(', ');
+        // Curta e acionavel (sem termo tecnico): recoletar a
+        // sessao no tablet e buscar de novo; nenhum semelhante.
         var verdadeiro = new Error(
-          'Não consegui ler este produto do Mercado Livre' +
-          (idTxt ? ' (' + idTxt + ')' : '') +
-          '. Nenhum semelhante foi usado.');
+          'Não consegui ler o anúncio exato do Mercado Livre. ' +
+          'Recolete a sessão no tablet em Configurações e busque de novo.');
         verdadeiro.codigo = 'produto_exato_nao_recuperado_hub';
         verdadeiro.codigoOriginal = String((erro && (erro.codigo || erro.code)) || '')
           .replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || null;
@@ -2006,24 +2012,46 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     // (permalink/urlFinal como copiada do navegador/Central), depois
     // catalogo com pdp_filters codificado, catalogo puro e item.
     var alvos = [];
-    [produto.permalink, produto.urlFinal, preInfo.urlFinal,
-     produto.urlOriginal].forEach(function (u) {
-      if (u && envioSeguro.urlMlAutorizada(u) && alvos.indexOf(u) < 0 &&
-          !/meli\.la/i.test(u)) alvos.push(u);
-    });
+    function alvoCanonico(u) {
+      if (!u || !envioSeguro.urlMlAutorizada(u) || /meli\.la/i.test(u)) return;
+      try {
+        var parsed = new URL(u);
+        // Perfil Social/sec/perfil nunca e alvo nem prova: o link
+        // precisa nascer do item/catalogo exatos na conta autenticada.
+        if (/^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(parsed.pathname) ||
+            /account-verification|\/gz\//i.test(parsed.pathname)) return;
+        // Remove rastreio/etiqueta de outra conta; mantem so a
+        // identidade do anuncio (pdp_filters/wid/item_id).
+        var manter = new URLSearchParams();
+        ['pdp_filters', 'wid', 'item_id'].forEach(function (k) {
+          if (parsed.searchParams.get(k)) manter.set(k, parsed.searchParams.get(k));
+        });
+        parsed.search = manter.toString() ? '?' + manter.toString() : '';
+        parsed.hash = '';
+        u = parsed.toString();
+      } catch (e) { return; }
+      if (alvos.indexOf(u) < 0) alvos.push(u);
+    }
     if (produto.catalogoId) {
       if (produto.itemId && produto.itemId !== produto.catalogoId) {
-        alvos.push('https://www.mercadolivre.com.br/p/' + produto.catalogoId +
+        alvoCanonico('https://www.mercadolivre.com.br/p/' + produto.catalogoId +
           '?pdp_filters=' + encodeURIComponent('item_id:' + produto.itemId));
-        alvos.push('https://www.mercadolivre.com.br/p/' + produto.catalogoId +
+        alvoCanonico('https://www.mercadolivre.com.br/p/' + produto.catalogoId +
           '?pdp_filters=item_id:' + produto.itemId);
+        alvoCanonico('https://www.mercadolivre.com.br/p/' + produto.catalogoId +
+          '?item_id=' + produto.itemId);
       }
-      alvos.push('https://www.mercadolivre.com.br/p/' + produto.catalogoId);
+      alvoCanonico('https://www.mercadolivre.com.br/p/' + produto.catalogoId);
+      if (/^MLBU/i.test(String(produto.catalogoId))) {
+        alvoCanonico('https://www.mercadolivre.com.br/up/' + produto.catalogoId);
+      }
     }
     if (produto.itemId && produto.itemId !== produto.catalogoId) {
-      alvos.push('https://produto.mercadolivre.com.br/' +
+      alvoCanonico('https://produto.mercadolivre.com.br/' +
         String(produto.itemId).replace(/^(MLB)(\d+)$/, '$1-$2'));
     }
+    [produto.permalink, produto.urlFinal, preInfo.urlFinal,
+     produto.urlOriginal].forEach(alvoCanonico);
     var criar = opcoes.criarLinksAfiliados || criarLinksAfiliadosMl;
     var diagnosticoTitularidade = [];
     var opcoesCriar = Object.assign({}, opcoes, {
@@ -2066,15 +2094,25 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       produto.titularidadeComprovada = false;
       var codigosDiagnostico = diagnosticoTitularidade.map(function (d) { return d.codigo; });
       produto.diagnosticoTitularidade = codigosDiagnostico;
+      var acaoTitularidade =
+        codigosDiagnostico.some(function (c) { return /createLink_http_(401|403)/.test(c); })
+          ? 'o Mercado Livre recusou gerar o link com a sessão/etiqueta salvas. Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara e recolete o cookie no tablet em Configurações (homologação, sem senha); depois busque pelo link novamente.'
+          : codigosDiagnostico.includes('conflito_titularidade_link')
+            ? 'o link regenerado já está registrado para outra conta/anúncio e não foi sobrescrito. Ação: gere o link pelo garimpo da sua conta.'
+            : codigosDiagnostico.includes('redirect_regenerado_divergente') ||
+              codigosDiagnostico.some(function (c) { return /divergente/.test(c); })
+              ? 'o link regenerado apontou para outro item/catálogo e foi bloqueado sem usar semelhante. Ação: busque pelo link direto do anúncio exato.'
+              : codigosDiagnostico.some(function (c) { return /^registro_/.test(c); })
+                ? 'o link foi gerado, mas o registro de titularidade no servidor não comprovou a conta. Ação: tente buscar pelo link novamente; se repetir, não use o link colado e avise o suporte com o código abaixo.'
+                : codigosDiagnostico.includes('etiqueta_ausente') ||
+                  codigosDiagnostico.includes('usuario_ausente')
+                  ? 'faltou etiqueta/conta autenticada para gerar o link. Ação: confira etiqueta e cookie salvos em Configurações e busque novamente.'
+                  : 'o createLink da sua conta não regenerou/registrou o link deste item/catálogo (Perfil Social não comprova titularidade). Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara, recolete o cookie no tablet em Configurações (homologação, sem senha) e busque pelo link novamente.';
       produto.motivoTitularidade =
         'Titularidade do link não comprovada nesta conta: ' +
-        (codigosDiagnostico.some(function (c) { return /createLink_http_(401|403)/.test(c); })
-          ? 'o Mercado Livre recusou gerar o link com a sessão/etiqueta salvas. Confira se a etiqueta salva é a da Central de Afiliados da Bárbara e recolete o cookie no tablet em Configurações; depois busque pelo link novamente.'
-          : codigosDiagnostico.includes('conflito_titularidade_link')
-            ? 'o link regenerado já está registrado para outra conta/anúncio e não foi sobrescrito. Gere o link pelo garimpo da sua conta.'
-            : codigosDiagnostico.includes('redirect_regenerado_divergente')
-              ? 'o link regenerado apontou para outro item/catálogo e foi bloqueado sem usar semelhante.'
-              : 'o createLink da sua conta não regenerou/registrou o link deste item/catálogo. Confira etiqueta e cookie salvos e gere o link pelo garimpo da sua conta.') +
+        acaoTitularidade +
+        (codigosDiagnostico.length
+          ? ' Código: ' + codigosDiagnostico.slice(0, 4).join(', ') + '.' : '') +
         ' O link colado não é apresentado como seu.';
       if (/meli\.la/i.test(String(link || '')) &&
           !/^https:\/\/meli\.la\//i.test(String(produto.linkAfiliado || ''))) {

@@ -19,6 +19,12 @@ const PRODUCT_OFFER_FIELDS = `
   shopId
   shopType
 `;
+const PRODUCT_OFFER_FIELDS_EXTENDIDOS = PRODUCT_OFFER_FIELDS + `
+  priceBeforeDiscount
+  priceMinBeforeDiscount
+  priceMaxBeforeDiscount
+  originalPrice
+`;
 
 function obterCredenciaisShopee(credenciais) {
   // OS-001A: secret/appSecret unificados; credencial da conta nunca cai para ambiente de outra conta.
@@ -194,7 +200,7 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     itemId = validarIdShopee('itemId', itemId);
     shopId = validarIdShopee('shopId', shopId);
 
-    const query = `
+    const montarQuery = (campos) => `
       query {
         productOfferV2(
           keyword: ${JSON.stringify(keyword)}
@@ -206,7 +212,7 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
           listType: ${listType}
         ) {
           nodes {
-            ${PRODUCT_OFFER_FIELDS}
+            ${campos}
           }
           pageInfo {
             page
@@ -222,7 +228,16 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       .update(cred.appId + ':' + cred.secret).digest('hex').slice(0, 16);
     const cacheKey = ['ofertas', fingerprint, keyword.trim().toLowerCase(),
       itemId || '', shopId || '', page, limit, sortType, listType].join('|');
-    return chamarShopeeGraphQL(query, credenciais, { retry: true, cacheKey: semCache ? null : cacheKey });
+    // Campos originais estruturados (De) quando o schema da conta os
+    // expoe; schema sem eles responde erro GraphQL e a busca repete
+    // com os campos base, sem inventar De a partir do percentual.
+    const extendido = await chamarShopeeGraphQL(
+      montarQuery(PRODUCT_OFFER_FIELDS_EXTENDIDOS), credenciais,
+      { retry: true, cacheKey: semCache ? null : cacheKey + '|ext' });
+    if (!erroDaRespostaShopee(extendido, 'marketplace')) return extendido;
+    console.log('[shopee] campos originais nao aceitos; repetindo busca base');
+    return chamarShopeeGraphQL(montarQuery(PRODUCT_OFFER_FIELDS),
+      credenciais, { retry: true, cacheKey: semCache ? null : cacheKey });
 }
 
 async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {

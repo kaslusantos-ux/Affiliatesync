@@ -108,7 +108,7 @@ test('ML link exato caminho rapido Hub e cache produto', async () => {
 });
 
 test('contratos marcador integral-17 e Shopee Todos->isolada sem nova chamada', () => {
-  assert.ok(ler('public/index.html').includes('os001d-integral-22'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-23'));
   const op = ler('public/js/app/operacao.js');
   assert.ok(op.includes("anterior === 'todos'"));
   assert.ok(op.includes('reaproveita resultado ja'));
