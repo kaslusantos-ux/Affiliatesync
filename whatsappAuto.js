@@ -783,6 +783,51 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     }
     return null;
   }
+  async function reconfirmarPaginaExata(o, link, usuarioOpcoes){
+    var mlRec=require('./mercadolivreApi');
+    var credRec={};
+    try{ credRec=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e2){}
+    var snapRec=o.precoSnapshot||{};
+    var baseRec={
+      titulo:snapRec.titulo||o.titulo||o.nome||'',
+      itemId:snapRec.anuncioId||o.itemId||null,
+      catalogoId:snapRec.catalogoId||o.catalogoId||null,
+      marketplace:'mercadolivre',
+      preco:snapRec.precoCentavos!=null?snapRec.precoCentavos/100:o.preco,
+      precoCentavos:snapRec.precoCentavos||null,
+      precoOriginal:snapRec.precoOriginalCentavos!=null?snapRec.precoOriginalCentavos/100:null,
+      fonteDe:snapRec.fonteDe||o.fonteDe||null,
+      condicaoPagamento:snapRec.condicaoPagamento||null,
+      precoAlternativo:snapRec.precoAlternativoCentavos!=null?snapRec.precoAlternativoCentavos/100:null,
+      linkAfiliado:link,link:link
+    };
+    var enriqRec=await mlRec.enriquecerOfertaMl(baseRec,{
+      cookie:credRec.mlCookie||credRec.mlLinkbuilderCookie,
+      etiqueta:credRec.mlEtiqueta||credRec.mlLinkbuilderEtiqueta,
+      usuario:usuarioOpcoes||o.usuario||o._usuario
+    },fetch);
+    if(enriqRec&&enriqRec.precoSnapshot&&!enriqRec.divergenciaPrecoPagina){
+      return {
+        titulo:enriqRec.titulo||baseRec.titulo,
+        itemId:enriqRec.itemId,
+        catalogoId:enriqRec.catalogoId||null,
+        preco:enriqRec.precoSnapshot.precoCentavos/100,
+        precoAntigo:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
+        precoOriginal:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
+        fonteDe:enriqRec.fonteDe||null,
+        condicaoPagamento:enriqRec.precoSnapshot.condicaoPagamento||null,
+        precoAlternativo:enriqRec.precoSnapshot.precoAlternativoCentavos!=null?enriqRec.precoSnapshot.precoAlternativoCentavos/100:null,
+        parcelas:enriqRec.parcelas||null,
+        percentualOff:enriqRec.precoSnapshot.percentualOff||null,
+        fontePercentual:enriqRec.fontePercentual||null,
+        imagem:enriqRec.imagem||o.imagem||null
+      };
+    }
+    if(enriqRec&&enriqRec.divergenciaLeitura){
+      throw erroCodigo('preco_alterado',enriqRec.divergenciaLeitura+' Reconfirmação bloqueada; exige nova aprovação.',{divergencias:['preco']});
+    }
+    return null;
+  }
   async function reconfirmar(o, buscar, usuarioOpcoes){
     // Flag de simulacao fabricada nao contorna reconfirmacao; so a
     // oferta simulada gerada pelo servidor (example.invalid) passa.
@@ -814,47 +859,7 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       if(!buscar){
         try{ produto=await reconfirmarHubExato(o,link,usuarioOpcoes); }catch(eHub){ produto=null; }
         if(!produto) try{
-          var mlRec=require('./mercadolivreApi');
-          var credRec={};
-          try{ credRec=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e2){}
-          var snapRec=o.precoSnapshot||{};
-          var baseRec={
-            titulo:snapRec.titulo||o.titulo||o.nome||'',
-            itemId:snapRec.anuncioId||o.itemId||null,
-            catalogoId:snapRec.catalogoId||o.catalogoId||null,
-            marketplace:'mercadolivre',
-            preco:snapRec.precoCentavos!=null?snapRec.precoCentavos/100:o.preco,
-            precoCentavos:snapRec.precoCentavos||null,
-            precoOriginal:snapRec.precoOriginalCentavos!=null?snapRec.precoOriginalCentavos/100:null,
-            fonteDe:snapRec.fonteDe||o.fonteDe||null,
-            condicaoPagamento:snapRec.condicaoPagamento||null,
-            precoAlternativo:snapRec.precoAlternativoCentavos!=null?snapRec.precoAlternativoCentavos/100:null,
-            linkAfiliado:link,link:link
-          };
-          var enriqRec=await mlRec.enriquecerOfertaMl(baseRec,{
-            cookie:credRec.mlCookie||credRec.mlLinkbuilderCookie,
-            etiqueta:credRec.mlEtiqueta||credRec.mlLinkbuilderEtiqueta,
-            usuario:usuarioOpcoes||o.usuario||o._usuario
-          },fetch);
-          if(enriqRec&&enriqRec.precoSnapshot&&!enriqRec.divergenciaPrecoPagina){
-            produto={
-              titulo:enriqRec.titulo||baseRec.titulo,
-              itemId:enriqRec.itemId,
-              catalogoId:enriqRec.catalogoId||null,
-              preco:enriqRec.precoSnapshot.precoCentavos/100,
-              precoAntigo:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
-              precoOriginal:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
-              fonteDe:enriqRec.fonteDe||null,
-              condicaoPagamento:enriqRec.precoSnapshot.condicaoPagamento||null,
-              precoAlternativo:enriqRec.precoSnapshot.precoAlternativoCentavos!=null?enriqRec.precoSnapshot.precoAlternativoCentavos/100:null,
-              parcelas:enriqRec.parcelas||null,
-              percentualOff:enriqRec.precoSnapshot.percentualOff||null,
-              fontePercentual:enriqRec.fontePercentual||null,
-              imagem:enriqRec.imagem||o.imagem||null
-            };
-          }else if(enriqRec&&enriqRec.divergenciaLeitura){
-            throw erroCodigo('preco_alterado',enriqRec.divergenciaLeitura+' Reconfirmação bloqueada; exige nova aprovação.',{divergencias:['preco']});
-          }
+          produto=await reconfirmarPaginaExata(o,link,usuarioOpcoes);
         }catch(e3){
           if(e3&&e3.codigo==='preco_alterado')throw e3;
           produto=null;
@@ -875,6 +880,19 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
           var hubExato=await reconfirmarHubExato(o,link,usuarioOpcoes);
           if(hubExato) produto=hubExato;
         }catch(eHub2){}
+        // Sucesso com preco mas sem identidade exata tambem tenta a
+        // pagina do item aprovado antes de bloquear; nunca aceita
+        // semelhante pelo titulo/preco.
+        var idsHub=[produto.itemId,produto.id,produto.catalogoId]
+          .filter(Boolean).map(function(x){return String(x).toUpperCase().replace('-','');});
+        if(!idsHub.some(function(x){return aprovadoIds.indexOf(x)>=0;})){
+          try{
+            var paginaExata=await reconfirmarPaginaExata(o,link,usuarioOpcoes);
+            if(paginaExata) produto=paginaExata;
+          }catch(ePagina){
+            if(ePagina&&ePagina.codigo==='preco_alterado')throw ePagina;
+          }
+        }
       }
     }
     var por=num(produto&&(produto.preco!=null?produto.preco:produto.precoAtual));

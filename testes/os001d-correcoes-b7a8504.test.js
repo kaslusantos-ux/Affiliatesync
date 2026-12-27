@@ -18,13 +18,15 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 const galaxy = {
   titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto',
   marketplace: 'mercadolivre', itemId: 'MLB1234567890', shopId: 'loja-ml',
-  preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', percentualOff: 38,
+  preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco',
+  fontePreco: 'pagina-ml', consultadoEm: '2026-12-27T12:00:00.000Z',
+  percentualOff: 38,
   percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   linkAfiliado: 'https://meli.la/galaxy-teste', imagem: 'https://http2.mlstatic.com/galaxy.jpg',
   rotuloPreco: 'Por R$ 920,55 (38% OFF) no Pix', rotuloDe: 'De R$ 1.499,00',
   mensagemPronta: '*Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto*\n\n~De R$ 1.499,00~\n\nPor *R$ 920,55* (38% OFF) no Pix\n\nOu R$ 969,00 em 10x sem juros.\n\nhttps://meli.la/galaxy-teste\n\n_Esta oferta pode acabar a qualquer momento!_',
-  precoSnapshot: { precoCentavos: 92055, precoOriginalCentavos: 149900, percentualOff: 38, tipoPreco: 'por', precoAlternativoCentavos: 96900, condicaoPagamento: { tipo: 'pix', precoAlternativoCentavos: 96900, parcelas: { quantidade: 10, valorCentavos: 9690, semJuros: true } }, linkAfiliado: 'https://meli.la/galaxy-teste' }
+  precoSnapshot: { precoCentavos: 92055, precoOriginalCentavos: 149900, percentualOff: 38, tipoPreco: 'por', precoAlternativoCentavos: 96900, condicaoPagamento: { tipo: 'pix', precoAlternativoCentavos: 96900, parcelas: { quantidade: 10, valorCentavos: 9690, semJuros: true } }, fonte: 'pagina-ml', fonteDe: 'pagina-ml-bloco', consultadoEm: '2026-12-27T12:00:00.000Z', linkAfiliado: 'https://meli.la/galaxy-teste' }
 };
 const faixa = {
   titulo: 'Relógio Digital com Variações', marketplace: 'shopee',

@@ -239,10 +239,14 @@ function snapshotLegadoCorrigido(p, snap) {
   if (titulo) corrigido.titulo = titulo;
   return corrigido;
 }
-const FONTES_SNAPSHOT_PROVADAS = ['pagina-ml-bloco','pagina-ml','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','oauth-ml-item-exato','oauth-ml-multiget-exato','oauth-ml-busca-item-exato','oauth-ml-catalogo-exato','oauth-ml-catalogo-oferta-exata','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
+const FONTES_SNAPSHOT_PROVADAS = ['pagina-ml-bloco','pagina-ml','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','oauth-ml-item-exato','oauth-ml-multiget-exato','oauth-ml-busca-item-exato','oauth-ml-catalogo-exato','oauth-ml-catalogo-oferta-exata','reconfirmacao-operacional-ml','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
 function fonteSnapshot(snap) {
   return String(snap && (snap.fonte || snap.fontePreco ||
     (snap.condicaoPagamento && snap.condicaoPagamento.fonte)) || '').toLowerCase();
+}
+function snapshotMlSemFonte(snap) {
+  return Boolean(snap && snap.marketplace === 'mercadolivre' &&
+    !fonteSnapshot(snap));
 }
 function snapshotSemProveniencia(snap) {
   if (!snap) return false;
@@ -362,7 +366,8 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
         item.msg = registroAprovacao.mensagem;
         item.mensagem = registroAprovacao.mensagem;
-        if (snapshotSemProveniencia(registroAprovacao.snapshot)) {
+        if (snapshotSemProveniencia(registroAprovacao.snapshot) ||
+            snapshotMlSemFonte(registroAprovacao.snapshot)) {
           // Aprovacao antiga registrada sem fonte/horario comprovados:
           // Pix/De nao sao prova. Volta para revisao com proposta sem
           // Pix (e sem De se a fonte nao for provada), restaurando
@@ -394,6 +399,17 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           item.msg = proposta; item.mensagem = proposta;
           item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
             'confira a mensagem corrigida e aprove novamente.';
+        } else {
+          // Aprovacao comprovada e limpa: aviso legado obsoleto some;
+          // motivo de erro de envio (outro texto) permanece.
+          const avisoLegado = /sem origem comprovada|proveniência legada|preço\/condição antigos/i;
+          for (const alvo of alvos) {
+            if (avisoLegado.test(String(alvo.motivo || ''))) delete alvo.motivo;
+            if (avisoLegado.test(String(alvo.motivoBloqueio || ''))) {
+              delete alvo.motivoBloqueio;
+            }
+          }
+          if (avisoLegado.test(String(item.motivo || ''))) delete item.motivo;
         }
       } else {
         if (snapshot && divergenciaLegadoSnapshot(produtoOriginal, snapshot)) {
@@ -420,7 +436,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
     }
     const legadoSemProveniencia = Boolean(!aprovacaoComprovada && snapshot &&
       item.motivoNovaAprovacao !== 'snapshot_legado_sem_proveniencia' &&
-      snapshotSemProveniencia(snapshot));
+      (snapshotSemProveniencia(snapshot) || snapshotMlSemFonte(snapshot)));
     if (legadoSemProveniencia) {
       const corrigido = snapshotLegadoSemProvenienciaCorrigido(produtoOriginal, snapshot);
       const proposta = require('./precoMotor').montarMensagem(corrigido);

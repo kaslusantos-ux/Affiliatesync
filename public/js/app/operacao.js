@@ -659,8 +659,12 @@
     delete oferta.aprovacaoId;
     delete oferta.mensagemAprovada;
     delete oferta.aprovadoEm;
-    delete oferta.exigeNovaAprovacao;
-    delete oferta.motivoNovaAprovacao;
+    // exigeNovaAprovacao/motivoNovaAprovacao seguem para o servidor:
+    // legado ML so aprova apos reconfirmar identidade/preco exatos.
+    if (item.exigeNovaAprovacao) oferta.exigeNovaAprovacao = true;
+    if (item.motivoNovaAprovacao) {
+      oferta.motivoNovaAprovacao = item.motivoNovaAprovacao;
+    }
     return oferta;
   }
   async function revisarSelecionadas() {
@@ -732,6 +736,12 @@
         item.p = Object.assign({}, A.itemProduto(item), oferta);
         delete item.p.exigeNovaAprovacao;
         delete item.p.motivoNovaAprovacao;
+        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
+          .test(String(item.p.motivo || ''))) delete item.p.motivo;
+        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
+          .test(String(item.p.motivoBloqueio || ''))) {
+          delete item.p.motivoBloqueio;
+        }
         item.oferta = item.p;
         item.aprovacaoId = oferta.aprovacaoId;
         item.aprovacaoVersao = oferta.aprovacaoVersao;
@@ -741,6 +751,8 @@
         item.mensagem = oferta.mensagemAprovada;
         delete item.exigeNovaAprovacao;
         delete item.motivoNovaAprovacao;
+        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
+          .test(String(item.motivo || ''))) delete item.motivo;
         aprovadas++;
       } catch (e) {
         falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) + ': ' + e.message);
@@ -1134,18 +1146,26 @@
     if (!destino) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular a fila.');
     }
-    await A.salvarFilaAgora();
     E.labStatus = 'Simulando a fila selecionada com reconfirmação operacional…';
+    E.labResultado = null;
     A.render();
-    var r = await A.api('/api/homologacao/simular-fila', 'POST', {
-      destinoJid: destino, grupoJid: destino,
-      execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())
-    });
-    E.labResultado = r;
-    // Resumo unico inline no Laboratorio; toast repetia o mesmo texto.
-    E.labStatus = r.mensagem || 'Simulação concluída.';
-    await A.atualizarOperacao();
-    A.render();
+    try {
+      await A.salvarFilaAgora();
+      var r = await A.api('/api/homologacao/simular-fila', 'POST', {
+        destinoJid: destino, grupoJid: destino,
+        execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())
+      });
+      E.labResultado = r;
+      // Resumo unico: a caixa de resultado ja exibe r.mensagem; o
+      // status nao repete o mesmo texto em linha simples acima dela.
+      E.labStatus = '';
+      await A.atualizarOperacao();
+      A.render();
+    } catch (e) {
+      E.labStatus = 'A simulação não foi concluída.';
+      A.render();
+      throw e;
+    }
   }
 
   A.registrarPagina('inicio', paginaDashboard);
@@ -1548,10 +1568,16 @@
       E.simulando = true;
       try {
         E.labStatus = 'Simulando lote completo…';
+        E.labResultado = null;
         A.render();
         E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', { execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) });
-        E.labStatus = E.labResultado.mensagem || 'Simulação concluída.';
+        // Resumo unico na caixa de resultado, sem repetir no status.
+        E.labStatus = '';
         A.render();
+      } catch (e) {
+        E.labStatus = 'A simulação não foi concluída.';
+        A.render();
+        throw e;
       } finally { E.simulando = false; }
     },
     'lab-simular-fila': function () { return simularFila(); }

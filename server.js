@@ -455,11 +455,45 @@ function statusErroModeloPrevia(e) {
     'modelo_versao_esperada_ausente'].includes(e.codigo)) return 409;
   return 400;
 }
+// Legado ML sem proveniencia: aprovar nao pode ser mais fraco que
+// simular. Antes de registrar previa/aprovacao, reconfirma identidade
+// e preco exatos pela mesma fonte operacional da simulacao; sem prova,
+// nao aprova e o item permanece em revisao com motivo acionavel.
+async function reconfirmarLegadoMlAntesAprovar(usuario, oferta) {
+  const snap = (oferta && oferta.precoSnapshot) || {};
+  const marketplace = String((oferta && (oferta.marketplace || oferta.plataforma)) ||
+    snap.marketplace || '').toLowerCase();
+  const link = String(snap.linkAfiliado || (oferta && (oferta.linkAfiliado || oferta.link)) || '');
+  const ehMl = marketplace === 'mercadolivre' || marketplace === 'ml' ||
+    require('./envioSeguro').urlMlAutorizada(link);
+  if (!ehMl) return false;
+  const legado = Boolean(oferta.exigeNovaAprovacao || oferta.motivoNovaAprovacao ||
+    (oferta.precoSnapshot && (!snap.fonte || !snap.consultadoEm)));
+  if (!legado) return false;
+  const candidata = require('./envioSeguro').aprovarOferta(oferta, usuario);
+  const r = await verificarOfertaOperacional(
+    Object.assign({}, candidata, { _usuario: usuario }));
+  if (!r || r.ok !== true) {
+    const e = new Error('Identidade/preço do anúncio legado não reconfirmados; ' +
+      'a oferta permanece em revisão e não foi aprovada. Reconecte o Mercado Livre ' +
+      'se necessário e toque Aprovar de novo, ou gere a oferta novamente pelo ' +
+      'Garimpo/Buscar pelo link. Nenhum semelhante foi usado.' +
+      (r && r.motivo ? ' Motivo: ' + r.motivo : ''));
+    e.codigo = (r && r.codigo) || 'identidade_nao_confirmada';
+    e.status = 409;
+    throw e;
+  }
+  return true;
+}
 app.post('/api/ofertas/aprovar', async (req, res) => {
   if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' });
   try {
     const usuario = loginAtual(req);
     const { ofertaComModelo } = await ofertaComModeloResolvido(usuario, req.body || {});
+    if (await reconfirmarLegadoMlAntesAprovar(usuario, ofertaComModelo)) {
+      ofertaComModelo.fontePreco = 'reconfirmacao-operacional-ml';
+      ofertaComModelo.fonte = 'reconfirmacao-operacional-ml';
+    }
     const aprovada = await require('./envioSeguro').aprovarComPreviaServidor(
       ofertaComModelo, usuario, req.body && req.body.previaId);
     if (!aprovada.aprovacaoPreservada) { try { whatsappAuto.registrarAtividade({ tipo: 'aprovacao', status: 'aprovada',
@@ -491,6 +525,10 @@ app.post('/api/modelos-mensagens/previsualizar-oferta', async (req, res) => {
   try {
     const usuario = loginAtual(req);
     const { ofertaComModelo } = await ofertaComModeloResolvido(usuario, req.body || {});
+    if (await reconfirmarLegadoMlAntesAprovar(usuario, ofertaComModelo)) {
+      ofertaComModelo.fontePreco = 'reconfirmacao-operacional-ml';
+      ofertaComModelo.fonte = 'reconfirmacao-operacional-ml';
+    }
     // Registra a previa INTEGRAL no servidor; aprovar exige este id e
     // o conteudo atual precisa ser identico ao registrado.
     const previa = await require('./envioSeguro')
