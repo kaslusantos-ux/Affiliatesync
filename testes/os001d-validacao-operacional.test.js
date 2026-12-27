@@ -389,7 +389,7 @@ test('item18 OAuth token ambiente so lucas-barbara; rotas legadas 403', () => {
     assert.ok(i >= 0, rota);
     assert.match(server.slice(i, i + 400), /403/);
   }
-  assert.match(server, /os001d-integral-8/);
+  assert.match(server, /os001d-integral-9/);
 });
 
 test('item20 parcelas semJuros=false nao escreve sem juros; comissao floor', () => {

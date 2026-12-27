@@ -438,86 +438,74 @@ if(typeof module!=='undefined'&&module.exports)module.exports.produtoPorLinkMl=p
 
 // FIX_ML_APP_20261222 expandir app + De real
 async function expandirLinkMl(url,fetchFn){const f=fetchFn||globalThis.fetch;const original=String(url||'').trim();if(!original||typeof f!=='function')return original;try{const r=await f(original,{redirect:'follow',headers:{'user-agent':'Mozilla/5.0','accept-language':'pt-BR'}});const final=String((r&&r.url)||'');if(final&&!/meli\.la\//i.test(final))return final;const html=r&&r.text?await r.text():'';const m=String(html||'').match(/https?:\/\/[^"'\s<>]*(?:MLB-?\d{6,}|\/p\/MLB\d+)[^"'\s<>]*/i)||String(html||'').match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i)||String(html||'').match(/property=["']og:url["'][^>]+content=["']([^"']+)["']/i);return m?String(m[1]||m[0]).replace(/&amp;/g,'&'):(final||original);}catch(e){return original;}}
-function extrairPrecosMlHtml(html){const s=String(html||'');const num=v=>{const n=Number(String(v||'').replace(/\./g,'').replace(',','.'));return Number.isFinite(n)?n:0;};const bloco=cls=>{const re=new RegExp(cls+'[\\s\\S]{0,500}?andes-money-amount__fraction[^>]*>([0-9.]+)<[\\s\\S]{0,200}?(?:andes-money-amount__cents[^>]*>([0-9]{2})<)?','i');const m=s.match(re);return m?num(m[1]+','+(m[2]||'00')):0;};let antigo=bloco('andes-money-amount--previous')||num((s.match(/"(?:previous_price|original_price|list_price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i)||[])[1]);let preco=bloco('andes-money-amount--cents')||num((s.match(/"(?:current_price|price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i)||[])[1]);if(!preco){const todos=[...s.matchAll(/andes-money-amount__fraction[^>]*>([0-9.]+)</g)].map(m=>num(m[1]));preco=todos.find(v=>v&&v!==antigo)||todos[0]||0;}if(!(antigo>preco))antigo=null;return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo};}
-if(typeof module!=='undefined'&&module.exports){module.exports.expandirLinkMl=expandirLinkMl;module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;const _ppl=module.exports.produtoPorLinkMl;if(typeof _ppl==='function'){module.exports.produtoPorLinkMl=async function(link,opcoes,fetchFn){const expandido=/meli\.la\//i.test(String(link||''))?await expandirLinkMl(link,fetchFn):link;const r=await _ppl(expandido,opcoes,fetchFn);const aplicar=p=>{if(!p||typeof p!=='object')return p;if(/meli\.la\//i.test(String(link||''))){p.linkAfiliado=link;p.link=link;}const antigo=Number(p.precoAntigo||p.precoOriginal||p.original_price||0);const preco=Number(p.preco||p.price||0);if(antigo>preco&&preco>0){p.precoAntigo=antigo;p.precoOriginal=antigo;}else{p.precoAntigo=null;p.precoOriginal=null;}return p;};if(Array.isArray(r))r.forEach(aplicar);else if(r&&Array.isArray(r.produtos))r.produtos.forEach(aplicar);else aplicar(r);return r;};}}
-
-;(function(){const brl=v=>'R$ '+Number(v||0).toFixed(2).replace('.',',');function texto(p){const preco=Number(p.preco||p.price||0);const orig=Number(p.precoOriginal||p.precoAntigo||0);const link=[p.linkAfiliado,p.link].find(u=>/meli\.la\//i.test(String(u||'')))||'';const l=[];if(p.nome||p.titulo)l.push('🔥 '+(p.nome||p.titulo));if(orig>preco&&preco>0)l.push('De ~'+brl(orig)+'~');if(preco>0)l.push('Por apenas *'+brl(preco)+'*');if(link)l.push('👉 '+link);l.push('⚠️ URGENTE: Esta oferta pode acabar a qualquer momento, garanta já antes que acabe!');return l.join('\n\n');}const o=module.exports.produtoPorLinkMl;module.exports.produtoPorLinkMl=async function(link,op,ff){const r=await o(link,op,ff);const lista=Array.isArray(r)?r:(r&&Array.isArray(r.produtos)?r.produtos:[r]);lista.forEach(p=>{if(p&&(p.nome||p.titulo))p.mensagemPreview=texto(p);});return r;};module.exports.textoOfertaMl=texto;})();
-
-function extrairPrecosMlHtml(html){const s=String(html||'');const val=(f,c)=>Number(String(f).replace(/\./g,'')+'.'+(c||'00'));const bloco=cls=>{const i=s.indexOf(cls);if(i<0)return 0;const trecho=s.slice(i,i+800);const f=trecho.match(/andes-money-amount__fraction[^>]*>([0-9.]+)</);if(!f)return 0;const c=trecho.match(/andes-money-amount__cents[^>]*>([0-9]{2})</);return val(f[1],c&&c[1]);};let antigo=bloco('andes-money-amount--previous');let preco=0;const partes=s.split('andes-money-amount--previous');const resto=partes.length>1?partes.slice(1).join(' '):s;const m=resto.match(/andes-money-amount__fraction[^>]*>([0-9.]+)<[\s\S]{0,300}?andes-money-amount__cents[^>]*>([0-9]{2})</);if(m)preco=val(m[1],m[2]);if(!antigo){const j=s.match(/"(?:previous_price|original_price|list_price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j)antigo=Number(j[1]);}if(!preco){const j=s.match(/"(?:current_price|price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j)preco=Number(j[1]);}if(!(antigo>preco))antigo=null;
-/* OS-001B: condicao de pagamento do preco principal (ex.: somente no Pix)
-   e preco alternativo, lidos do texto da propria pagina do anuncio. */
-var texto=s.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ');
-var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null;
-function numTxt(v){var n=Number(String(v||'').replace(/\./g,'').replace(',','.'));return isFinite(n)&&n>0?n:0;}
-var mPix=texto.match(/R\$\s*([\d.]+,\d{2})\s*(?:no|via|pelo)?\s*Pix\b/i)||texto.match(/\bPix\b[^R]{0,40}R\$\s*([\d.]+,\d{2})/i);
-if(mPix&&preco>0&&Math.round(numTxt(mPix[1])*100)===Math.round(preco*100)){
-  condicaoPagamento={tipo:'pix',fonte:'pagina-ml'};
-  var mAlt=texto.match(/(?:ou|demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+,\d{2})/i);
-  if(mAlt){var alt=numTxt(mAlt[1]);if(alt>0&&Math.round(alt*100)!==Math.round(preco*100))precoAlternativo=alt;}
-  if(precoAlternativo)condicaoPagamento.precoAlternativo=precoAlternativo;
-  var mParc=texto.match(/R\$\s*([\d.]+,\d{2})\s+em\s+(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+,\d{2})([^.]{0,40})/i);
-  if(mParc&&precoAlternativo&&Math.round(numTxt(mParc[1])*100)===Math.round(precoAlternativo*100)){
-    parcelas={quantidade:Number(mParc[2]),valor:numTxt(mParc[3]),semJuros:/sem juros/i.test(mParc[4]||'')};
-    condicaoPagamento.parcelas=parcelas;
-  }
-}
-var mPct=texto.match(/(\d{1,2})\s*%\s*OFF/i);if(mPct)percentualOff=Number(mPct[1]);
-return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,percentualOff:percentualOff,percentualComprovado:percentualOff!=null,fontePercentual:percentualOff!=null?'pagina-ml':null};}
-module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;
-
 function extrairPrecosMlHtml(html){
-  // OS-001B fontes: leitura por blocos do proprio anuncio
-  // (ui-pdp-price), nunca recomendacoes/semelhantes. Pix, alternativo
-  // e parcelas podem estar em blocos separados e em qualquer ordem.
+  // OS-001B/RO: leitura estrita do bloco de preco do proprio anuncio.
+  // Alternativo/parcelas somente dos subtitulos do bloco
+  // (ui-pdp-price__subtitles) ou frase explicita de demais meios no
+  // inicio do bloco; nunca de recomendacoes, outros vendedores,
+  // variacoes ou meios de pagamento genericos da pagina.
   var s=String(html||'');
   function numTxt(v){var n=Number(String(v||'').replace(/\./g,'').replace(',','.'));return isFinite(n)&&n>0?Math.round(n*100)/100:0;}
-  function valor(frac,cents){return numTxt(frac+','+(cents||'00'));}
-  function ler(trecho){var f=String(trecho||'').match(/andes-money-amount__fraction[^>]*>\s*([\d.]+)\s*</i);if(!f)return 0;var resto=String(trecho).slice(f.index+10,f.index+400);var prox=resto.indexOf('andes-money-amount__fraction');if(prox>=0)resto=resto.slice(0,prox);var c=resto.match(/andes-money-amount__cents[^>]*>\s*(\d{1,2})\s*</i);return valor(f[1],c?c[1]:null);}
-  // Bloco de preco do anuncio; corta antes de recomendacoes.
+  function lerInfo(trecho){
+    var f=String(trecho||'').match(/andes-money-amount__fraction[^>]*>\s*([\d.]+)\s*</i);
+    if(!f)return{valor:0,centavosExplicitos:false};
+    var resto=String(trecho).slice(f.index+10,f.index+500);
+    var prox=resto.indexOf('andes-money-amount__fraction');
+    if(prox>=0)resto=resto.slice(0,prox);
+    var c=resto.match(/andes-money-amount__cents[^>]*>\s*(\d{1,2})\s*</i);
+    var cents=c?String(c[1]).padEnd(2,'0'):'00';
+    return{valor:numTxt(f[1]+','+cents),centavosExplicitos:Boolean(c)};
+  }
+  function ler(trecho){return lerInfo(trecho).valor;}
   var iBloco=s.search(/ui-pdp-price/i);
-  var bloco=iBloco>=0?s.slice(iBloco,iBloco+30000):s;
-  var iRec=bloco.search(/ui-pdp-recommendations|produtos relacionados|quem comprou|publicidade/i);
+  var bloco=iBloco>=0?s.slice(iBloco,iBloco+12000):s.slice(0,12000);
+  var iRec=bloco.search(/ui-pdp-recommendations|produtos relacionados|quem comprou|publicidade|ui-pdp-buybox|ui-pdp-actions|ui-pdp-seller|ui-pdp-variations|ui-pdp-payment-methods|outros vendedores/i);
   if(iRec>0)bloco=bloco.slice(0,iRec);
-  var antigo=null,fonteDe=null,preco=0;
+  var antigo=null,fonteDe=null,preco=0,precoCentavosExplicitos=false;
   var iPrev=bloco.search(/andes-money-amount--previous/i);
   if(iPrev>=0){antigo=ler(bloco.slice(iPrev,iPrev+900))||null;if(antigo)fonteDe='pagina-ml-bloco';}
   if(!antigo){var ms=bloco.match(/<s\b[\s\S]{0,1500}?<\/s>/i);if(ms){antigo=ler(ms[0])||null;if(antigo)fonteDe='pagina-ml-bloco';}}
   var semAntigo=bloco.replace(/<s\b[\s\S]{0,1500}?<\/s>/gi,' ');
   var iP=semAntigo.search(/andes-money-amount--previous/i);
   if(iP>=0){var fim=semAntigo.indexOf('andes-money-amount__fraction',semAntigo.indexOf('andes-money-amount__fraction',iP)+10);semAntigo=semAntigo.slice(0,iP)+' '+(fim>=0?semAntigo.slice(fim-60):'');}
-  preco=ler(semAntigo);
-  if(!preco){var j=bloco.match(/"(?:current_price|price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j)preco=Number(j[1])||0;}
+  var infoPreco=lerInfo(semAntigo);preco=infoPreco.valor;precoCentavosExplicitos=infoPreco.centavosExplicitos;
+  if(!preco){var j=bloco.match(/"(?:current_price|price)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j){preco=Number(j[1])||0;precoCentavosExplicitos=/\./.test(j[1]);}}
   if(!antigo){var j2=bloco.match(/"(?:previous_price|original_price|list_price|regular_amount)"\s*:\s*([0-9]+(?:\.[0-9]+)?)/i);if(j2){antigo=Number(j2[1])||null;if(antigo)fonteDe='json-ml-bloco';}}
   if(!(antigo>preco)){antigo=null;fonteDe=null;}
-  var texto=bloco.replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ');
-  var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null;
+  function textoDe(htmlTrecho){return String(htmlTrecho||'').replace(/<script[\s\S]*?<\/script>/gi,' ').replace(/<[^>]+>/g,' ').replace(/&nbsp;/gi,' ').replace(/\s+/g,' ').trim();}
+  var texto=textoDe(bloco);
+  // Subtitulos do bloco de preco: unica fonte de Pix/alternativo/parcelas.
+  var subtitulos=[];
+  var reSub=/ui-pdp-price__subtitles[\s\S]{0,1200}?<\/p>/gi,mSub;
+  while((mSub=reSub.exec(bloco))!==null)subtitulos.push(textoDe(mSub[0]));
+  var textoSub=subtitulos.join(' ');
+  var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null,alternativoExplicito=false;
   var mPct=texto.match(/(\d{1,2})\s*%\s*OFF/i);if(mPct)percentualOff=Number(mPct[1]);
-  // Parcelas em qualquer ordem dentro do bloco de preco.
-  var mParc=texto.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]{0,40})/i);
+  var fonteAlt=textoSub||texto.slice(0,2500);
+  var mParc=fonteAlt.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]{0,40})/i);
   var parcCand=null;
   if(mParc){var qtd=Number(mParc[1]),vp=numTxt(mParc[2]);if(qtd>1&&vp>0)parcCand={quantidade:qtd,valor:vp,semJuros:/sem juros/i.test(mParc[3]||'')}; }
-  var mAlt=texto.match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)/i)||texto.match(/(?:demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+(?:,\d{2})?)/i);
-  if(mAlt){var alt=numTxt(mAlt[1]);if(alt>0&&Math.round(alt*100)!==Math.round(preco*100))precoAlternativo=alt;}
-  if(!precoAlternativo&&parcCand){var tot=Math.round(parcCand.quantidade*parcCand.valor*100)/100;if(Math.round(tot*100)!==Math.round(preco*100))precoAlternativo=tot;}
-  if(parcCand&&precoAlternativo&&Math.abs(parcCand.quantidade*parcCand.valor-precoAlternativo)<=0.05)parcelas=parcCand;
-  // Pix comprovado: mencao no bloco de preco ligada ao preco principal
-  // (valor igual ao preco no bloco, ou subtitulo "no Pix" do bloco).
-  var precoFormatado=preco.toFixed(2).replace('.',',')
-    .replace(/\B(?=(\d{3})+(?!\d))/g,'.');
-  var pixTextoBloco=/\bPix\b/i.test(texto);
-  var pixNoBloco=/\bno Pix\b|\bvia Pix\b|\bpelo Pix\b/i.test(texto)||
-    (pixTextoBloco&&texto.indexOf('R$ '+precoFormatado)>=0)||
-    // Rotulo Pix dentro do bloco de preco + alternativo/parcelas
-    // divergente comprova preco condicionado; Pix isolado como meio
-    // aceito, sem alternativo, nao condiciona.
-    (pixTextoBloco&&(precoAlternativo||parcelas));
-  if(pixNoBloco&&preco>0){
+  var mAltExplicito=fonteAlt.match(/(?:demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+(?:,\d{2})?)/i)||
+    fonteAlt.match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)\s+(?:nos|em)\s+(?:demais|outros)\s+meios/i);
+  var mAlt=textoSub.match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)/i)||
+    (parcCand?texto.slice(0,2500).match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)/i):null)||
+    mAltExplicito;
+  if(mAlt){var alt=numTxt(mAlt[1]);if(alt>preco){precoAlternativo=alt;alternativoExplicito=Boolean(mAltExplicito)||Boolean(textoSub);}}
+  if(parcCand&&precoAlternativo&&Math.abs(parcCand.quantidade*parcCand.valor-precoAlternativo)<=parcCand.quantidade/100)parcelas=parcCand;
+  // Sem parcelas coerentes e sem frase explicita de demais meios,
+  // "ou R$ X" solto nao prova alternativo: omitir.
+  if(precoAlternativo&&!parcelas&&!mAltExplicito){precoAlternativo=null;alternativoExplicito=false;}
+  var precoFormatado=preco.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+  var pixTextoBloco=/\bPix\b/i.test(textoSub)||
+    /\bno Pix\b|\bvia Pix\b|\bpelo Pix\b|^Pix\b|\bPix\b(?=\s+ou\s+R\$)/i.test(texto.slice(0,2500));
+  var pixNoBloco=pixTextoBloco&&preco>0;
+  if(pixNoBloco){
     condicaoPagamento={tipo:'pix',fonte:'pagina-ml'};
     if(precoAlternativo)condicaoPagamento.precoAlternativo=precoAlternativo;
     if(parcelas)condicaoPagamento.parcelas=parcelas;
-  }else{precoAlternativo=null;parcelas=null;}
-  return{preco:preco||0,precoAntigo:antigo,precoOriginal:antigo,fonteDe:fonteDe,deComprovado:antigo!=null,
-    condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,
+  }else{precoAlternativo=null;parcelas=null;alternativoExplicito=false;}
+  return{preco:preco||0,precoCentavosExplicitos:precoCentavosExplicitos,precoAntigo:antigo,precoOriginal:antigo,fonteDe:fonteDe,deComprovado:antigo!=null,
+    condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo,parcelas:parcelas,alternativoExplicito:alternativoExplicito,
     percentualOff:percentualOff,percentualComprovado:percentualOff!=null,
     fontePercentual:percentualOff!=null?'pagina-ml':null,fontePreco:'pagina-ml',
     diagnosticoCondicao:{pixTextoBloco:pixTextoBloco,
@@ -525,6 +513,7 @@ function extrairPrecosMlHtml(html){
       parcelasTexto:Boolean(parcelas||parcCand)}};
 }
 module.exports.extrairPrecosMlHtml=extrairPrecosMlHtml;
+
 
 /* Emergencia 22/12/2026 11:37: link app meli.la cai em account-verification com go=/up/MLBU... codificado e item_id dentro de pdp_filters; desembrulhar, log seguro sem query/cookie, erro especifico se ML nao retornar dados/Hub. */
 ;(function(){
@@ -1082,6 +1071,72 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
   try { snapEntrada = motorEnriq.normalizarOferta(o); } catch (e) {}
   var mesmoPreco = snapEntrada && snapEntrada.precoCentavos != null &&
     snapEntrada.precoCentavos === motorEnriq.parseCentavos(dados.preco);
+  // RO f0a8eb8: snapshot estruturado do Garimpo e a fonte ate a
+  // pagina do mesmo item provar cada campo. Pagina sem centavos
+  // explicitos nao trunca centavos do snapshot (3499,20 -> 3499,00).
+  if (snapEntrada && snapEntrada.precoCentavos != null &&
+      !dados.precoCentavosExplicitos &&
+      motorEnriq.parseCentavos(dados.preco) ===
+        Math.floor(snapEntrada.precoCentavos / 100) * 100 &&
+      snapEntrada.precoCentavos % 100 !== 0) {
+    dados.preco = snapEntrada.precoCentavos / 100;
+    mesmoPreco = true;
+  }
+  // Preco da pagina divergente nao substitui o card em silencio:
+  // mantem snapshot, avisa antes/depois e exige nova aprovacao
+  // explicita apos conferencia. Alternativo/parcelas da leitura
+  // divergente nao sao adotados.
+  if (snapEntrada && snapEntrada.precoCentavos != null && !mesmoPreco) {
+    o.divergenciaPrecoPagina = true;
+    o.divergenciaLeitura = 'Preço divergente na leitura do anúncio: Garimpo ' +
+      motorEnriq.formatarCentavos(snapEntrada.precoCentavos) + ' → anúncio ' +
+      motorEnriq.formatarCentavos(motorEnriq.parseCentavos(dados.preco)) +
+      '. Valor do Garimpo mantido; confira antes de aprovar.';
+    o.exigeNovaAprovacao = true;
+    o.motivoNovaAprovacao = 'preco_alterado_leitura_anuncio';
+    dados.preco = snapEntrada.precoCentavos / 100;
+    dados.precoAntigo = snapEntrada.precoOriginalCentavos != null
+      ? snapEntrada.precoOriginalCentavos / 100 : null;
+    dados.precoOriginal = dados.precoAntigo;
+    dados.fonteDe = snapEntrada.fonteDe || o.fonteDe || null;
+    dados.deComprovado = dados.precoAntigo != null;
+    dados.condicaoPagamento = snapEntrada.condicaoPagamento || null;
+    dados.precoAlternativo = snapEntrada.precoAlternativoCentavos != null
+      ? snapEntrada.precoAlternativoCentavos / 100 : null;
+    dados.parcelas = snapEntrada.condicaoPagamento &&
+      snapEntrada.condicaoPagamento.parcelas
+      ? { quantidade: snapEntrada.condicaoPagamento.parcelas.quantidade,
+          valor: snapEntrada.condicaoPagamento.parcelas.valorCentavos / 100,
+          valorCentavos: snapEntrada.condicaoPagamento.parcelas.valorCentavos,
+          semJuros: snapEntrada.condicaoPagamento.parcelas.semJuros }
+      : null;
+    dados.percentualOff = snapEntrada.percentualOff || null;
+    mesmoPreco = true;
+  }
+  // De divergente no mesmo Por: mantem De do snapshot e avisa;
+  // De novo comprovado entra com aviso e nova aprovacao.
+  if (snapEntrada && mesmoPreco && !o.divergenciaPrecoPagina &&
+      dados.precoAntigo > dados.preco) {
+    var dePaginaCentavos = motorEnriq.parseCentavos(dados.precoAntigo);
+    if (snapEntrada.precoOriginalCentavos != null &&
+        dePaginaCentavos !== snapEntrada.precoOriginalCentavos) {
+      o.divergenciaLeitura = 'Preço De divergente na leitura do anúncio: Garimpo ' +
+        motorEnriq.formatarCentavos(snapEntrada.precoOriginalCentavos) +
+        ' → anúncio ' + motorEnriq.formatarCentavos(dePaginaCentavos) +
+        '. Valor do Garimpo mantido; confira antes de aprovar.';
+      o.exigeNovaAprovacao = true;
+      o.motivoNovaAprovacao = 'preco_alterado_leitura_anuncio';
+      dados.precoAntigo = snapEntrada.precoOriginalCentavos / 100;
+      dados.precoOriginal = dados.precoAntigo;
+      dados.fonteDe = snapEntrada.fonteDe || o.fonteDe || dados.fonteDe;
+    } else if (snapEntrada.precoOriginalCentavos == null) {
+      o.divergenciaLeitura = 'Preço De comprovado na leitura do anúncio: ' +
+        motorEnriq.formatarCentavos(dePaginaCentavos) +
+        '. Confira antes de aprovar.';
+      o.exigeNovaAprovacao = true;
+      o.motivoNovaAprovacao = 'preco_alterado_leitura_anuncio';
+    }
+  }
   if (!dados.condicaoPagamento && snapEntrada && snapEntrada.condicaoPagamento) {
     if (!mesmoPreco) {
       var erroCond = new Error('Preço mudou e a condição de pagamento (Pix/parcelas) não foi reconfirmada na página do anúncio; oferta bloqueada até nova leitura.');
@@ -1117,6 +1172,14 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
     dados.precoOriginal = dados.precoAntigo;
     dados.fonteDe = o.fonteDe || snapEntrada.fonteDe;
     dados.deComprovado = true;
+  }
+  if (snapEntrada && mesmoPreco && !o.divergenciaPrecoPagina &&
+      dados.condicaoPagamento && !snapEntrada.condicaoPagamento) {
+    o.divergenciaLeitura = 'Condição de pagamento comprovada na leitura do anúncio (Pix' +
+      (dados.precoAlternativo ? '/alternativo' : '') +
+      '). Confira antes de aprovar.';
+    o.exigeNovaAprovacao = true;
+    o.motivoNovaAprovacao = 'preco_alterado_leitura_anuncio';
   }
   o.itemId = idOferta;
   o.anuncioId = idOferta;
@@ -1157,7 +1220,7 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
       '. Confira antes de aprovar.';
     console.log('[ml-enriquecer] divergencia precoEntradaCentavos=' +
       snapEntrada.precoCentavos + ' precoPaginaCentavos=' + snapEnriq.precoCentavos);
-  } else delete o.divergenciaLeitura;
+  } else if (!o.divergenciaLeitura) delete o.divergenciaLeitura;
   var rotulosEnriq = motorEnriq.rotulosSnapshot(snapEnriq);
   o.precoSnapshot = snapEnriq;
   o.precoCentavos = snapEnriq.precoCentavos;

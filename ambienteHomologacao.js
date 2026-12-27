@@ -259,10 +259,10 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       titulo: oferta.titulo || oferta.nome || oferta.productName || '',
       aprovacaoId: oferta.aprovacaoId || null,
       destinoJid: (opcoesSimulacao && opcoesSimulacao.destinoJid) || null,
-      status: r.pulada
-        ? (/preco|reconfirm|exige_nova|condicao|identidade/.test(String(r.codigo || ''))
-            ? 'preco_nao_confirmado' : 'bloqueada')
-        : r.status,
+      // Codigo especifico por item (identidade, preco alterado,
+      // condicao) nao vira generico: CTO/Lucas veem a divergencia
+      // verdadeira de cada oferta, sem bloquear as demais.
+      status: r.pulada ? (r.codigo || 'bloqueada') : r.status,
       pulada: Boolean(r.pulada),
       motivo: r.motivo,
       codigo: r.codigo || null,

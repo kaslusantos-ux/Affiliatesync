@@ -206,13 +206,26 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   if (!estruturada) return { condicao: null, erro: 'condicao_pagamento_nao_comprovada' };
   const rotulo = /pix/i.test(String(tipo || '')) ? 'Pix' : (tipo ? semEmoji(String(tipo)) : null);
   if (!rotulo || precoCentavos == null) return { condicao: null, erro: 'condicao_pagamento_nao_comprovada' };
+  // Coerencia comercial: no Pix o alternativo (demais meios) e maior
+  // que o Por; alternativo menor/igual e leitura de outro bloco e e
+  // omitido, nunca exibido invertido. Parcelas so com total coerente
+  // com o alternativo (tolerancia de arredondamento por parcela).
+  let alternativoOk = alternativo != null && alternativo > precoCentavos
+    ? alternativo : null;
+  let parcelasOk = null;
+  if (alternativoOk != null && parcelasNorm) {
+    const total = parcelasNorm.quantidade * parcelasNorm.valorCentavos;
+    if (Math.abs(total - alternativoOk) <= parcelasNorm.quantidade) {
+      parcelasOk = parcelasNorm;
+    }
+  }
   return {
     condicao: {
       tipo: rotulo.toLowerCase() === 'pix' ? 'pix' : rotulo,
       rotulo,
       precoCentavos,
-      precoAlternativoCentavos: alternativo != null && alternativo !== precoCentavos ? alternativo : null,
-      parcelas: alternativo != null && alternativo !== precoCentavos ? parcelasNorm : null,
+      precoAlternativoCentavos: alternativoOk,
+      parcelas: parcelasOk,
       fonte: fonte || null
     },
     erro: null

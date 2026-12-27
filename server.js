@@ -168,7 +168,7 @@ function paginaAcesso(titulo, subtitulo, conteudo) {
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#7C3AED">
 <title>AffiliateSync — ${titulo}</title>
-<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-8">
+<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-9">
 </head>
 <body>
 <main class="login-wrap">

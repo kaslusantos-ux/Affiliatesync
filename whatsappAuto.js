@@ -760,7 +760,63 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
         },fetch);
         produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
       }
-    }catch(e){ produto=null; }
+    }catch(e){
+      produto=null;
+      // RO: link aprovado pode cair em verificacao no caminho
+      // produtoPorLink; reconfirmar lendo a pagina do item exato
+      // (enriquecimento com identidade) antes de bloquear.
+      if(!buscar){
+        try{
+          var mlRec=require('./mercadolivreApi');
+          var credRec={};
+          try{ credRec=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e2){}
+          var snapRec=o.precoSnapshot||{};
+          var baseRec={
+            titulo:snapRec.titulo||o.titulo||o.nome||'',
+            itemId:snapRec.anuncioId||o.itemId||null,
+            catalogoId:o.catalogoId||snapRec.catalogoId||null,
+            marketplace:'mercadolivre',
+            preco:snapRec.precoCentavos!=null?snapRec.precoCentavos/100:o.preco,
+            precoCentavos:snapRec.precoCentavos||null,
+            precoOriginal:snapRec.precoOriginalCentavos!=null?snapRec.precoOriginalCentavos/100:null,
+            fonteDe:snapRec.fonteDe||o.fonteDe||null,
+            condicaoPagamento:snapRec.condicaoPagamento||null,
+            precoAlternativo:snapRec.precoAlternativoCentavos!=null?snapRec.precoAlternativoCentavos/100:null,
+            linkAfiliado:link,link:link
+          };
+          var enriqRec=await mlRec.enriquecerOfertaMl(baseRec,{
+            cookie:credRec.mlCookie||credRec.mlLinkbuilderCookie,
+            etiqueta:credRec.mlEtiqueta||credRec.mlLinkbuilderEtiqueta,
+            usuario:usuarioOpcoes||o.usuario||o._usuario
+          },fetch);
+          if(enriqRec&&enriqRec.precoSnapshot&&!enriqRec.divergenciaPrecoPagina){
+            produto={
+              titulo:enriqRec.titulo||baseRec.titulo,
+              itemId:enriqRec.itemId,
+              catalogoId:enriqRec.catalogoId||null,
+              preco:enriqRec.precoSnapshot.precoCentavos/100,
+              precoAntigo:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
+              precoOriginal:enriqRec.precoSnapshot.precoOriginalCentavos!=null?enriqRec.precoSnapshot.precoOriginalCentavos/100:null,
+              fonteDe:enriqRec.fonteDe||null,
+              condicaoPagamento:enriqRec.precoSnapshot.condicaoPagamento||null,
+              precoAlternativo:enriqRec.precoSnapshot.precoAlternativoCentavos!=null?enriqRec.precoSnapshot.precoAlternativoCentavos/100:null,
+              parcelas:enriqRec.parcelas||null,
+              percentualOff:enriqRec.precoSnapshot.percentualOff||null,
+              fontePercentual:enriqRec.fontePercentual||null,
+              imagem:enriqRec.imagem||o.imagem||null
+            };
+          }else if(enriqRec&&enriqRec.divergenciaLeitura){
+            throw erroCodigo('preco_alterado',enriqRec.divergenciaLeitura+' Reconfirmação bloqueada; exige nova aprovação.',{divergencias:['preco']});
+          }
+        }catch(e3){
+          if(e3&&e3.codigo==='preco_alterado')throw e3;
+          produto=null;
+          var erroRec=e3||e;
+          throw erroCodigo((erroRec&&erroRec.codigo)||'preco_nao_encontrado',
+            'Reconfirmação do item exato falhou para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'": '+String((erroRec&&erroRec.message)||'preço não confirmado')+' Envio bloqueado para não sair valor errado.');
+        }
+      }
+    }
     var por=num(produto&&(produto.preco!=null?produto.preco:produto.precoAtual));
     if(!por){
       throw erroCodigo('preco_nao_encontrado','Preço do Mercado Livre não confirmado (não encontrado) agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');

@@ -340,6 +340,8 @@
       '</div><div class="row product-actions">' +
       (A.linkProduto(p) ? '<a class="btn secondary" target="_blank" rel="noopener" href="' +
         esc(A.linkProduto(p)) + '">Ver oferta</a>' : '') +
+      '<button type="button" class="btn secondary" data-action="produto-gerador" data-indice="' +
+      indice + '">Abrir no Gerador</button>' +
       '<button type="button" class="btn primary" data-action="produto-adicionar" data-indice="' +
       indice + '"' + (p.selecionavel === false ? ' disabled' : '') +
       '>Adicionar à fila</button></div></article>';
@@ -436,7 +438,9 @@
           A.aprovada(item) && !A.precisaNovaAprovacao(item) ? 'ok' : 'pending') +
         '</div><button type="button" class="btn plain" data-action="fila-menu" data-indice="' +
         i + '" aria-label="Ações da oferta">⋯</button>' +
-        '<div class="actions"><button type="button" class="btn secondary" data-action="fila-mensagem" data-indice="' +
+        '<div class="actions"><button type="button" class="btn secondary" data-action="fila-gerador" data-indice="' +
+        i + '">Abrir no Gerador</button>' +
+        '<button type="button" class="btn secondary" data-action="fila-mensagem" data-indice="' +
         i + '">Ver mensagem</button>' +
         '<button type="button" class="btn primary" data-go="lotes">Revisar em Lotes</button></div>' +
         (E.expandidos.has('fila-' + i) ? '<div class="detail preview">' +
@@ -1162,6 +1166,21 @@
     'change:garimpo-categoria': function (campo) { E.categoria = campo.value; A.render(); },
     'change:garimpo-ordenacao': function (campo) { E.ordenacao = campo.value; A.render(); },
     'change:garimpo-cupom': function (campo) { E.cupomSelecionado = campo.value; },
+    'produto-gerador': function (btn) {
+      var p = E.produtos[Number(btn.dataset.indice)] || E.geradorProduto;
+      if (!p) return;
+      E.geradorLink = A.linkProduto(p) || '';
+      E.geradorStatus = 'Oferta real do Garimpo. Confira a mensagem antes de adicionar à fila.';
+      abrirGerador(p);
+    },
+    'fila-gerador': function (btn) {
+      var item = E.fila[Number(btn.dataset.indice)];
+      if (!item) return;
+      var p = A.itemProduto(item);
+      E.geradorLink = A.linkProduto(p) || '';
+      E.geradorStatus = 'Oferta real da fila. Confira a mensagem antes de aprovar.';
+      abrirGerador(p);
+    },
     'produto-adicionar': async function (btn) {
       var p = E.produtos[Number(btn.dataset.indice)] || E.geradorProduto;
       if (!p) return;

@@ -392,22 +392,53 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       };
     }
     try {
-      const params = new URL(visitadas[i]).searchParams;
-      const next = params.get('next') || params.get('af_android_url') || params.get('af_ios_url') || params.get('deep_link') || params.get('link') || params.get('url');
-      if (next) {
-        const destino = urlResolucaoAutorizada(
-          new URL(next, visitadas[i]).href);
-        const idNext = destino && identidadeShopeeDaUrl(destino.href);
-        if (idNext) {
+      // Deep links aninhados (AppsFlyer/Shopee): desembrulhar
+      // recursivamente somente destinos da allowlist.
+      const fila = [visitadas[i]];
+      const vistos = new Set();
+      for (let nivel = 0; nivel < 4 && fila.length; nivel++) {
+        const atualUrl = fila.shift();
+        if (!atualUrl || vistos.has(atualUrl)) continue;
+        vistos.add(atualUrl);
+        const idAtual = identidadeShopeeDaUrl(atualUrl);
+        if (idAtual) {
           return {
-            finalUrl: destino.href, urlsVisitadas: visitadas,
-            shopId: idNext.shopId, itemId: idNext.itemId,
+            finalUrl: atualUrl, urlsVisitadas: visitadas,
+            shopId: idAtual.shopId, itemId: idAtual.itemId,
             titularidadeComprovada: false, linkAfiliado: null,
             fonteIdentidade: 'redirecionamento-next'
           };
         }
+        const params = new URL(atualUrl).searchParams;
+        ['next', 'af_android_url', 'af_ios_url', 'af_dp', 'af_web_dp',
+         'deep_link', 'deep_link_value', 'link', 'url', 'target',
+         'redirect', 'origin_link', 'fallback_url'].forEach((k) => {
+          const v = params.get(k);
+          if (!v) return;
+          try {
+            const destino = urlResolucaoAutorizada(
+              new URL(v, atualUrl).href);
+            if (destino) fila.push(destino.href);
+          } catch (e) {}
+        });
       }
     } catch (e) {}
+  }
+  const mRefresh = String(html || '').match(
+    /(?:http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"']+)|window\.location(?:\.href)?\s*=\s*["']([^"']+))/i);
+  if (mRefresh) {
+    const destinoRefresh = urlResolucaoAutorizada(
+      new URL((mRefresh[1] || mRefresh[2] || '').replace(/&amp;/g, '&'), atual).href);
+    const idRefresh = destinoRefresh &&
+      identidadeShopeeDaUrl(destinoRefresh.href);
+    if (idRefresh) {
+      return {
+        finalUrl: destinoRefresh.href, urlsVisitadas: visitadas,
+        shopId: idRefresh.shopId, itemId: idRefresh.itemId,
+        titularidadeComprovada: false, linkAfiliado: null,
+        fonteIdentidade: 'meta-refresh-pagina'
+      };
+    }
   }
   const identidadePagina = identidadeDaPagina(html);
   if (identidadePagina) {
