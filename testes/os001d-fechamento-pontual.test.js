@@ -580,7 +580,13 @@ test('validacao central: bloqueia comercial/link disfarcado e preserva convite l
     { nome: 'X', conviteAtivo: true,
       conviteLinks: ['https://instagram.com/cupom-babi'] },
     { nome: 'X', rodape: 'frete calculado na loja' },
-    { nome: 'X', cabecalho: 'leve 2 pague 1' }
+    { nome: 'X', cabecalho: 'leve 2 pague 1' },
+    { nome: 'X', cabecalho: '49,90 BRL' },
+    { nome: 'X', rodape: 'BRL 49.90' },
+    { nome: 'Oferta 1.299,90 BRL' },
+    { nome: 'X', cabecalho: 'Por 49,90' },
+    { nome: 'X', urgencia: 'Por 49.90' },
+    { nome: 'X', rodape: 'Saiu por: 50' }
   ];
   for (const entrada of bloqueados) {
     await assert.rejects(() => modelos.criar('validacao', entrada, op),
@@ -597,7 +603,8 @@ test('validacao central: bloqueia comercial/link disfarcado e preserva convite l
     { nome: 'Social', conviteAtivo: true,
       conviteTexto: 'Siga instagram.com/descontinhosdababi e entre no grupo ' +
         'https://chat.whatsapp.com/xyz' },
-    { nome: 'Versao', cabecalho: 'Versao 2.0 do achadinho' }
+    { nome: 'Versao', cabecalho: 'Versao 2.0 do achadinho' },
+    { nome: 'Grupo', cabecalho: 'Obrigada por 2 anos de grupo' }
   ];
   for (const entrada of legitimos) {
     const criado = await modelos.criar('validacao', entrada, op);
@@ -620,6 +627,18 @@ test('validacao central: bloqueia comercial/link disfarcado e preserva convite l
   assert.match(avisos.join(' | '), /nao pode conter link/);
   let lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
   assert.ok(!lista.json.modelos.some((m) => m.nome === 'Formulario'));
+
+  for (const residual of ['Por 49,90', '49,90 BRL']) {
+    secao.querySelector('#os001dCabecalho').value = residual;
+    avisos = [];
+    secao.querySelector('#os001dSalvar').dispatch('click');
+    await esperar(() => avisos.length > 0,
+      'aviso comercial do formulario: ' + residual);
+    assert.match(avisos.join(' | '), /nao pode conter preco/);
+    lista = await chamar('GET', '/api/modelos-mensagens', 'lucas-barbara');
+    assert.ok(!lista.json.modelos.some((m) => m.nome === 'Formulario'),
+      'residual nao salvou pelo formulario: ' + residual);
+  }
 
   secao.querySelector('#os001dCabecalho').value = 'Achadinho do dia';
   secao.querySelector('#os001dConviteTexto').value =

@@ -64,6 +64,13 @@ function linkConviteAutorizado(candidato) {
 
 const PADROES_COMERCIAIS = [
   /\br\s*\$\s*[\d.,]+/,
+  // Valor monetario com codigo BRL, antes ou depois do numero
+  // ("49,90 BRL", "BRL 49.90", "1.299,90 BRL").
+  /\b(?:brl\s*\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?|\d+(?:[.,]\d{3})*(?:[.,]\d{1,2})?\s*brl)\b/,
+  // "Por 49,90" / "por: 50": valor monetario apos "por". Exige
+  // centavos ou dois-pontos para nao bloquear textos legitimos como
+  // "obrigada por 2 anos" ou "Versao 2.0".
+  /\bpor\s*(?::\s*\d+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{3})*[.,]\d{1,2})\b/,
   /\b\d+(?:[.,]\d+)?\s*(?:reais|conto)s?\b/,
   /\b(?:um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|cem|cento|duzentos|trezentos|quinhentos|mil)\s+reais\b/,
   /\b\d{1,3}\s*(?:%|por\s+cento\b|percent\b)/,
