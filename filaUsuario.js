@@ -141,8 +141,20 @@ function snapshotsIguaisFila(a, b) {
 
 // Exibicao nasce do snapshot (fonte unica): campos legados de preco/
 // Pix/link/mensagem divergentes nunca vencem o snapshot registrado.
+function tituloMaisCompleto(candidatos) {
+  const lista = (candidatos || []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (!lista.length) return '';
+  return lista.sort((a, b) => b.length - a.length)[0];
+}
 function aplicarSnapshotNaExibicao(alvo, snap, mensagem) {
   if (!alvo || !snap) return;
+  const titulo = tituloMaisCompleto([
+    alvo.productName, alvo.titulo, alvo.nome, snap.titulo,
+    mensagem && String(mensagem).split('\n')[0].replace(/\*/g, '')
+  ]);
+  if (titulo) {
+    alvo.titulo = titulo; alvo.nome = titulo; alvo.productName = titulo;
+  }
   const motor = require('./precoMotor');
   const rotulos = motor.rotulosSnapshot(snap);
   alvo.precoSnapshot = JSON.parse(JSON.stringify(snap));
@@ -191,6 +203,32 @@ function aplicarSnapshotNaExibicao(alvo, snap, mensagem) {
     alvo.mensagemPreview = mensagem;
   }
 }
+function snapshotLegadoCorrigido(p, snap) {
+  if (!p || !snap) return snap;
+  const dados = p.dadosComerciais || {};
+  const corrigido = JSON.parse(JSON.stringify(snap));
+  const dadosCentavos = Number.isInteger(dados.precoCentavos)
+    ? dados.precoCentavos
+    : (Number.isInteger(p.precoCentavos) ? p.precoCentavos : null);
+  const condDados = dados.condicaoPagamento || p.condicaoPagamento || null;
+  // Legado truncado: snapshot em reais inteiros + Pix, enquanto
+  // dados/p preservam centavos e ausencia de Pix (Edge 1799,10).
+  if (dadosCentavos != null && snap.precoCentavos != null &&
+      dadosCentavos !== snap.precoCentavos &&
+      Math.floor(dadosCentavos / 100) * 100 === snap.precoCentavos) {
+    corrigido.precoCentavos = dadosCentavos;
+  }
+  if (snap.condicaoPagamento && !condDados &&
+      (dados.precoCentavos != null || p.precoCentavos != null ||
+       dados.rotuloPreco || p.rotuloPreco)) {
+    corrigido.condicaoPagamento = null;
+    corrigido.precoAlternativoCentavos = null;
+  }
+  const titulo = tituloMaisCompleto([
+    p.productName, p.titulo, p.nome, snap.titulo]);
+  if (titulo) corrigido.titulo = titulo;
+  return corrigido;
+}
 function divergenciaLegadoSnapshot(p, snap) {
   if (!p || !snap || snap.precoCentavos == null) return false;
   const dados = p.dadosComerciais || {};
@@ -201,6 +239,9 @@ function divergenciaLegadoSnapshot(p, snap) {
       Number(dados.precoCentavos) !== Number(snap.precoCentavos)) return true;
   if (p.precoCentavos != null &&
       Number(p.precoCentavos) !== Number(snap.precoCentavos)) return true;
+  const tituloP = tituloMaisCompleto([p.productName, p.titulo, p.nome]);
+  if (tituloP && snap.titulo && tituloP.length > String(snap.titulo).length + 8 &&
+      tituloP.toLowerCase().startsWith(String(snap.titulo).toLowerCase().slice(0, 24))) return true;
   return false;
 }
 
@@ -262,6 +303,17 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
         item.msg = registroAprovacao.mensagem;
         item.mensagem = registroAprovacao.mensagem;
+        if (divergenciaLegadoSnapshot(p, registroAprovacao.snapshot)) {
+          const corrigido = snapshotLegadoCorrigido(p, registroAprovacao.snapshot);
+          for (const alvo of alvos) {
+            aplicarSnapshotNaExibicao(alvo, corrigido, null);
+            alvo.exigeNovaAprovacao = true;
+            alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
+            delete alvo.mensagemAprovada;
+          }
+          item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
+            'confira a mensagem corrigida e aprove novamente.';
+        }
       } else {
         for (const alvo of alvos) {
           delete alvo.aprovacaoId;
@@ -279,8 +331,9 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       // Legado divergente: snapshot manda na exibicao e a oferta
       // volta para revisao explicita, sem inventar Pix nem truncar
       // centavos a partir de campos velhos.
+      const corrigido = snapshotLegadoCorrigido(p, snapshot);
       for (const alvo of alvos) {
-        aplicarSnapshotNaExibicao(alvo, snapshot,
+        aplicarSnapshotNaExibicao(alvo, corrigido,
           alvo.mensagemProposta || alvo.mensagemPronta || null);
         alvo.exigeNovaAprovacao = true;
         alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
@@ -471,6 +524,11 @@ function criarServicoFila(opcoes) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       const r = await comFallback((repo) => repo.carregar(usuario));
+      if ((opcoes && opcoes.registroOpcoes) || process.env.SUPABASE_URL ||
+          process.env.REGISTRO_OPERACIONAL_ARQUIVO) {
+        r.valor.fila = await sanearAprovacoes(
+          r.valor.fila, usuario, opcoes && opcoes.registroOpcoes);
+      }
       const duravel = r.fonte !== 'memoria';
       return {
         ok: duravel,
@@ -504,7 +562,7 @@ function criarServicoFila(opcoes) {
         if (copia.oferta && typeof copia.oferta === 'object') copia.oferta = Object.assign({}, copia.oferta, { _usuario: usuario, usuario });
         return copia;
       });
-      const saneados = await sanearAprovacoes(itensCarimbados, usuario, opcoesSalvar);
+      const saneados = await sanearAprovacoes(itensCarimbados, usuario, Object.assign({}, opcoes && opcoes.registroOpcoes, opcoesSalvar));
       const relatorio = limparFilaComRelatorio(saneados);
       const r = await comFallback((repo) => repo.salvar(usuario, relatorio.fila));
       await memoria.salvar(usuario, r.valor.fila);

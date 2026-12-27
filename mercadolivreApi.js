@@ -850,9 +850,17 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
     for (var i=0;i<arr.length;i++){
       var c = arr[i] || {}, texto = '';
       try { texto = JSON.stringify(c).toUpperCase().replace(/-/g,''); } catch(e){}
-      var idsCandidato = texto.match(/MLB\d{6,}/g) || [];
-      var temItem = texto.indexOf(info.itemId) >= 0;
-      var temCatalogo = info.catalogoId && texto.indexOf(info.catalogoId) >= 0;
+      // Identidade propria do card (id/item/url), nao qualquer MLB
+      // aninhado em recomendacoes do JSON do Hub.
+      var textoProprio = [c.id, c.itemId, c.catalogoId, c.urlOriginal,
+        c.permalink, c.url, c.link, c.productLink].filter(Boolean)
+        .join(' ').toUpperCase().replace(/-/g, '');
+      var idsCandidato = textoProprio.match(/MLBU?\d{6,}/g) || [];
+      var temItem = textoProprio.indexOf(info.itemId) >= 0 ||
+        texto.indexOf(info.itemId) >= 0;
+      var temCatalogo = info.catalogoId &&
+        (textoProprio.indexOf(info.catalogoId) >= 0 ||
+         texto.indexOf(info.catalogoId) >= 0);
       var itemDivergente = idsCandidato.some(function(id){
         return id !== info.itemId && id !== info.catalogoId; });
       // RO-002: card do Hub pode trazer so o catalogo (/p/MLB29736240)
@@ -865,8 +873,19 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
       var tituloBuscadoNorm = String(tituloBuscado||'')
         .normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase()
         .replace(/[^a-z0-9]+/g,' ').trim();
+      var tituloEquivalente = tituloCandidato && tituloBuscadoNorm &&
+        (tituloCandidato === tituloBuscadoNorm ||
+         tituloCandidato.indexOf(tituloBuscadoNorm) >= 0 ||
+         tituloBuscadoNorm.indexOf(tituloCandidato) >= 0 ||
+         (function(){
+           var a = tituloCandidato.split(' ').filter(function(x){return x.length>2;});
+           var b = tituloBuscadoNorm.split(' ').filter(function(x){return x.length>2;});
+           if (!a.length || !b.length) return false;
+           var comuns = a.filter(function(x){return b.indexOf(x)>=0;}).length;
+           return comuns / Math.max(a.length, b.length) >= 0.8;
+         })());
       if (!temItem && !(temCatalogo && !itemDivergente &&
-          tituloCandidato && tituloCandidato === tituloBuscadoNorm)) continue;
+          tituloEquivalente)) continue;
       if (itemDivergente && !temItem) continue;
       var titulo = String(c.titulo||c.title||c.nome||c.name||tituloBuscado||'').trim();
       var preco = Number(c.preco != null ? c.preco : c.price) || 0;

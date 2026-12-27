@@ -52,3 +52,11 @@ img{max-width:100%}
 .modal .product{grid-template-columns:74px minmax(0,1fr)}
 .modal .product .thumb{height:82px}
 @media(max-width:760px){.product .thumb{grid-row:auto;height:82px}.queue-card .thumb{flex:none}}
+
+/* RO UI: preco sem quebra, abas sem cortar Historico, previa visivel */
+.price,.queue-card .price{white-space:nowrap}
+.price-row{flex-wrap:nowrap;min-width:0}
+.tabs{overflow-x:visible}
+.tabs button{flex:1 1 auto;padding:10px 8px}
+.modal .preview{max-height:none;overflow:visible}
+@media(max-width:760px){.tabs button{font-size:12px;padding:9px 4px}.queue-card .price{font-size:13px}}

@@ -346,7 +346,9 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   const link = String(linkCurtoConta || candidatosLink[0] || opts.linkOriginal || '').trim();
   const marketplace = marketplaceDaOferta(oferta, link);
   const variacaoId = primeiro(oferta, ['variacaoId', 'variationId', 'modelId', 'skuId']);
-  const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio', 'catalogoId']);
+  const catalogoIdBruto = primeiro(oferta, ['catalogoId', 'catalogId']);
+  const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio']) || catalogoIdBruto;
+  const catalogoId = catalogoIdBruto && String(catalogoIdBruto).toUpperCase() !== String(anuncioId).toUpperCase() ? String(catalogoIdBruto).toUpperCase() : (catalogoIdBruto ? String(catalogoIdBruto).toUpperCase() : null);
   const shopId = primeiro(oferta, ['shopId', 'lojaId', 'sellerId']);
 
   const faixaObj = oferta.faixaCentavos && typeof oferta.faixaCentavos === 'object' ? oferta.faixaCentavos : {};
@@ -418,7 +420,8 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     versao: 'os001b-1',
     usuario: primeiro(oferta, ['_usuario', 'usuario', 'login']) || opts.usuario || null,
     marketplace,
-    anuncioId: anuncioId != null ? String(anuncioId) : null,
+    anuncioId: anuncioId != null ? (/^MLB-?\d+$/i.test(String(anuncioId)) ? String(anuncioId).toUpperCase().replace('-', '') : String(anuncioId)) : null,
+    catalogoId: catalogoId || null,
     shopId: shopId != null ? String(shopId) : null,
     vendedorId: primeiro(oferta, ['vendedorId', 'sellerId', 'shopId', 'lojaId']) != null ? String(primeiro(oferta, ['vendedorId', 'sellerId', 'shopId', 'lojaId'])) : null,
     variacaoId: variacaoId != null ? String(variacaoId) : null,
@@ -564,12 +567,15 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const a = aprovadoEntrada && aprovadoEntrada.versao === 'os001b-1' ? aprovadoEntrada : normalizarOferta(aprovadoEntrada);
   const b = atualEntrada && atualEntrada.versao === 'os001b-1' ? atualEntrada : normalizarOferta(atualEntrada);
   const divergencias = [];
-  if (a.anuncioId && b.anuncioId && a.anuncioId !== b.anuncioId) divergencias.push('anuncio');
-  if (a.anuncioId && !b.anuncioId) divergencias.push('identidade');
+  const idsA = [a.anuncioId, a.catalogoId].filter(Boolean).map((x) => String(x).toUpperCase());
+  const idsB = [b.anuncioId, b.catalogoId].filter(Boolean).map((x) => String(x).toUpperCase());
+  const identidadeEquivalente = idsA.some((x) => idsB.includes(x));
+  if (idsA.length && idsB.length && !identidadeEquivalente) divergencias.push('anuncio');
+  if (idsA.length && !idsB.length) divergencias.push('identidade');
   const tituloNorm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // Titulo e identidade no ML (catalogo x item); na Shopee a identidade
   // e item+loja e o productName da API pode vir truncado.
-  if (a.marketplace === 'mercadolivre' && a.titulo && !(a.anuncioId && a.anuncioId === b.anuncioId) && tituloNorm(a.titulo) !== tituloNorm(b.titulo)) divergencias.push('titulo');
+  if (a.marketplace === 'mercadolivre' && a.titulo && !identidadeEquivalente && tituloNorm(a.titulo) !== tituloNorm(b.titulo)) divergencias.push('titulo');
   if (a.variacaoId && b.variacaoId && a.variacaoId !== b.variacaoId) divergencias.push('variacao');
   if ((a.shopId || a.vendedorId || null) !== (b.shopId || b.vendedorId || null) && (a.shopId || a.vendedorId) && (b.shopId || b.vendedorId)) divergencias.push('vendedor');
   if (canonico(a.faixaCentavos || null) !== canonico(b.faixaCentavos || null)) divergencias.push('faixa_precos');

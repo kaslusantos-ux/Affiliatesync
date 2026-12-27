@@ -737,6 +737,46 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
     }).join('\n').replace(/\n{3,}/g,'\n\n');
   }
   function erroCodigo(codigo,msg,extra){var e=new Error(msg);e.codigo=codigo;if(extra)Object.assign(e,extra);return e;}
+  async function reconfirmarHubExato(o, link, usuarioOpcoes){
+    var ml=require('./mercadolivreApi');
+    if(typeof ml.buscarHubAfiliadosMl!=='function' ||
+       typeof ml.__candidatoHubTituloMlParaTeste!=='function') return null;
+    var snap=o.precoSnapshot||{};
+    var itemId=String(snap.anuncioId||o.itemId||'').toUpperCase().replace('-','');
+    var catalogoId=String(snap.catalogoId||o.catalogoId||'').toUpperCase().replace('-','');
+    if(itemId && catalogoId && itemId===catalogoId) itemId='';
+    if(!itemId && !catalogoId){
+      try{
+        var reg=await require('./registroOperacional').buscarLink(link);
+        var usuarioReg=String(usuarioOpcoes||o.usuario||o._usuario||'').toLowerCase();
+        if(reg && reg.usuario===usuarioReg && reg.marketplace==='mercadolivre'){
+          itemId=String(reg.itemId||'').toUpperCase().replace('-','');
+        }
+      }catch(e){}
+    }
+    if(!itemId && !catalogoId) return null;
+    var cred={};
+    try{ cred=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
+    var opcoesHub={cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
+      etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
+      usuario:usuarioOpcoes||o.usuario||o._usuario,
+      oauthUsuario:usuarioOpcoes||o.usuario||o._usuario};
+    var info={itemId:itemId,catalogoId:catalogoId};
+    var termos=[itemId,catalogoId,snap.titulo||o.titulo||o.nome].filter(Boolean);
+    for(var i=0;i<termos.length;i++){
+      try{
+        var achados=await ml.buscarHubAfiliadosMl(termos[i],20,opcoesHub,fetch);
+        var candidato=ml.__candidatoHubTituloMlParaTeste(
+          achados,info,snap.titulo||o.titulo||o.nome||'');
+        if(candidato && Number(candidato.preco)>0){
+          candidato.linkAfiliado=link; candidato.link=link;
+          candidato.fontePreco='hub-ml-reconfirmacao';
+          return candidato;
+        }
+      }catch(e){ /* tenta proximo termo; pagina continua reserva */ }
+    }
+    return null;
+  }
   async function reconfirmar(o, buscar, usuarioOpcoes){
     // Flag de simulacao fabricada nao contorna reconfirmacao; so a
     // oferta simulada gerada pelo servidor (example.invalid) passa.
@@ -766,7 +806,8 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
       // produtoPorLink; reconfirmar lendo a pagina do item exato
       // (enriquecimento com identidade) antes de bloquear.
       if(!buscar){
-        try{
+        try{ produto=await reconfirmarHubExato(o,link,usuarioOpcoes); }catch(eHub){ produto=null; }
+        if(!produto) try{
           var mlRec=require('./mercadolivreApi');
           var credRec={};
           try{ credRec=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e2){}
@@ -774,7 +815,7 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
           var baseRec={
             titulo:snapRec.titulo||o.titulo||o.nome||'',
             itemId:snapRec.anuncioId||o.itemId||null,
-            catalogoId:o.catalogoId||snapRec.catalogoId||null,
+            catalogoId:snapRec.catalogoId||o.catalogoId||null,
             marketplace:'mercadolivre',
             preco:snapRec.precoCentavos!=null?snapRec.precoCentavos/100:o.preco,
             precoCentavos:snapRec.precoCentavos||null,
@@ -817,6 +858,19 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
         }
       }
     }
+    if(!buscar && produto){
+      var snapId=o.precoSnapshot||{};
+      var aprovadoIds=[snapId.anuncioId,snapId.catalogoId,o.itemId,o.catalogoId]
+        .filter(Boolean).map(function(x){return String(x).toUpperCase().replace('-','');});
+      var atualIds=[produto.itemId,produto.id,produto.catalogoId]
+        .filter(Boolean).map(function(x){return String(x).toUpperCase().replace('-','');});
+      if(aprovadoIds.length && !atualIds.some(function(x){return aprovadoIds.indexOf(x)>=0;})){
+        try{
+          var hubExato=await reconfirmarHubExato(o,link,usuarioOpcoes);
+          if(hubExato) produto=hubExato;
+        }catch(eHub2){}
+      }
+    }
     var por=num(produto&&(produto.preco!=null?produto.preco:produto.precoAtual));
     if(!por){
       throw erroCodigo('preco_nao_encontrado','Preço do Mercado Livre não confirmado (não encontrado) agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');
@@ -824,10 +878,15 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
     var de=num(produto&&(produto.precoAntigo||produto.precoOriginal));
     var snapAprovado=o.precoSnapshot||null;
     if(!snapAprovado&&o.preco!=null){try{snapAprovado=require('./precoMotor').normalizarOferta(o);}catch(e){snapAprovado=null;}}
-    var idAprovado=String((snapAprovado&&snapAprovado.anuncioId)||o.itemId||'').toUpperCase();
+    var idAprovado=String((snapAprovado&&snapAprovado.anuncioId)||o.itemId||'').toUpperCase().replace('-','');
+    var catalogoAprovado=String((snapAprovado&&snapAprovado.catalogoId)||o.catalogoId||'').toUpperCase().replace('-','');
     var idAtual=String((produto&&(produto.itemId||produto.id))||'').toUpperCase().replace('-','');
-    if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')!==0)throw erroCodigo('identidade_nao_confirmada','Identidade do anuncio nao confirmada na reconfirmacao; envio bloqueado.');
-    if(idAprovado.indexOf('MLB')===0&&idAtual!==idAprovado)throw erroCodigo('identidade_divergente','O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
+    var catalogoAtual=String((produto&&produto.catalogoId)||'').toUpperCase().replace('-','');
+    var idsAprovados=[idAprovado,catalogoAprovado].filter(function(x){return x.indexOf('MLB')===0;});
+    var idsAtuais=[idAtual,catalogoAtual].filter(function(x){return x.indexOf('MLB')===0;});
+    if(idsAprovados.length&&!idsAtuais.length)throw erroCodigo('identidade_nao_confirmada','Identidade do anuncio nao confirmada na reconfirmacao (aprovado '+idsAprovados.join('/')+'); envio bloqueado.');
+    if(idsAprovados.length&&!idsAtuais.some(function(x){return idsAprovados.indexOf(x)>=0;}))throw erroCodigo('identidade_divergente','O link do Mercado Livre aponta para outro anúncio ('+idsAtuais.join('/')+' x aprovado '+idsAprovados.join('/')+'); envio bloqueado.');
+    if(!idAtual && catalogoAtual) idAtual=catalogoAtual;
     // Snapshot atual somente com evidencia atual do produto: nada de
     // herdar cupom/titulo/loja/variacao/identidade/extras aprovados.
     var motorCmp=require('./precoMotor');
@@ -836,6 +895,7 @@ module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
       marketplace:'mercadolivre',
       titulo:produto.titulo||produto.nome||produto.productName||'',
       itemId:idAtual||null,
+      catalogoId:catalogoAtual||catalogoAprovado||null,
       shopId:produto.shopId!=null?produto.shopId:null,
       vendedorId:produto.vendedorId||produto.sellerId||null,
       variacaoId:produto.variacaoId||produto.modelId||null,

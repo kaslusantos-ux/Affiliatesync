@@ -138,7 +138,10 @@
   }
   function tituloProduto(p) {
     p = p || {};
-    return String(p.productName || p.titulo || p.nome || p.title || '').trim();
+    var snap = p.precoSnapshot || {};
+    return [p.productName, p.titulo, p.nome, p.title, snap.titulo]
+      .map(function (x) { return String(x || '').trim(); })
+      .filter(Boolean).sort(function (a, b) { return b.length - a.length; })[0] || '';
   }
   function linkProduto(p) {
     p = p || {};

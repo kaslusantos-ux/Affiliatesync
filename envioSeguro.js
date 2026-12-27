@@ -230,7 +230,7 @@ function identidadeShopeeDaUrl(url) {
   let u;
   try { u = new URL(String(url || '')); } catch (e) { return null; }
   const m = u.pathname.match(/-i\.(\d+)\.(\d+)/) ||
-    u.pathname.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/);
+    u.pathname.match(/\/(?:product|opaanlp|universal-link\/product)\/(\d+)\/(\d+)/);
   if (m) return { shopId: m[1], itemId: m[2] };
   const shopId = u.searchParams.get('shopid') || u.searchParams.get('shopId');
   const itemId = u.searchParams.get('itemid') || u.searchParams.get('itemId');
@@ -251,7 +251,7 @@ const DOMINIOS_RESOLUCAO = [
 ];
 function hostResolucaoAutorizado(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
-  const exatos = new Set(['shp.ee', 'shope.ee', 'meli.la']);
+  const exatos = new Set(['shp.ee', 'shope.ee', 'meli.la', 'app.appsflyer.com', 'onelink.me']);
   if (exatos.has(h)) return true;
   return DOMINIOS_RESOLUCAO.some((d) => !exatos.has(d) &&
     (h === d || h.endsWith('.' + d)));
@@ -416,8 +416,11 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
           const v = params.get(k);
           if (!v) return;
           try {
+            const bruto = /^shopee:\/\//i.test(v)
+              ? 'https://shopee.com.br/' + v.replace(/^shopee:\/\//i, '')
+              : v;
             const destino = urlResolucaoAutorizada(
-              new URL(v, atualUrl).href);
+              new URL(bruto, atualUrl).href);
             if (destino) fila.push(destino.href);
           } catch (e) {}
         });
@@ -439,6 +442,20 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
         fonteIdentidade: 'meta-refresh-pagina'
       };
     }
+  }
+  const mEstruturada = String(html || '').match(
+    /"(?:shopid|shop_id)"\s*:\s*"?([0-9]+)"?[^}]{0,200}"(?:itemid|item_id)"\s*:\s*"?([0-9]+)"?/i) ||
+    String(html || '').match(
+    /"(?:itemid|item_id)"\s*:\s*"?([0-9]+)"?[^}]{0,200}"(?:shopid|shop_id)"\s*:\s*"?([0-9]+)"?/i);
+  if (mEstruturada) {
+    const ordemShopPrimeiro = /shop/i.test(mEstruturada[0].slice(0, 30));
+    return {
+      finalUrl: atual, urlsVisitadas: visitadas,
+      shopId: ordemShopPrimeiro ? mEstruturada[1] : mEstruturada[2],
+      itemId: ordemShopPrimeiro ? mEstruturada[2] : mEstruturada[1],
+      titularidadeComprovada: false, linkAfiliado: null,
+      fonteIdentidade: 'estruturado-pagina'
+    };
   }
   const identidadePagina = identidadeDaPagina(html);
   if (identidadePagina) {
