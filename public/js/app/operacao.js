@@ -736,8 +736,9 @@
         falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) + ': ' + e.message);
       }
     }));
+    var salvamento = null;
     try {
-      await A.salvarFilaAgora();
+      salvamento = await A.salvarFilaAgora();
     } catch (e) {
       A.invalidarRevisao();
       A.render();
@@ -751,6 +752,20 @@
     A.invalidarRevisao();
     await A.atualizarOperacao();
     A.render();
+    // Toast honesto: aprovada so conta se persistiu na fila do
+    // servidor (resumo retornado), nao apenas o registro da rota.
+    var resumoServidor = salvamento && salvamento.dados && salvamento.dados.resumo;
+    if (aprovadas > 0 && resumoServidor &&
+        Number(resumoServidor.aprovadas || 0) < aprovadas) {
+      A.aviso('Aprovação não persistiu na fila',
+        'O servidor registrou a aprovação, mas a fila voltou com ' +
+        Number(resumoServidor.aprovadas || 0) + ' aprovada(s) e ' +
+        Number(resumoServidor.precisamNovaAprovacao || 0) +
+        ' precisando de nova aprovação. Confira o motivo no item ' +
+        'antes de simular.' +
+        (falhas.length ? ' Não aprovadas: ' + falhas.join(' ') : ''));
+      return;
+    }
     if (falhas.length) {
       A.aviso('Aprovação parcial', aprovadas + ' aprovada(s). Não aprovadas: ' + falhas.join(' '));
     } else {

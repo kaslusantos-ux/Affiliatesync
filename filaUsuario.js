@@ -235,21 +235,30 @@ function snapshotLegadoCorrigido(p, snap) {
   if (titulo) corrigido.titulo = titulo;
   return corrigido;
 }
-const FONTES_SNAPSHOT_PROVADAS = ['pagina-ml-bloco','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
+const FONTES_SNAPSHOT_PROVADAS = ['pagina-ml-bloco','pagina-ml','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','oauth-ml-item-exato','oauth-ml-multiget-exato','oauth-ml-busca-item-exato','oauth-ml-catalogo-exato','oauth-ml-catalogo-oferta-exata','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
 function fonteSnapshot(snap) {
   return String(snap && (snap.fonte || snap.fontePreco ||
     (snap.condicaoPagamento && snap.condicaoPagamento.fonte)) || '').toLowerCase();
 }
 function snapshotSemProveniencia(snap) {
-  if (!snap || !(snap.condicaoPagamento || snap.precoOriginalCentavos != null)) return false;
-  return !(FONTES_SNAPSHOT_PROVADAS.includes(fonteSnapshot(snap)) && snap.consultadoEm);
+  if (!snap) return false;
+  // De e condicao tem provas distintas: De estruturado do mesmo
+  // anuncio (fonteDe) prova o De; Pix/parcelas exigem fonte + horario.
+  // Item novo do garimpo (hub-ml-card + consultadoEm) nao e legado.
+  const deSemProva = snap.precoOriginalCentavos != null &&
+    !FONTES_SNAPSHOT_PROVADAS.includes(
+      String(snap.fonteDe || fonteSnapshot(snap) || '').toLowerCase());
+  const condSemProva = Boolean(snap.condicaoPagamento) &&
+    !(FONTES_SNAPSHOT_PROVADAS.includes(fonteSnapshot(snap)) && snap.consultadoEm);
+  return deSemProva || condSemProva;
 }
 function snapshotLegadoSemProvenienciaCorrigido(p, snap) {
   let corrigido = snapshotLegadoCorrigido(p, snap);
   corrigido = JSON.parse(JSON.stringify(corrigido));
   corrigido.condicaoPagamento = null;
   corrigido.precoAlternativoCentavos = null;
-  if (!FONTES_SNAPSHOT_PROVADAS.includes(fonteSnapshot(snap))) {
+  if (!FONTES_SNAPSHOT_PROVADAS.includes(
+      String(snap.fonteDe || fonteSnapshot(snap) || '').toLowerCase())) {
     corrigido.precoOriginalCentavos = null;
     corrigido.percentualOff = null;
   }
@@ -289,6 +298,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       }
     }
     const aprovacaoId = aprovacaoDoItem(item);
+    let aprovacaoComprovada = false;
     const produtoOriginal = JSON.parse(JSON.stringify(p || {}));
     const snapshot = item.precoSnapshot || p.precoSnapshot || null;
     const mensagem = item.mensagemAprovada || p.mensagemAprovada || null;
@@ -308,7 +318,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           comprovada = Boolean(reg && reg.usuario === usuario &&
             mensagens.some((m) => m === reg.mensagem) &&
             snapshots.some((snap) => snapshotsIguaisFila(reg.snapshot, snap)));
-          if (comprovada) registroAprovacao = reg;
+          if (comprovada) { registroAprovacao = reg; aprovacaoComprovada = true; }
         } catch (e) { comprovada = false; }
       }
       if (comprovada) {
@@ -331,20 +341,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
         item.msg = registroAprovacao.mensagem;
         item.mensagem = registroAprovacao.mensagem;
-        if (divergenciaLegadoSnapshot(produtoOriginal, registroAprovacao.snapshot)) {
-          const corrigido = snapshotLegadoCorrigido(produtoOriginal, registroAprovacao.snapshot);
-          const proposta = require('./precoMotor').montarMensagem(corrigido);
-          for (const alvo of alvos) {
-            aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
-            alvo.msg = proposta; alvo.mensagem = proposta;
-            alvo.exigeNovaAprovacao = true;
-            alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
-            delete alvo.mensagemAprovada;
-          }
-          item.msg = proposta; item.mensagem = proposta;
-          item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
-            'confira a mensagem corrigida e aprove novamente.';
-        } else if (snapshotSemProveniencia(registroAprovacao.snapshot)) {
+        if (snapshotSemProveniencia(registroAprovacao.snapshot)) {
           // Aprovacao antiga registrada sem fonte/horario comprovados:
           // Pix/De nao sao prova. Volta para revisao com proposta sem
           // Pix (e sem De se a fonte nao for provada), restaurando
@@ -362,7 +359,20 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           }
           item.msg = proposta; item.mensagem = proposta;
           item.motivo = 'Aprovação antiga sem origem comprovada do preço/condição; ' +
-            'confira a mensagem sem Pix/De não comprovados e aprove novamente após nova leitura.';
+            'confira a mensagem corrigida e aprove novamente após nova leitura.';
+        } else if (divergenciaLegadoSnapshot(produtoOriginal, registroAprovacao.snapshot)) {
+          const corrigido = snapshotLegadoCorrigido(produtoOriginal, registroAprovacao.snapshot);
+          const proposta = require('./precoMotor').montarMensagem(corrigido);
+          for (const alvo of alvos) {
+            aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+            alvo.msg = proposta; alvo.mensagem = proposta;
+            alvo.exigeNovaAprovacao = true;
+            alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
+            delete alvo.mensagemAprovada;
+          }
+          item.msg = proposta; item.mensagem = proposta;
+          item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
+            'confira a mensagem corrigida e aprove novamente.';
         }
       } else {
         if (snapshot && divergenciaLegadoSnapshot(produtoOriginal, snapshot)) {
@@ -387,7 +397,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
       }
     }
-    const legadoSemProveniencia = Boolean(snapshot &&
+    const legadoSemProveniencia = Boolean(!aprovacaoComprovada && snapshot &&
       item.motivoNovaAprovacao !== 'snapshot_legado_sem_proveniencia' &&
       snapshotSemProveniencia(snapshot));
     if (legadoSemProveniencia) {
@@ -401,7 +411,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         if (alvo.etapaOferta === 'aprovada') alvo.etapaOferta = 'coletada';
         delete alvo.mensagemAprovada;
       }
-      item.motivo = 'Preço/condição antigos sem origem comprovada; confira a mensagem sem Pix/De e aprove novamente após nova leitura.';
+      item.motivo = 'Preço/condição sem origem comprovada; confira a mensagem corrigida e aprove novamente após nova leitura.';
     }
     if (!aprovacaoId && snapshot && !legadoSemProveniencia && !divergenciaLegadoSnapshot(produtoOriginal, snapshot) &&
         item.motivoNovaAprovacao === 'snapshot_legado_divergente') {

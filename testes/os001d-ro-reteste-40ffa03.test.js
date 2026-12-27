@@ -52,5 +52,5 @@ test('contratos UI: gerador isolado, busca seq, retry curto, wrap mobile', () =>
   assert.ok(core.includes("geradorLink: ''"));
   assert.ok(css.includes('.price-row{flex-wrap:wrap}'));
   assert.ok(server.includes('aprovacaoPreservada'));
-  assert.ok(server.includes('legadoDup'));
+  assert.ok(server.includes('deduplicarExibicao'));
 });

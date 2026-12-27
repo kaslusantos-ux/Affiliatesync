@@ -252,7 +252,7 @@ if(!comissao&&/commission|comiss/.test(chave)){var c=numMl(typeof v==='object'&&
 if(!url&&produtoId)url='https://www.mercadolivre.com.br/p/'+produtoId;
 if(!url&&itemId)url='https://produto.mercadolivre.com.br/MLB-'+itemId.replace(/^MLB/,'')+'-_JM';
 if(!titulo||!(preco>0))return;
-var unica=(produtoId||itemId||url||titulo).toLowerCase();if(vistos[unica])return;vistos[unica]=1;
+var unica=(itemId||produtoId||url||titulo).toLowerCase();if(vistos[unica])return;vistos[unica]=1;
 if(parcelas&&!precoAlternativo){var tot=Math.round(parcelas.quantidade*parcelas.valor*100)/100;if(Math.round(tot*100)!==Math.round(preco*100))precoAlternativo=tot;}
 if(precoAlternativo&&Math.round(precoAlternativo*100)===Math.round(preco*100))precoAlternativo=0;
 // Rotulo curto Pix no card so comprova condicao quando o mesmo card
@@ -1575,8 +1575,37 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           encodeURIComponent(info.catalogoId), { headers: headers });
         if (r && r.ok && r.json) {
           var d = await r.json().catch(function () { return null; });
-          if (d && String(d.id || '').toUpperCase() === info.catalogoId &&
-              (d.name || d.title)) titulos.push(d.name || d.title);
+          if (d && String(d.id || '').toUpperCase() === info.catalogoId) {
+            // Buy box so vale se for o item exato do redirect.
+            var vencedor = d.buy_box_winner;
+            if (vencedor && info.itemId &&
+                String(vencedor.item_id || vencedor.id || '').toUpperCase() === info.itemId &&
+                Number(vencedor.price) > 0) {
+              var fotoV = (vencedor.pictures && vencedor.pictures[0] &&
+                (vencedor.pictures[0].secure_url || vencedor.pictures[0].url)) ||
+                (d.pictures && d.pictures[0] &&
+                (d.pictures[0].secure_url || d.pictures[0].url)) || '';
+              return {
+                id: info.itemId, itemId: info.itemId,
+                catalogoId: info.catalogoId,
+                marketplace: 'mercadolivre', plataforma: 'mercadolivre',
+                titulo: vencedor.title || d.name || d.title || '',
+                nome: vencedor.title || d.name || d.title || '',
+                preco: Number(vencedor.price),
+                precoOriginal: Number(vencedor.original_price) > Number(vencedor.price)
+                  ? Number(vencedor.original_price) : null,
+                precoAntigo: Number(vencedor.original_price) > Number(vencedor.price)
+                  ? Number(vencedor.original_price) : null,
+                fonteDe: Number(vencedor.original_price) > Number(vencedor.price)
+                  ? 'oauth-ml-catalogo-exato' : null,
+                imagem: fotoV, permalink: vencedor.permalink || '',
+                urlOriginal: vencedor.permalink || '',
+                fonte: 'oauth-ml-catalogo-exato',
+                fontePreco: 'oauth-ml-catalogo-exato'
+              };
+            }
+            if (d.name || d.title) titulos.push(d.name || d.title);
+          }
         }
       } catch (e) {}
     }
@@ -1610,20 +1639,60 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     var hubFn = opcoes.buscarHub ||
       (typeof buscarHubAfiliadosMl === 'function' ? buscarHubAfiliadosMl : null);
     var tarefas = [];
+    var nomes = [];
+    function tarefa(nome, promessa) { nomes.push(nome); tarefas.push(promessa); }
     if (hubFn && (opcoes.cookie || opcoes.etiqueta)) {
-      if (info.itemId) tarefas.push(hubFn(info.itemId, 10, opcoes, fetchFn)
+      if (info.itemId) tarefa('hub-item', hubFn(info.itemId, 10, opcoes, fetchFn)
         .then(function (r) { return candidatoHubExatoMl(r, info); }));
       if (info.catalogoId && info.catalogoId !== info.itemId) {
-        tarefas.push(hubFn(info.catalogoId, 10, opcoes, fetchFn)
+        tarefa('hub-catalogo', hubFn(info.catalogoId, 10, opcoes, fetchFn)
           .then(function (r) { return candidatoHubExatoMl(r, info); }));
       }
+      tarefa('hub-titulo', recuperarHubTituloMl(info, opcoes, fetchFn, hubFn));
     }
-    if (hubFn && (opcoes.cookie || opcoes.etiqueta)) {
-      tarefas.push(recuperarHubTituloMl(info, opcoes, fetchFn, hubFn));
+    tarefa('pagina-exata', recuperarPaginaExata(info, opcoes, fetchFn));
+    tarefa('api-item', produtoApiExatoMl(info, opcoes, fetchFn));
+    // OAuth exato ja existente (item/multiget/busca/catalogo-ofertas,
+    // so id identico) ligado ao caminho central; antes era bypassado.
+    var usuarioOauth = opcoes.oauthUsuario || opcoes.usuario;
+    if (info.itemId && usuarioOauth) {
+      tarefa('oauth-exato', (async function () {
+        var oauth = opcoes.oauthServico ||
+          require('./mercadolivreOAuth').criarServico(
+            Object.assign({}, opcoes, { fetch: fetchFn }));
+        var produto = await oauth.buscarItemExato(usuarioOauth, info.itemId,
+          { catalogoId: info.catalogoId || '' });
+        if (produto && Number(produto.preco) > 0) {
+          produto.fontePreco = produto.fontePreco || produto.fonte ||
+            'oauth-ml-item-exato';
+          produto.marketplace = 'mercadolivre';
+          produto.plataforma = 'mercadolivre';
+          return produto;
+        }
+        return null;
+      })());
     }
-    tarefas.push(recuperarPaginaExata(info, opcoes, fetchFn));
-    tarefas.push(produtoApiExatoMl(info, opcoes, fetchFn));
-    var resultados = await Promise.allSettled(tarefas);
+    // Deadline global: erro rapido seguro, nunca espera a tarefa lenta.
+    var resultados = await Promise.race([
+      Promise.allSettled(tarefas),
+      new Promise(function (resolve) {
+        setTimeout(function () { resolve(null); }, 30000);
+      })
+    ]);
+    if (!resultados) {
+      console.log('[ml-link-exato] deadline item=' + (info.itemId || '-') +
+        ' catalogo=' + (info.catalogoId || '-'));
+      return null;
+    }
+    resultados.forEach(function (r, i) {
+      console.log('[ml-link-exato] fonte=' + nomes[i] +
+        ' resultado=' + (r.status === 'fulfilled'
+          ? (r.value && Number(r.value.preco) > 0 ? 'achou' : 'vazio')
+          : 'erro:' + String((r.reason && (r.reason.codigo || r.reason.code)) ||
+              'sem-codigo').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48)) +
+        ' item=' + (info.itemId || '-') +
+        ' catalogo=' + (info.catalogoId || '-'));
+    });
     for (var i = 0; i < resultados.length; i++) {
       if (resultados[i].status === 'fulfilled' && resultados[i].value &&
           Number(resultados[i].value.preco) > 0) return resultados[i].value;
@@ -1711,6 +1780,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       }
     } catch (erro) {
       if (erro && (erro.codigo === 'ML_COOKIE_EXPIRADO' ||
+          erro.codigo === 'ML_VERIFICACAO_PAGINA' ||
           /expirada ou bloqueada/i.test(String(erro.message || '')))) throw erro;
       var infoErro = preInfo && (preInfo.itemId || preInfo.catalogoId)
         ? preInfo : { itemId: '', catalogoId: '' };
@@ -1719,7 +1789,9 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           infoErro = await redirectSeguro(link, opcoes, fetchFn);
         }
       } catch (e) {}
-      var recuperado = await recuperarPaginaExata(infoErro, opcoes, fetchFn);
+      var recuperado = (preInfo.itemId || preInfo.catalogoId)
+        ? null
+        : await recuperarPaginaExata(infoErro, opcoes, fetchFn);
       if (recuperado) {
         resultado = { produtos: [recuperado], produto: recuperado, total: 1,
           itemId: recuperado.itemId, catalogoId: recuperado.catalogoId };

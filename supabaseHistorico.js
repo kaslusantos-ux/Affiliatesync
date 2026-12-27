@@ -103,6 +103,56 @@ function deduplicarEventos(eventos) {
   return saida;
 }
 
+// Dedupe UNICO de exibicao sobre a lista ja mesclada (local +
+// Supabase normalizados). Nenhum registro de auditoria e apagado:
+// duplicata antiga some so da resposta. Aprovada x simulada do mesmo
+// item sao eventos distintos (tipo/status na chave); duas execucoes
+// com identidade forte disjunta nunca colapsam no fuzzy legado.
+function deduplicarExibicao(itens) {
+  const norm = (v) => String(v == null ? '' : v).trim().toLowerCase()
+    .replace(/\s+/g, ' ');
+  const aliasesDe = (e) => [e.chaveEvento, e.eventoId, e.id,
+    e.chave_idempotencia].filter(Boolean).map(String);
+  const vistosAlias = new Set();
+  const mantidos = [];
+  const saida = [];
+  for (const e of Array.isArray(itens) ? itens : []) {
+    if (!e || typeof e !== 'object') continue;
+    const aliases = aliasesDe(e);
+    if (aliases.some((a) => vistosAlias.has(a))) continue;
+    const item = {
+      usuario: norm(e.usuario), status: norm(e.status),
+      tipo: norm(e.tipo), titulo: norm(e.titulo),
+      aprovacaoId: String(e.aprovacaoId || ''),
+      grupo: norm(e.grupoNome || e.grupoJid || e.grupo_jid),
+      motivo: norm(e.motivo),
+      em: Date.parse(e.em || e.criado_em || ''),
+      forte: aliases.length > 0
+    };
+    const dup = mantidos.some((l) => {
+      if (l.forte && item.forte) return false;
+      if (l.status !== item.status) return false;
+      if (l.tipo && item.tipo && l.tipo !== item.tipo) return false;
+      if (l.usuario && item.usuario && l.usuario !== item.usuario) return false;
+      if (l.titulo !== item.titulo) return false;
+      if (l.aprovacaoId && item.aprovacaoId &&
+          l.aprovacaoId !== item.aprovacaoId) return false;
+      if (l.grupo && item.grupo && l.grupo !== item.grupo) return false;
+      if (l.motivo && item.motivo && l.motivo !== item.motivo) return false;
+      // Aprovacao registrada e unica por aprovacaoId+usuario, sem janela.
+      if (item.status === 'aprovada' && item.aprovacaoId &&
+          l.aprovacaoId === item.aprovacaoId) return true;
+      return Number.isFinite(l.em) && Number.isFinite(item.em) &&
+        Math.abs(l.em - item.em) <= 120000;
+    });
+    if (dup) continue;
+    aliases.forEach((a) => vistosAlias.add(a));
+    mantidos.push(item);
+    saida.push(e);
+  }
+  return saida;
+}
+
 async function listar(limite, deps) {
   const n = Math.min(Math.max(parseInt(limite, 10) || 20, 1), 100);
   try {
@@ -118,4 +168,4 @@ async function buscarPorMarcador(marcador, deps) {
   return chamar(caminho, { method: "GET" }, deps);
 }
 
-module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador, deduplicarEventos };
+module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador, deduplicarEventos, deduplicarExibicao };

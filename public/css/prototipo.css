@@ -65,3 +65,10 @@ img{max-width:100%}
 @media(max-width:760px){.tabs button{font-size:12px;padding:9px 4px}.queue-card .price{font-size:13px}}
 
 @media(max-width:760px){.price-row{flex-wrap:wrap}.price-row .strike,.price-row .price{flex:0 1 auto;min-width:0}.queue-card .info .price{white-space:normal}}
+/* RO mobile: preco/titulo/meta na coluna larga do card (mesmo padrao
+   ja aprovado do modal); sem isso a price-row cai na coluna da thumb
+   (74px) e o preco nowrap sobrepoe loja/comissao. Sem redesign. */
+@media(max-width:760px){
+  .product h3,.product .price-row,.product .meta{grid-column:2;min-width:0}
+  .product>.alert{grid-column:1/-1}
+}

@@ -137,6 +137,10 @@ function norm(p, plat) {
     enriquecimentoErro: p.enriquecimentoErro || null,
     enriquecidoEm: p.enriquecidoEm || null,
     fontePreco: p.fontePreco || p.fonte || null,
+    // Proveniencia nasce na leitura estruturada do garimpo (servidor),
+    // nunca carimbada depois no saneamento (fabricaria prova p/ legado).
+    consultadoEm: p.consultadoEm || p.precoConsultadoEm || p.capturadoEm ||
+      ((p.fontePreco || p.fonte) ? new Date().toISOString() : null),
     erroLink: p.erroLink || null,
     link,
     linkAfiliado: link,

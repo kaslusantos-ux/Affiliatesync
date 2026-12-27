@@ -48,7 +48,7 @@ test('historico dedupe exibicao legado sem apagar legitimos distantes', () => {
   const comChaveDup = JSON.parse(JSON.stringify(comChave));
   const saida = historico.deduplicarEventos([base, dup, distante, comChave, comChaveDup]);
   assert.equal(saida.length, 3);
-  assert.ok(ler('server.js').includes('deduplicarEventos'));
+  assert.ok(ler('server.js').includes('deduplicarExibicao'));
 });
 
 test('Shopee isolada mesma rota: retry servidor e cache compartilhado', async () => {
@@ -107,12 +107,12 @@ test('ML link exato caminho rapido Hub e cache produto', async () => {
   ml.__limparCacheMlParaTeste();
 });
 
-test('contratos marcador integral-16 e Shopee Todos->isolada sem nova chamada', () => {
-  assert.ok(ler('public/index.html').includes('os001d-integral-16'));
+test('contratos marcador integral-17 e Shopee Todos->isolada sem nova chamada', () => {
+  assert.ok(ler('public/index.html').includes('os001d-integral-17'));
   const op = ler('public/js/app/operacao.js');
   assert.ok(op.includes("anterior === 'todos'"));
   assert.ok(op.includes('reaproveita resultado ja'));
   const server = ler('server.js');
-  assert.ok(server.includes('item.chaveEvento || item.eventoId'));
+  assert.ok(server.includes('d.chaveEvento || e.chave_idempotencia'));
   assert.ok(ler('supabaseHistorico.js').includes('chave_idempotencia,detalhe'));
 });
