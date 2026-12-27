@@ -78,17 +78,22 @@
       ? { min: centavosInteiros(snap.faixaCentavos.min),
           max: centavosInteiros(snap.faixaCentavos.max) } : null;
     if (faixa && faixa.min == null) faixa = null;
+    // Snapshot presente manda sozinho: dadosComerciais legado nunca
+    // ressuscita Pix/alternativo/centavos que o snapshot nao tem
+    // (Edge legado 1799,10 sem Pix virava 1799,00 no Pix em Lotes).
+    var temSnap = centavosInteiros(snap.precoCentavos) != null;
     var por = centavosInteiros(snap.precoCentavos);
     if (por == null) por = centavosInteiros(dados.precoCentavos);
     var de = centavosInteiros(snap.precoOriginalCentavos);
-    if (de == null) de = centavosInteiros(dados.precoOriginalCentavos);
+    if (de == null && !temSnap) de = centavosInteiros(dados.precoOriginalCentavos);
     if (de != null && por != null && de <= por) de = null;
     var pct = snap.percentualOff != null ? Number(snap.percentualOff)
-      : dados.percentualOff != null ? Number(dados.percentualOff) : null;
+      : (!temSnap && dados.percentualOff != null ? Number(dados.percentualOff) : null);
     if (!isFinite(pct) || pct <= 0) pct = null;
-    var cond = snap.condicaoPagamento || dados.condicaoPagamento || null;
+    var cond = temSnap ? (snap.condicaoPagamento || null)
+      : (snap.condicaoPagamento || dados.condicaoPagamento || null);
     var alternativo = centavosInteiros(snap.precoAlternativoCentavos);
-    if (alternativo == null) alternativo = centavosInteiros(dados.precoAlternativoCentavos);
+    if (alternativo == null && !temSnap) alternativo = centavosInteiros(dados.precoAlternativoCentavos);
     if (alternativo == null && cond) {
       alternativo = centavosInteiros(cond.precoAlternativoCentavos);
     }
@@ -120,7 +125,8 @@
       alternativoCentavos: alternativo,
       parcelas: parcelas,
       condicaoPagamento: cond,
-      erroPreco: snap.erroPreco || dados.erroPreco || p.erroPreco || null,
+      erroPreco: temSnap ? (snap.erroPreco || null)
+        : (snap.erroPreco || dados.erroPreco || p.erroPreco || null),
       motivoBloqueio: p.motivoBloqueio || p.motivoTitularidade || '',
       pct: pct, percentual: pct, faixa: Boolean(faixa),
       pix: Boolean(cond && cond.tipo === 'pix'),

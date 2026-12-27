@@ -167,6 +167,7 @@
           var origem = p.productLink || p.offerLink || linkFinal;
           var r = await A.api('/api/shopee/encurtar', 'POST', {
             originUrl: origem, itemId: p.itemId || null, shopId: p.shopId || null,
+            linkExistente: p.offerLink || p.linkAfiliado || null,
             oferta: {
               titulo: A.tituloProduto(p), preco: p.preco != null ? p.preco : p.price,
               priceMin: p.priceMin, priceMax: p.priceMax,
@@ -687,15 +688,17 @@
     }
   }
   async function aprovarSelecionadas() {
+    // Aprovacao atomica em um toque: registra a previa integral no
+    // servidor e aprova na mesma acao, com um unico feedback final.
+    // A mensagem final ja esta visivel nos cards de Lotes; nenhum
+    // dialogo intermediario exige segundo/terceiro clique.
     if (E.revisaoChave !== chaveRevisaoAtual() || !E.previas.length) {
       await revisarSelecionadas();
-      A.aviso('Confira a mensagem final',
-        'A mensagem final completa está em Lotes. Se estiver certa, toque em Aprovar selecionadas novamente.');
-      return;
     }
     var sel = selecionadas();
     var aprovadas = 0, falhas = [];
-    for (var i = 0; i < sel.length; i++) {
+    await Promise.all(sel.map(async function (entrada) {
+      var i = sel.indexOf(entrada);
       var previa = E.previas.find(function (p) { return p.indice === sel[i].indice; });
       try {
         var r = await A.api('/api/ofertas/aprovar', 'POST', {
@@ -723,7 +726,7 @@
       } catch (e) {
         falhas.push(A.tituloProduto(A.itemProduto(sel[i].item)) + ': ' + e.message);
       }
-    }
+    }));
     try {
       await A.salvarFilaAgora();
     } catch (e) {

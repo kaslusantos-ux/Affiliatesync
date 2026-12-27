@@ -44,3 +44,11 @@ img{max-width:100%}
 .chart-empty{min-height:150px;display:grid;place-items:center;text-align:center;color:var(--muted);border:1px dashed var(--border);border-radius:12px;padding:18px}
 @media(max-width:900px){.integration-grid{grid-template-columns:1fr}}
 @media(max-width:760px){.form-grid{grid-template-columns:1fr}.list-row{align-items:flex-start;flex-direction:column}.list-actions{justify-content:flex-start}.login-card{padding:21px}.meta-grid{grid-template-columns:1fr}}
+/* RO: imagem nunca sobrepoe texto (card, fila, dialogo Gerador) */
+.thumb{overflow:hidden;min-width:0;max-width:100%}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.product,.queue-card{min-width:0;overflow:hidden}
+.product h3,.queue-card h3,.product .meta,.queue-card .info{min-width:0;overflow-wrap:anywhere}
+.modal .product{grid-template-columns:74px minmax(0,1fr)}
+.modal .product .thumb{height:82px}
+@media(max-width:760px){.product .thumb{grid-row:auto;height:82px}.queue-card .thumb{flex:none}}

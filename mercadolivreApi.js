@@ -256,7 +256,7 @@ if(pixRotuloCurto&&(precoAlternativo||parcelas))pixExplicito=true;
 if(itemId&&produtoId&&itemId.toUpperCase()===String(produtoId).toUpperCase())itemId='';
 var condicaoPagamento=pixExplicito?{tipo:'pix',fonte:'hub-ml-card',precoAlternativo:precoAlternativo||null,parcelas:parcelas}:null;
 if(!pixExplicito){precoAlternativo=0;parcelas=null;}
-produtos.push({id:itemId||produtoId||url,itemId:itemId||null,catalogoId:produtoId||null,marketplace:'mercadolivre',plataforma:'mercadolivre',nome:titulo,titulo:titulo,preco:preco,precoAntigo:precoAntigo>preco?precoAntigo:0,imagem:imagem,foto:imagem,url:url,link:url,permalink:url,urlOriginal:url,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo||null,parcelas:parcelas,comissao:comissao,comissaoPercentual:comissao,vendedor:'',freteGratis:false,vendas:0});
+produtos.push({id:itemId||produtoId||url,itemId:itemId||null,catalogoId:produtoId||null,marketplace:'mercadolivre',plataforma:'mercadolivre',nome:titulo,titulo:titulo,preco:preco,precoAntigo:precoAntigo>preco?precoAntigo:0,imagem:imagem,foto:imagem,url:url,link:url,permalink:url,urlOriginal:url,condicaoPagamento:condicaoPagamento,precoAlternativo:precoAlternativo||null,parcelas:parcelas,fontePreco:'hub-ml-card',comissao:comissao,comissaoPercentual:comissao,vendedor:'',freteGratis:false,vendas:0});
 });
 try{var tipos=[];var comps=cards[0]&&cards[0].components;if(Array.isArray(comps))tipos=comps.map(function(c){return String((c&&c.type)||'?');});console.log('[garimpo-ml] parser polycard cards='+cards.length+' produtos='+produtos.length+' comPix='+produtos.filter(function(p){return p.condicaoPagamento;}).length+' tipos='+tipos.join(','));}catch(e){}
 if(!produtos.length){try{return extrairAnteriorMl(dados,etiqueta,limite);}catch(e){return produtos;}}
@@ -1075,7 +1075,6 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
   // pagina do mesmo item provar cada campo. Pagina sem centavos
   // explicitos nao trunca centavos do snapshot (3499,20 -> 3499,00).
   if (snapEntrada && snapEntrada.precoCentavos != null &&
-      !dados.precoCentavosExplicitos &&
       motorEnriq.parseCentavos(dados.preco) ===
         Math.floor(snapEntrada.precoCentavos / 100) * 100 &&
       snapEntrada.precoCentavos % 100 !== 0) {

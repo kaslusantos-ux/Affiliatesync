@@ -138,6 +138,72 @@ function snapshotsIguaisFila(a, b) {
   try { return require('./envioSeguro').snapshotsIguais(a, b); }
   catch (e) { return JSON.stringify(a) === JSON.stringify(b); }
 }
+
+// Exibicao nasce do snapshot (fonte unica): campos legados de preco/
+// Pix/link/mensagem divergentes nunca vencem o snapshot registrado.
+function aplicarSnapshotNaExibicao(alvo, snap, mensagem) {
+  if (!alvo || !snap) return;
+  const motor = require('./precoMotor');
+  const rotulos = motor.rotulosSnapshot(snap);
+  alvo.precoSnapshot = JSON.parse(JSON.stringify(snap));
+  alvo.precoCentavos = snap.precoCentavos;
+  alvo.precoOriginalCentavos = snap.precoOriginalCentavos;
+  alvo.preco = snap.precoCentavos != null ? snap.precoCentavos / 100 : alvo.preco;
+  alvo.price = alvo.preco;
+  alvo.precoOriginal = snap.precoOriginalCentavos != null
+    ? snap.precoOriginalCentavos / 100 : null;
+  alvo.precoAntigo = alvo.precoOriginal;
+  alvo.condicaoPagamento = snap.condicaoPagamento || null;
+  alvo.precoAlternativo = snap.precoAlternativoCentavos != null
+    ? snap.precoAlternativoCentavos / 100 : null;
+  alvo.parcelas = snap.condicaoPagamento && snap.condicaoPagamento.parcelas
+    ? { quantidade: snap.condicaoPagamento.parcelas.quantidade,
+        valor: snap.condicaoPagamento.parcelas.valorCentavos / 100,
+        valorCentavos: snap.condicaoPagamento.parcelas.valorCentavos,
+        semJuros: snap.condicaoPagamento.parcelas.semJuros === true }
+    : null;
+  alvo.percentualOff = snap.percentualOff || null;
+  alvo.erroPreco = snap.erroPreco || null;
+  alvo.rotuloPreco = rotulos.rotuloPreco;
+  alvo.rotuloDe = rotulos.rotuloDe;
+  alvo.rotuloAlternativo = rotulos.rotuloAlternativo;
+  if (snap.linkAfiliado) {
+    alvo.linkAfiliado = snap.linkAfiliado;
+    alvo.link = snap.linkAfiliado;
+    if (snap.marketplace === 'shopee') alvo.offerLink = snap.linkAfiliado;
+  }
+  alvo.dadosComerciais = {
+    precoCentavos: snap.precoCentavos,
+    precoOriginalCentavos: snap.precoOriginalCentavos,
+    percentualOff: snap.percentualOff || null,
+    tipoPreco: snap.tipoPreco || 'por',
+    faixaCentavos: snap.faixaCentavos || null,
+    precoAlternativoCentavos: snap.precoAlternativoCentavos || null,
+    condicaoPagamento: snap.condicaoPagamento || null,
+    erroPreco: snap.erroPreco || null,
+    rotuloPreco: rotulos.rotuloPreco, rotuloDe: rotulos.rotuloDe,
+    rotuloAlternativo: rotulos.rotuloAlternativo,
+    mensagem: mensagem || null
+  };
+  if (mensagem) {
+    alvo.mensagemProposta = mensagem;
+    alvo.mensagemPronta = mensagem;
+    alvo.mensagemPreview = mensagem;
+  }
+}
+function divergenciaLegadoSnapshot(p, snap) {
+  if (!p || !snap || snap.precoCentavos == null) return false;
+  const dados = p.dadosComerciais || {};
+  const condSnap = snap.condicaoPagamento || null;
+  const condDados = dados.condicaoPagamento || p.condicaoPagamento || null;
+  if (Boolean(condSnap) !== Boolean(condDados)) return true;
+  if (dados.precoCentavos != null &&
+      Number(dados.precoCentavos) !== Number(snap.precoCentavos)) return true;
+  if (p.precoCentavos != null &&
+      Number(p.precoCentavos) !== Number(snap.precoCentavos)) return true;
+  return false;
+}
+
 async function sanearAprovacoes(itens, usuario, opcoes) {
   const registro = require('./registroOperacional');
   const ambiente = require('./ambienteHomologacao');
@@ -191,6 +257,8 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           alvo.etapaOferta = 'aprovada';
           delete alvo.exigeNovaAprovacao;
           delete alvo.motivoNovaAprovacao;
+          aplicarSnapshotNaExibicao(alvo, registroAprovacao.snapshot,
+            registroAprovacao.mensagem);
         }
         item.msg = registroAprovacao.mensagem;
         item.mensagem = registroAprovacao.mensagem;
@@ -206,6 +274,19 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           alvo.motivoNovaAprovacao = 'aprovacao_nao_comprovada';
         }
       }
+    }
+    if (!aprovacaoId && snapshot && divergenciaLegadoSnapshot(p, snapshot)) {
+      // Legado divergente: snapshot manda na exibicao e a oferta
+      // volta para revisao explicita, sem inventar Pix nem truncar
+      // centavos a partir de campos velhos.
+      for (const alvo of alvos) {
+        aplicarSnapshotNaExibicao(alvo, snapshot,
+          alvo.mensagemProposta || alvo.mensagemPronta || null);
+        alvo.exigeNovaAprovacao = true;
+        alvo.motivoNovaAprovacao = 'snapshot_legado_divergente';
+      }
+      item.motivo = 'Preço/condição antigos divergiam do snapshot; ' +
+        'confira a mensagem e aprove novamente.';
     }
     saida.push(item);
   }
