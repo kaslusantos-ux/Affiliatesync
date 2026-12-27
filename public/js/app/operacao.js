@@ -496,6 +496,10 @@
     var seqBusca = ++E.buscaSeq;
     E.termo = termo;
     E.produtosErro = '';
+    // Resultado antigo sai da tela na hora: trocar ML->Shopee (ou
+    // nova busca) mostra carregando, nunca produto do mercado anterior.
+    E.produtos = [];
+    E.lojas = [];
     E.escolhidos.clear();
     var mercados = E.mercado === 'todos'
       ? ['shopee', 'mercadolivre', 'amazon'] : [E.mercado];
@@ -723,41 +727,59 @@
         E.previas.some(function (p) { return p.indice === entrada.indice; });
     });
     var aprovadas = 0, falhas = (E.revisaoFalhas || []).slice();
-    await Promise.all(sel.map(async function (entrada) {
+    // Sequencial, nao paralelo: ML+Shopee juntos nao disputam
+    // reconfirmacao/registro; item que falhar ganha UMA nova previa
+    // e nova tentativa dentro do mesmo toque (sem exigir aprovacao
+    // individual depois). Falha final continua isolada e honesta.
+    async function aprovarEntrada(entrada, previaId) {
+      var r = await A.api('/api/ofertas/aprovar', 'POST', {
+        oferta: ofertaParaServidor(entrada.item),
+        escolhaModelo: E.escolhaModelo,
+        previaId: previaId || null
+      });
+      var oferta = r.oferta;
+      var item = E.fila[entrada.indice];
+      item.p = Object.assign({}, A.itemProduto(item), oferta);
+      delete item.p.exigeNovaAprovacao;
+      delete item.p.motivoNovaAprovacao;
+      if (/sem origem comprovada|proveniência legada|preço\/condição antigos|reconfirmação operacional não comprovou/i
+        .test(String(item.p.motivo || ''))) delete item.p.motivo;
+      if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
+        .test(String(item.p.motivoBloqueio || ''))) {
+        delete item.p.motivoBloqueio;
+      }
+      item.oferta = item.p;
+      item.aprovacaoId = oferta.aprovacaoId;
+      item.aprovacaoVersao = oferta.aprovacaoVersao;
+      item.precoSnapshot = oferta.precoSnapshot;
+      item.mensagemAprovada = oferta.mensagemAprovada;
+      item.msg = oferta.mensagemAprovada;
+      item.mensagem = oferta.mensagemAprovada;
+      delete item.exigeNovaAprovacao;
+      delete item.motivoNovaAprovacao;
+      if (/sem origem comprovada|proveniência legada|preço\/condição antigos|reconfirmação operacional não comprovou/i
+        .test(String(item.motivo || ''))) delete item.motivo;
+      aprovadas++;
+    }
+    for (var k = 0; k < sel.length; k++) {
+      var entrada = sel[k];
       var previa = E.previas.find(function (p) { return p.indice === entrada.indice; });
       try {
-        var r = await A.api('/api/ofertas/aprovar', 'POST', {
-          oferta: ofertaParaServidor(entrada.item),
-          escolhaModelo: E.escolhaModelo,
-          previaId: previa ? previa.previaId : null
-        });
-        var oferta = r.oferta;
-        var item = E.fila[entrada.indice];
-        item.p = Object.assign({}, A.itemProduto(item), oferta);
-        delete item.p.exigeNovaAprovacao;
-        delete item.p.motivoNovaAprovacao;
-        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
-          .test(String(item.p.motivo || ''))) delete item.p.motivo;
-        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
-          .test(String(item.p.motivoBloqueio || ''))) {
-          delete item.p.motivoBloqueio;
+        await aprovarEntrada(entrada, previa ? previa.previaId : null);
+      } catch (e1) {
+        try {
+          var novaPrevia = await A.api(
+            '/api/modelos-mensagens/previsualizar-oferta', 'POST', {
+              oferta: ofertaParaServidor(entrada.item),
+              escolhaModelo: E.escolhaModelo
+            });
+          await aprovarEntrada(entrada, novaPrevia.previaId);
+        } catch (e2) {
+          falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) +
+            ': ' + e2.message);
         }
-        item.oferta = item.p;
-        item.aprovacaoId = oferta.aprovacaoId;
-        item.aprovacaoVersao = oferta.aprovacaoVersao;
-        item.precoSnapshot = oferta.precoSnapshot;
-        item.mensagemAprovada = oferta.mensagemAprovada;
-        item.msg = oferta.mensagemAprovada;
-        item.mensagem = oferta.mensagemAprovada;
-        delete item.exigeNovaAprovacao;
-        delete item.motivoNovaAprovacao;
-        if (/sem origem comprovada|proveniência legada|preço\/condição antigos/i
-          .test(String(item.motivo || ''))) delete item.motivo;
-        aprovadas++;
-      } catch (e) {
-        falhas.push(A.tituloProduto(A.itemProduto(entrada.item)) + ': ' + e.message);
       }
-    }));
+    }
     var salvamento = null;
     try {
       salvamento = await A.salvarFilaAgora();
@@ -1156,6 +1178,9 @@
         execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now())
       });
       E.labResultado = r;
+      // Fila do servidor manda: item rebaixado para revisao apos
+      // reconfirmacao falha nao continua aprovado na tela.
+      if (Array.isArray(r.fila)) E.fila = r.fila;
       // Resumo unico: a caixa de resultado ja exibe r.mensagem; o
       // status nao repete o mesmo texto em linha simples acima dela.
       E.labStatus = '';
@@ -1212,6 +1237,7 @@
     'form:garimpo-link': async function (form) {
       var link = new FormData(form).get('link').trim();
       E.linkBusca = link;
+      E.produtos = []; E.escolhidos.clear();
       E.produtosStatus = 'Buscando o anúncio exato pelo link…';
       E.produtosErro = '';
       A.render();
@@ -1231,6 +1257,8 @@
       var loja = new FormData(form).get('loja').trim();
       E.lojaBusca = loja;
       if (!loja) throw new Error('Informe o nome da loja.');
+      E.produtos = []; E.lojas = []; E.escolhidos.clear();
+      E.produtosStatus = 'Buscando lojas na Shopee…'; A.render();
       var r = await A.api('/api/shopee/lojas?q=' + encodeURIComponent(loja));
       E.lojas = r.lojas || [];
       E.produtosStatus = E.lojas.length
@@ -1240,6 +1268,7 @@
     'garimpo-loja-escolher': async function (btn) {
       var loja = E.lojas[Number(btn.dataset.indice)];
       if (!loja) return;
+      E.produtos = []; E.escolhidos.clear();
       E.produtosStatus = 'Buscando produtos da loja ' + (loja.nome || loja.shopId) + '…';
       A.render();
       var r = await A.api('/api/shopee/buscar?shopId=' +

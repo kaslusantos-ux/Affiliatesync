@@ -473,6 +473,61 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
   }
   return saida;
 }
+
+// Estado unico aprovacao x simulacao: se a reconfirmacao operacional
+// nao comprova identidade/preco/condicao do item aprovado, a aprovacao
+// NAO continua valendo na fila. O item volta para revisao (sem
+// aprovacaoId/mensagemAprovada), com motivo acionavel; reaprovando, o
+// servidor reconfirma de novo ou mantem em revisao. Auditoria original
+// da aprovacao permanece no registro; nada e apagado de la.
+const CODIGOS_REBAIXA_REVISAO = new Set([
+  'identidade_nao_confirmada', 'identidade_divergente',
+  'reconfirmacao_sem_evidencia', 'exige_nova_aprovacao',
+  'condicao_nao_reconfirmada', 'link_nao_reconfirmado',
+  'preco_mudou', 'aprovacao_divergente'
+]);
+function rebaixarAprovacoesReconfirmacao(itens, resultados) {
+  const fila = (Array.isArray(itens) ? itens : []).map((i) =>
+    JSON.parse(JSON.stringify(i)));
+  const rebaixadas = [];
+  for (const r of Array.isArray(resultados) ? resultados : []) {
+    if (!r || !r.aprovacaoId) continue;
+    const codigo = String(r.codigo || r.status || '');
+    if (!CODIGOS_REBAIXA_REVISAO.has(codigo) &&
+        r.exigeNovaAprovacao !== true) continue;
+    const item = fila.find((i) => aprovacaoDoItem(i) === r.aprovacaoId);
+    if (!item) continue;
+    const p = produtoDoItem(item);
+    const alvos = [item, p].filter((x, i, arr) =>
+      x && typeof x === 'object' && arr.indexOf(x) === i);
+    const snap = item.precoSnapshot || p.precoSnapshot || null;
+    const proposta = snap
+      ? require('./precoMotor').montarMensagem(snap) : null;
+    for (const alvo of alvos) {
+      delete alvo.aprovacaoId;
+      delete alvo.aprovacaoVersao;
+      delete alvo.mensagemAprovada;
+      delete alvo.aprovadoEm;
+      delete alvo.aprovadoPor;
+      alvo.etapaOferta = 'coletada';
+      alvo.exigeNovaAprovacao = true;
+      alvo.motivoNovaAprovacao = 'reconfirmacao_falhou:' +
+        (codigo || 'exige_nova_aprovacao');
+      if (proposta) { alvo.msg = proposta; alvo.mensagem = proposta; }
+    }
+    if (item.estado === 'aprovada') item.estado = 'pendente';
+    item.motivo = 'A reconfirmação operacional não comprovou a ' +
+      'identidade/preço deste anúncio, então a aprovação anterior ' +
+      'não vale mais e a oferta voltou para revisão. Toque Aprovar ' +
+      'para reconfirmar o anúncio exato; se não comprovar, ela ' +
+      'permanece em revisão. Nenhum semelhante foi usado.' +
+      (r.motivoDetalhe || r.motivo ? ' Motivo: ' +
+        String(r.motivoDetalhe || r.motivo) : '');
+    rebaixadas.push(r.aprovacaoId);
+  }
+  return { fila, rebaixadas };
+}
+
 function criarRepositorioMemoria() {
   const porUsuario = new Map();
   return {
@@ -746,6 +801,7 @@ module.exports = {
   resumoFila,
   erroPersistenciaFila,
   sanearAprovacoes,
+  rebaixarAprovacoesReconfirmacao,
   reconciliarResultados,
   pertenceAoUsuario,
   carregarFila: (usuario) => servico.carregarFila(usuario),

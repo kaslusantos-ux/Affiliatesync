@@ -329,7 +329,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior),
       linkAprovado: ((String(oferta.__mensagemAnterior || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
       linkFinal: ((String(mensagemFinal || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
-      exigeNovaAprovacao: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
+      exigeNovaAprovacao: Boolean((preparadas.get(r.id) && preparadas.get(r.id).exigeNovaAprovacao) || (mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior))
     };
   });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;

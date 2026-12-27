@@ -64,7 +64,7 @@ let modeloB = null;
 const operacaoJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
 const configuracoesJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'configuracoes.js'), 'utf8');
 assert.match(operacaoJs, /escolhaModelo: E\.escolhaModelo/);
-assert.match(operacaoJs, /previaId: previa \? previa\.previaId : null/);
+assert.match(operacaoJs, /aprovarEntrada\(entrada, previa \? previa\.previaId : null\)/);
 assert.match(configuracoesJs, /versaoEsperada = modeloEditando\.versao/);
 assert.match(configuracoesJs, /padraoEsperado = Boolean\(modeloEditando\.padrao\)/);
 function novaOferta(sufixo) {

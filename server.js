@@ -364,6 +364,17 @@ app.post('/api/homologacao/simular-fila', async (req, res) => { if (!sessaoValid
       comprovarLink: (link, u, m) => require('./envioSeguro').titularidadeLinkComprovada(link, u, m)
     });
     (resultadoSimulacao.resultados || []).forEach((x) => { try { whatsappAuto.registrarAtividade({ tipo: 'simulacao', status: x.status || 'simulada', titulo: x.titulo || 'Simulação', usuario, aprovacaoId: x.aprovacaoId || null, motivo: x.motivoDetalhe || x.motivo || null, chaveEvento: (req.body && req.body.execucaoId) ? 'simulacao:' + usuario + ':' + req.body.execucaoId + ':' + (x.aprovacaoId || x.titulo || '') + ':' + (x.status || '') + ':' + (x.codigo || '') : undefined }); } catch (e) {} });
+    // Estado unico: reconfirmacao que nao comprova identidade/preco
+    // rebaixa o item aprovado para revisao NA FILA DO SERVIDOR; a
+    // tela recebe a fila ja rebaixada e nao mostra aprovado fantasma.
+    const rebaixa = filaUsuario.rebaixarAprovacoesReconfirmacao(
+      atual.fila || [], resultadoSimulacao.resultados || []);
+    if (rebaixa.rebaixadas.length) {
+      const salva = await filaUsuario.salvarFila(usuario, rebaixa.fila);
+      resultadoSimulacao.fila = salva.fila;
+      resultadoSimulacao.resumo = salva.resumo;
+      resultadoSimulacao.rebaixadasParaRevisao = rebaixa.rebaixadas.length;
+    }
     res.json(resultadoSimulacao); } catch (e) { res.status(e.status || 500).json({ ok: false, codigo: e.codigo || undefined, duravel: e.duravel, erro: e.codigo ? e.message : 'Nao foi possivel simular a fila selecionada.' }); } });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---

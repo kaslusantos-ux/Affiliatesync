@@ -86,5 +86,5 @@ test('fonte unica e fluxos atomicos (contratos)', () => {
   const css = ler('public/css/prototipo.css');
   assert.ok(css.includes('.thumb{overflow:hidden'));
   const index = ler('public/index.html');
-  assert.ok(index.includes('os001d-integral-20'));
+  assert.ok(index.includes('os001d-integral-21'));
 });
