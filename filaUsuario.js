@@ -235,6 +235,26 @@ function snapshotLegadoCorrigido(p, snap) {
   if (titulo) corrigido.titulo = titulo;
   return corrigido;
 }
+const FONTES_SNAPSHOT_PROVADAS = ['pagina-ml-bloco','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
+function fonteSnapshot(snap) {
+  return String(snap && (snap.fonte || snap.fontePreco ||
+    (snap.condicaoPagamento && snap.condicaoPagamento.fonte)) || '').toLowerCase();
+}
+function snapshotSemProveniencia(snap) {
+  if (!snap || !(snap.condicaoPagamento || snap.precoOriginalCentavos != null)) return false;
+  return !(FONTES_SNAPSHOT_PROVADAS.includes(fonteSnapshot(snap)) && snap.consultadoEm);
+}
+function snapshotLegadoSemProvenienciaCorrigido(p, snap) {
+  let corrigido = snapshotLegadoCorrigido(p, snap);
+  corrigido = JSON.parse(JSON.stringify(corrigido));
+  corrigido.condicaoPagamento = null;
+  corrigido.precoAlternativoCentavos = null;
+  if (!FONTES_SNAPSHOT_PROVADAS.includes(fonteSnapshot(snap))) {
+    corrigido.precoOriginalCentavos = null;
+    corrigido.percentualOff = null;
+  }
+  return corrigido;
+}
 function divergenciaLegadoSnapshot(p, snap) {
   if (!p || !snap || snap.precoCentavos == null) return false;
   const dados = p.dadosComerciais || {};
@@ -324,6 +344,25 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
           item.msg = proposta; item.mensagem = proposta;
           item.motivo = 'Preço/condição/título antigos divergiam do snapshot; ' +
             'confira a mensagem corrigida e aprove novamente.';
+        } else if (snapshotSemProveniencia(registroAprovacao.snapshot)) {
+          // Aprovacao antiga registrada sem fonte/horario comprovados:
+          // Pix/De nao sao prova. Volta para revisao com proposta sem
+          // Pix (e sem De se a fonte nao for provada), restaurando
+          // centavos/titulo mais completos quando existirem no item.
+          const corrigido = snapshotLegadoSemProvenienciaCorrigido(
+            produtoOriginal, registroAprovacao.snapshot);
+          const proposta = require('./precoMotor').montarMensagem(corrigido);
+          for (const alvo of alvos) {
+            aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
+            alvo.msg = proposta; alvo.mensagem = proposta;
+            alvo.exigeNovaAprovacao = true;
+            alvo.motivoNovaAprovacao = 'snapshot_legado_sem_proveniencia';
+            if (alvo.etapaOferta === 'aprovada') alvo.etapaOferta = 'coletada';
+            delete alvo.mensagemAprovada;
+          }
+          item.msg = proposta; item.mensagem = proposta;
+          item.motivo = 'Aprovação antiga sem origem comprovada do preço/condição; ' +
+            'confira a mensagem sem Pix/De não comprovados e aprove novamente após nova leitura.';
         }
       } else {
         if (snapshot && divergenciaLegadoSnapshot(produtoOriginal, snapshot)) {
@@ -348,22 +387,19 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         }
       }
     }
-    const fonteSnap = String(snapshot && (snapshot.fonte || (snapshot.condicaoPagamento && snapshot.condicaoPagamento.fonte)) || '').toLowerCase();
-    const fontesProvadas = ['pagina-ml-bloco','json-ml-bloco','api-ml-item','hub-ml-card','hub-ml-item-exato','hub-ml-cookie-item-exato','hub-ml-titulo-exato','shopee-api','shopee-api-reconfirmacao','amazon-api','simulacao-homologacao'];
-    const legadoSemProveniencia = Boolean(snapshot && !aprovacaoId &&
-      (snapshot.condicaoPagamento || snapshot.precoOriginalCentavos != null) &&
-      !(fontesProvadas.includes(fonteSnap) && snapshot.consultadoEm));
+    const legadoSemProveniencia = Boolean(snapshot &&
+      item.motivoNovaAprovacao !== 'snapshot_legado_sem_proveniencia' &&
+      snapshotSemProveniencia(snapshot));
     if (legadoSemProveniencia) {
-      const corrigido = JSON.parse(JSON.stringify(snapshot));
-      corrigido.condicaoPagamento = null;
-      corrigido.precoAlternativoCentavos = null;
-      if (!fontesProvadas.includes(fonteSnap)) { corrigido.precoOriginalCentavos = null; corrigido.percentualOff = null; }
+      const corrigido = snapshotLegadoSemProvenienciaCorrigido(produtoOriginal, snapshot);
       const proposta = require('./precoMotor').montarMensagem(corrigido);
       for (const alvo of alvos) {
         aplicarSnapshotNaExibicao(alvo, corrigido, proposta);
         alvo.msg = proposta; alvo.mensagem = proposta;
         alvo.exigeNovaAprovacao = true;
         alvo.motivoNovaAprovacao = 'snapshot_legado_sem_proveniencia';
+        if (alvo.etapaOferta === 'aprovada') alvo.etapaOferta = 'coletada';
+        delete alvo.mensagemAprovada;
       }
       item.motivo = 'Preço/condição antigos sem origem comprovada; confira a mensagem sem Pix/De e aprove novamente após nova leitura.';
     }

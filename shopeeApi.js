@@ -44,7 +44,54 @@ function gerarAssinaturaShopee(appId, timestamp, corpo, appSecret) {
         .digest('hex');
 }
 
-async function chamarShopeeGraphQL(query, credenciais) {
+const cacheBuscaShopee = new Map();
+function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
+async function chamarShopeeGraphQL(query, credenciais, opcoes) {
+    const opts = opcoes || {};
+    if (opts.cacheKey) {
+        const hit = cacheBuscaShopee.get(opts.cacheKey);
+        if (hit && hit.expiraEm > Date.now()) return cloneJson(hit.valor);
+        if (hit) cacheBuscaShopee.delete(opts.cacheKey);
+    }
+    const tentativas = opts.retry ? 3 : 1;
+    let ultimoErro = null;
+    for (let tentativa = 0; tentativa < tentativas; tentativa++) {
+      try {
+        const resultado = await chamarShopeeGraphQLUmaVez(query, credenciais);
+        const erroResposta = erroDaRespostaShopee(resultado, 'marketplace');
+        const transitorio = resultado.httpStatus === 429 || resultado.httpStatus >= 500 ||
+          (erroResposta && erroResposta.codigo === 'SHOPEE_INDISPONIVEL');
+        if (transitorio && tentativa < tentativas - 1) {
+          console.log('[shopee] retry tentativa=' + (tentativa + 2) + '/' + tentativas +
+            ' http=' + resultado.httpStatus);
+          await new Promise((r) => setTimeout(r, tentativa === 0 ? 1200 : 3000));
+          continue;
+        }
+        if (opts.cacheKey && !erroResposta && resultado.httpStatus >= 200 && resultado.httpStatus < 300) {
+          cacheBuscaShopee.set(opts.cacheKey, {
+            expiraEm: Date.now() + 60000, valor: cloneJson(resultado)
+          });
+          if (cacheBuscaShopee.size > 100) {
+            cacheBuscaShopee.delete(cacheBuscaShopee.keys().next().value);
+          }
+        }
+        return resultado;
+      } catch (erro) {
+        ultimoErro = erro;
+        const codigo = String((erro && (erro.codigo || erro.code)) || '');
+        const transitorio = codigo === 'SHOPEE_RESPOSTA_INVALIDA' ||
+          /fetch|timeout|timed out|abort|network|ECONN|ENOTFOUND|ETIMEDOUT/i
+            .test(String((erro && (erro.name + ' ' + erro.message)) || erro));
+        if (!transitorio || tentativa >= tentativas - 1) throw erro;
+        console.log('[shopee] retry tentativa=' + (tentativa + 2) + '/' + tentativas +
+          ' codigo=' + (codigo || 'rede'));
+        await new Promise((r) => setTimeout(r, tentativa === 0 ? 1200 : 3000));
+      }
+    }
+    throw ultimoErro;
+}
+
+async function chamarShopeeGraphQLUmaVez(query, credenciais) {
     if (typeof query !== 'string' || query.trim() === '') {
         throw new TypeError('A consulta GraphQL deve ser uma string não vazia.');
     }
@@ -130,7 +177,7 @@ function erroDaRespostaShopee(resultado, etapa) {
     return erro;
 }
 
-async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId = null,
+async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId = null, semCache = false,
     keyword = '',
     page = 1,
     limit = 20,
@@ -170,7 +217,12 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       }
     `;
 
-    return chamarShopeeGraphQL(query, credenciais);
+    const cred = obterCredenciaisShopee(credenciais);
+    const fingerprint = crypto.createHash('sha256')
+      .update(cred.appId + ':' + cred.secret).digest('hex').slice(0, 16);
+    const cacheKey = ['ofertas', fingerprint, keyword.trim().toLowerCase(),
+      itemId || '', shopId || '', page, limit, sortType, listType].join('|');
+    return chamarShopeeGraphQL(query, credenciais, { retry: true, cacheKey: semCache ? null : cacheKey });
 }
 
 async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
@@ -230,7 +282,7 @@ validarInteiro('sortType', sortType, 1, 5);
     '  }',
     '}'
   ].join(String.fromCharCode(10));
-  const resultado = await chamarShopeeGraphQL(query, credenciais);
+  const resultado = await chamarShopeeGraphQL(query, credenciais, { retry: true });
   const erroLojas = erroDaRespostaShopee(resultado, 'marketplace');
   if (erroLojas) throw erroLojas;
   const nodes = resultado && resultado.dados && resultado.dados.data &&
@@ -253,7 +305,7 @@ validarInteiro('sortType', sortType, 1, 5);
 
 async function testarCredenciaisShopee(credenciais) {
   try {
-    const busca = await buscarOfertasShopee({ keyword: "oferta", limit: 1, credenciais });
+    const busca = await buscarOfertasShopee({ keyword: "oferta", limit: 1, credenciais, semCache: true });
     const erroBusca = erroDaRespostaShopee(busca, 'autenticacao');
     if (erroBusca) throw erroBusca;
     const nodes = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
@@ -302,4 +354,5 @@ module.exports = {
   erroDaRespostaShopee
 };
 module.exports.buscarLojasShopee = buscarLojasShopee;
+module.exports.__limparCacheShopeeParaTeste = () => cacheBuscaShopee.clear();
 module.exports.validarIdShopee = validarIdShopee;

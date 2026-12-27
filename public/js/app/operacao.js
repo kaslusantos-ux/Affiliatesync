@@ -1120,9 +1120,28 @@
     'garimpo-aba': function (btn) { E.garTab = btn.dataset.valor; A.render(); },
     'lotes-aba': function (btn) { E.lotTab = btn.dataset.valor; A.render(); },
     'garimpo-mercado': function (btn) {
+      var anterior = E.mercado;
       E.mercado = btn.dataset.valor;
       A.render();
-      if (E.termo) return executarBusca(E.termo);
+      if (!E.termo) return;
+      // Todos -> isolada com mesmo termo: reaproveita resultado ja
+      // buscado (mesma rota servidor) sem nova chamada que dispara
+      // rate-limit Shopee; so refaz se a plataforma nao veio/falhou.
+      if (anterior === 'todos' && E.mercado !== 'todos' &&
+          E.produtos.some(function (p) {
+            return (p.marketplace || p.plataforma) === E.mercado;
+          }) && E.produtosErro.indexOf(A.nomeMarketplace(E.mercado)) < 0) {
+        E.produtos = E.produtos.filter(function (p) {
+          return (p.marketplace || p.plataforma) === E.mercado;
+        });
+        E.escolhidos.clear();
+        E.produtosStatus = E.produtos.length +
+          ' produto(s) real(is) encontrado(s).';
+        E.produtosErro = '';
+        A.render();
+        return;
+      }
+      return executarBusca(E.termo);
     },
     'garimpo-filtros': function () { E.filtrosAbertos = !E.filtrosAbertos; A.render(); },
     'form:garimpo-busca': function (form) {

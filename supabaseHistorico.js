@@ -64,9 +64,53 @@ async function registrar(evento, deps) {
   }
 }
 
+// Duplicatas antigas (pre-migration, sem chave_idempotencia) sao
+// deduplicadas somente na EXIBICAO: nenhum dado e apagado. Chave
+// forte = evento/chave; legado = usuario+status+titulo+aprovacao+
+// motivo+grupo em janela curta (retry do mesmo evento).
+function deduplicarEventos(eventos) {
+  const vistosChave = new Set();
+  const legados = [];
+  const saida = [];
+  for (const e of Array.isArray(eventos) ? eventos : []) {
+    const d = (e && e.detalhe) || {};
+    const chave = d.chaveEvento || d.eventoId || e.chave_idempotencia || null;
+    if (chave) {
+      if (vistosChave.has(chave)) continue;
+      vistosChave.add(chave);
+      saida.push(e);
+      continue;
+    }
+    const item = {
+      usuario: d.usuario || e.usuario || '',
+      status: e.status || d.status || '',
+      titulo: d.titulo || d.tipo || e.tipo || '',
+      aprovacaoId: d.aprovacaoId || '',
+      grupoNome: d.grupoNome || e.grupo_jid || '',
+      motivo: d.motivo || '',
+      em: Date.parse(d.em || e.criado_em || '')
+    };
+    const dup = legados.some((l) =>
+      l.usuario === item.usuario && l.status === item.status &&
+      l.titulo === item.titulo && l.aprovacaoId === item.aprovacaoId &&
+      l.grupoNome === item.grupoNome && l.motivo === item.motivo &&
+      Number.isFinite(l.em) && Number.isFinite(item.em) &&
+      Math.abs(l.em - item.em) <= 120000);
+    if (dup) continue;
+    legados.push(item);
+    saida.push(e);
+  }
+  return saida;
+}
+
 async function listar(limite, deps) {
   const n = Math.min(Math.max(parseInt(limite, 10) || 20, 1), 100);
-  return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  try {
+    return await chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,usuario,chave_idempotencia,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  } catch (e) {
+    if (!/chave_idempotencia|usuario|column/i.test(String((e && e.message) || e))) throw e;
+    return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  }
 }
 
 async function buscarPorMarcador(marcador, deps) {
@@ -74,4 +118,4 @@ async function buscarPorMarcador(marcador, deps) {
   return chamar(caminho, { method: "GET" }, deps);
 }
 
-module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador };
+module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador, deduplicarEventos };
