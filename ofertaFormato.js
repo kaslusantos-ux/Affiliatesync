@@ -177,7 +177,7 @@ function aplicarFormatoOferta(oferta) {
       baseSnap.precoMin = analiseFinal.aPartirDeCentavos / 100;
       baseSnap.precoMax = (analiseFinal.aPartirDeCentavos + 1) / 100;
       baseSnap.preco = analiseFinal.aPartirDeCentavos / 100;
-    } else if (analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
+    } else if (!temPreco && analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
       baseSnap.preco = analiseFinal.porCentavos / 100;
       delete baseSnap.precoCentavos;
     }

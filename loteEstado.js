@@ -254,6 +254,7 @@ async function processarLote(opcoes) {
           motivo: (verificacao && verificacao.motivo) || "preco_nao_confirmado",
           motivoDetalhe: (verificacao && (verificacao.motivoDetalhe || verificacao.motivo)) ||
             "Preço não confirmado agora; oferta não enviada para não anunciar preço desatualizado.",
+          divergencias: (verificacao && verificacao.divergencias) || null,
           novaVersaoSomentePor: (verificacao && verificacao.novaVersaoSomentePor) || null,
           precoSalvo: verificacao && verificacao.precoSalvo,
           precoAtualMin: verificacao && verificacao.precoAtualMin,

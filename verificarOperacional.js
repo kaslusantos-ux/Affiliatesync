@@ -59,7 +59,7 @@ function criarVerificadorOperacional(deps) {
         return { ok: true, codigo: 'ml_reconfirmado', snapshotAtual: atualMl };
       } catch (e) {
         return { ok: false, codigo: e.codigo || 'preco_nao_confirmado',
-          motivo: e.message, novaVersaoSomentePor: e.novaVersaoSomentePor || null };
+          motivo: e.message, divergencias: e.divergencias || null, novaVersaoSomentePor: e.novaVersaoSomentePor || null };
       }
     }
     if (envioSeguro.urlShopeeAutorizada(link) || (oferta && (oferta.itemId || oferta.shopId))) {

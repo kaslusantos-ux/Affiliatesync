@@ -242,6 +242,8 @@ function norm(p, plat) {
               valorCentavos: snap.condicaoPagamento.parcelas.valorCentavos,
               semJuros: snap.condicaoPagamento.parcelas.semJuros === true }
           : null;
+        r.percentualOff = snap.percentualOff;
+        r.priceDiscountRate = snap.percentualOff || 0;
         r.erroPreco = snap.erroPreco || null;
         r.dadosComerciais = {
           precoCentavos: snap.precoCentavos,

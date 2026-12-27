@@ -417,6 +417,7 @@
       .catch(function (erro) {
         estado.filaPendentePersistencia = true;
         estado.filaErroPersistencia = erro.message || String(erro);
+        if (!estado.carregando) render();
         throw erro.codigo === 'fila_nao_persistida'
           ? erro : erroPersistenciaFila(erro.resultado || null);
       });

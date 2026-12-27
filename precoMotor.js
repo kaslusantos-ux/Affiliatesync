@@ -385,7 +385,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     const calculado = precoOriginalCentavos != null
       ? Math.floor(((precoOriginalCentavos - precoCentavos) * 100) / precoOriginalCentavos) : null;
     const oficial = deIgualPor ? null : percentualComprovado(oferta);
-    if (oficial && (calculado == null || Math.abs(oficial.valor - calculado) <= 1)) {
+    if (oficial && (calculado == null || oficial.valor <= calculado)) {
       percentualOff = oficial.valor;
       percentualOrigem = oficial.origem;
       percentualFonte = oficial.fonte;
@@ -453,7 +453,7 @@ function validarSnapshotConsistente(snap) {
   }
   if (por != null && de != null && de > por && snap.percentualOff) {
     const calculado = Math.floor(((de - por) * 100) / de);
-    if (Math.abs(Number(snap.percentualOff) - calculado) > 1) {
+    if (Number(snap.percentualOff) > calculado) {
       return 'percentual_incompativel';
     }
   }
@@ -556,7 +556,7 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const tituloNorm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // Titulo e identidade no ML (catalogo x item); na Shopee a identidade
   // e item+loja e o productName da API pode vir truncado.
-  if (a.marketplace === 'mercadolivre' && a.titulo && tituloNorm(a.titulo) !== tituloNorm(b.titulo)) divergencias.push('titulo');
+  if (a.marketplace === 'mercadolivre' && a.titulo && !(a.anuncioId && a.anuncioId === b.anuncioId) && tituloNorm(a.titulo) !== tituloNorm(b.titulo)) divergencias.push('titulo');
   if (a.variacaoId && b.variacaoId && a.variacaoId !== b.variacaoId) divergencias.push('variacao');
   if ((a.shopId || a.vendedorId || null) !== (b.shopId || b.vendedorId || null) && (a.shopId || a.vendedorId) && (b.shopId || b.vendedorId)) divergencias.push('vendedor');
   if (canonico(a.faixaCentavos || null) !== canonico(b.faixaCentavos || null)) divergencias.push('faixa_precos');

@@ -392,7 +392,8 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       };
     }
     try {
-      const next = new URL(visitadas[i]).searchParams.get('next');
+      const params = new URL(visitadas[i]).searchParams;
+      const next = params.get('next') || params.get('af_android_url') || params.get('af_ios_url') || params.get('deep_link') || params.get('link') || params.get('url');
       if (next) {
         const destino = urlResolucaoAutorizada(
           new URL(next, visitadas[i]).href);
@@ -763,10 +764,10 @@ async function autorizarEnvio(opcoes) {
   }
   let r;
   try { r = await op.verificar(oferta); } catch (e) {
-    return { ok: false, codigo: (e && e.codigo) || 'verificacao_falhou', motivo: (e && e.message) || 'Reconfirmacao falhou; envio bloqueado.', novaVersaoSomentePor: e && e.novaVersaoSomentePor || null };
+    return { ok: false, codigo: (e && e.codigo) || 'verificacao_falhou', motivo: (e && e.message) || 'Reconfirmacao falhou; envio bloqueado.', divergencias: e && e.divergencias || null, novaVersaoSomentePor: e && e.novaVersaoSomentePor || null };
   }
   if (!(r && typeof r === 'object' && r.ok === true)) {
-    return { ok: false, codigo: (r && r.codigo) || 'reconfirmacao_sem_evidencia', motivo: (r && r.motivo) || 'Reconfirmacao sem evidencia comparavel; envio bloqueado.', novaVersaoSomentePor: (r && r.novaVersaoSomentePor) || null };
+    return { ok: false, codigo: (r && r.codigo) || 'reconfirmacao_sem_evidencia', motivo: (r && r.motivo) || 'Reconfirmacao sem evidencia comparavel; envio bloqueado.', divergencias: (r && r.divergencias) || null, novaVersaoSomentePor: (r && r.novaVersaoSomentePor) || null };
   }
   const atual = r.snapshotAtual || r.ofertaAtual || r.atual;
   if (!atual || typeof atual !== 'object') {

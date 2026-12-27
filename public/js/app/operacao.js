@@ -599,7 +599,7 @@
     E.geradorProduto = produto || null;
     var corpo = '<form data-form="gerador-link"><div class="field">' +
       '<label for="gerador-link">Link ou texto do compartilhamento</label>' +
-      '<input id="gerador-link" name="link" placeholder="Cole o link da Shopee ou do Mercado Livre" autocomplete="off"></div>' +
+      '<input id="gerador-link" name="link" placeholder="Cole o link da Shopee ou do Mercado Livre" autocomplete="off" value="' + esc(E.geradorLink || '') + '"></div>' +
       '<button type="submit" class="btn primary full" style="margin-top:12px">Buscar pelo link</button></form>' +
       '<p class="muted" style="margin-top:12px">Título, foto, preço e link vêm automaticamente do anúncio exato. Nada é preenchido manualmente.</p>' +
       (E.geradorStatus ? '<p role="status" style="margin-top:12px">' + esc(E.geradorStatus) + '</p>' : '') +
@@ -809,6 +809,7 @@
       (A.precoInfo(p).rotuloAlternativo
         ? '<span class="tiny">' + esc(A.precoInfo(p).rotuloAlternativo) + '</span>' : '') +
       A.statusHtml(estado[0], estado[1]) +
+      ((item.divergenciaLeitura || p.divergenciaLeitura) ? '<span class="tiny">' + esc(item.divergenciaLeitura || p.divergenciaLeitura) + '</span>' : '') +
       ((item.motivo || p.motivoBloqueio)
         ? '<span class="tiny">' + esc(item.motivo || p.motivoBloqueio) + '</span>' : '') +
       '</div><button type="button" class="btn plain" data-action="fila-menu" data-indice="' +
@@ -836,13 +837,6 @@
       Number(A.lerJson('affiliatesyncLoteIntervaloV1', 45) || 45);
     var limite = E.waStatus ? E.waStatus.limiteDiario : 30;
     var montar = '<div class="grid lotes-grid"><div>' +
-      (E.filaPendentePersistencia
-        ? '<div class="alert" role="alert" style="margin-bottom:16px">' +
-          'A fila ainda não foi salva no servidor. As ofertas continuam ' +
-          'neste aparelho, sem duplicar. ' +
-          '<button type="button" class="btn primary" ' +
-          'data-action="fila-salvar-novamente">Salvar fila novamente</button></div>'
-        : '') +
       '<div class="action-strip"><label class="checkline">' +
       '<input type="checkbox" data-change="fila-todas"' +
       (E.fila.length && E.fila.every(function (i) { return i.selecionada; }) ? ' checked' : '') +
@@ -942,6 +936,13 @@
       A.abas([['montar', 'Montar lote'], ['agendados', 'Agendados'],
         ['andamento', 'Em andamento'], ['historico', 'Histórico']],
         E.lotTab, 'lotes-aba') +
+      (E.filaPendentePersistencia
+        ? '<div class="alert" role="alert" style="margin-bottom:16px">' +
+          'A fila ainda não foi salva no servidor. As ofertas continuam ' +
+          'neste aparelho, sem duplicar. ' +
+          '<button type="button" class="btn primary" ' +
+          'data-action="fila-salvar-novamente">Salvar fila novamente</button></div>'
+        : '') +
       (E.lotTab === 'agendados' ? agendados :
        E.lotTab === 'andamento' ? andamento :
        E.lotTab === 'historico' ? historico : montar);
@@ -1107,6 +1108,7 @@
     },
     'form:garimpo-link': async function (form) {
       var link = new FormData(form).get('link').trim();
+      E.geradorLink = link;
       E.linkBusca = link;
       E.produtosStatus = 'Buscando o anúncio exato pelo link…';
       E.produtosErro = '';
@@ -1178,6 +1180,7 @@
     },
     'form:gerador-link': async function (form) {
       var link = new FormData(form).get('link').trim();
+      E.geradorLink = link;
       E.geradorStatus = 'Buscando o anúncio exato…';
       abrirGerador(null);
       try {

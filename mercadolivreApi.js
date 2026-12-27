@@ -475,7 +475,7 @@ function extrairPrecosMlHtml(html){
   function ler(trecho){var f=String(trecho||'').match(/andes-money-amount__fraction[^>]*>\s*([\d.]+)\s*</i);if(!f)return 0;var resto=String(trecho).slice(f.index+10,f.index+400);var prox=resto.indexOf('andes-money-amount__fraction');if(prox>=0)resto=resto.slice(0,prox);var c=resto.match(/andes-money-amount__cents[^>]*>\s*(\d{1,2})\s*</i);return valor(f[1],c?c[1]:null);}
   // Bloco de preco do anuncio; corta antes de recomendacoes.
   var iBloco=s.search(/ui-pdp-price/i);
-  var bloco=iBloco>=0?s.slice(iBloco,iBloco+12000):s;
+  var bloco=iBloco>=0?s.slice(iBloco,iBloco+30000):s;
   var iRec=bloco.search(/ui-pdp-recommendations|produtos relacionados|quem comprou|publicidade/i);
   if(iRec>0)bloco=bloco.slice(0,iRec);
   var antigo=null,fonteDe=null,preco=0;
@@ -493,10 +493,10 @@ function extrairPrecosMlHtml(html){
   var condicaoPagamento=null,precoAlternativo=null,percentualOff=null,parcelas=null;
   var mPct=texto.match(/(\d{1,2})\s*%\s*OFF/i);if(mPct)percentualOff=Number(mPct[1]);
   // Parcelas em qualquer ordem dentro do bloco de preco.
-  var mParc=texto.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+,\d{2})([^.]{0,40})/i);
+  var mParc=texto.match(/(\d{1,2})\s*x(?:\s+de)?\s+R\$\s*([\d.]+(?:,\d{2})?)([^.]{0,40})/i);
   var parcCand=null;
   if(mParc){var qtd=Number(mParc[1]),vp=numTxt(mParc[2]);if(qtd>1&&vp>0)parcCand={quantidade:qtd,valor:vp,semJuros:/sem juros/i.test(mParc[3]||'')}; }
-  var mAlt=texto.match(/\bou\s+R\$\s*([\d.]+,\d{2})/i)||texto.match(/(?:demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+,\d{2})/i);
+  var mAlt=texto.match(/\bou\s+R\$\s*([\d.]+(?:,\d{2})?)/i)||texto.match(/(?:demais meios|outros meios|cart[aã]o)[^R]{0,60}R\$\s*([\d.]+(?:,\d{2})?)/i);
   if(mAlt){var alt=numTxt(mAlt[1]);if(alt>0&&Math.round(alt*100)!==Math.round(preco*100))precoAlternativo=alt;}
   if(!precoAlternativo&&parcCand){var tot=Math.round(parcCand.quantidade*parcCand.valor*100)/100;if(Math.round(tot*100)!==Math.round(preco*100))precoAlternativo=tot;}
   if(parcCand&&precoAlternativo&&Math.abs(parcCand.quantidade*parcCand.valor-precoAlternativo)<=0.05)parcelas=parcCand;
@@ -1098,6 +1098,19 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
           semJuros: snapEntrada.condicaoPagamento.parcelas.semJuros }
       : null);
   }
+  if (dados.condicaoPagamento && !dados.precoAlternativo && mesmoPreco &&
+      snapEntrada && snapEntrada.precoAlternativoCentavos != null) {
+    dados.precoAlternativo = snapEntrada.precoAlternativoCentavos / 100;
+    dados.parcelas = snapEntrada.condicaoPagamento &&
+      snapEntrada.condicaoPagamento.parcelas
+      ? { quantidade: snapEntrada.condicaoPagamento.parcelas.quantidade,
+          valor: snapEntrada.condicaoPagamento.parcelas.valorCentavos / 100,
+          valorCentavos: snapEntrada.condicaoPagamento.parcelas.valorCentavos,
+          semJuros: snapEntrada.condicaoPagamento.parcelas.semJuros }
+      : dados.parcelas;
+    dados.condicaoPagamento.precoAlternativo = dados.precoAlternativo;
+    if (dados.parcelas) dados.condicaoPagamento.parcelas = dados.parcelas;
+  }
   if (!(dados.precoAntigo > dados.preco) && mesmoPreco && snapEntrada &&
       snapEntrada.precoOriginalCentavos != null) {
     dados.precoAntigo = snapEntrada.precoOriginalCentavos / 100;
@@ -1136,6 +1149,15 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
       : 'Preço condicionado sem condição comprovada na página do anúncio; oferta bloqueada até nova leitura.');
     erroSnap.codigo = snapEnriq.erroPreco; throw erroSnap;
   }
+  if (snapEntrada && snapEntrada.precoCentavos != null &&
+      snapEntrada.precoCentavos !== snapEnriq.precoCentavos) {
+    o.divergenciaLeitura = 'Preço atualizado na leitura do anúncio: Garimpo ' +
+      motorEnriq.formatarCentavos(snapEntrada.precoCentavos) + ' → anúncio ' +
+      motorEnriq.formatarCentavos(snapEnriq.precoCentavos) +
+      '. Confira antes de aprovar.';
+    console.log('[ml-enriquecer] divergencia precoEntradaCentavos=' +
+      snapEntrada.precoCentavos + ' precoPaginaCentavos=' + snapEnriq.precoCentavos);
+  } else delete o.divergenciaLeitura;
   var rotulosEnriq = motorEnriq.rotulosSnapshot(snapEnriq);
   o.precoSnapshot = snapEnriq;
   o.precoCentavos = snapEnriq.precoCentavos;
@@ -1265,8 +1287,8 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         var pagina = await envioSeguro.buscarPaginaMlSegura(
           urls[i], { cookie: opcoes && opcoes.cookie }, fetchFn);
         var html = String(pagina.html || '');
-        if (/account-verification|captcha|verifique que voc/i.test(
-            String(pagina.finalUrl || '') + ' ' + html.slice(0, 200000))) {
+        if (/account-verification|\/gz\//i.test(String(pagina.finalUrl || '')) ||
+            /<title[^>]*>[^<]*(verifica|captcha|account verification)/i.test(html.slice(0, 200000))) {
           verificacaoPagina = true;
         }
         var identidade = (String(pagina.finalUrl || '') + ' ' +

@@ -234,7 +234,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
       });
-      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
+      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
       item.oferta.__mensagemAutorizada = aut.mensagem;
       return { ok: true };
     },
@@ -266,6 +266,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       pulada: Boolean(r.pulada),
       motivo: r.motivo,
       codigo: r.codigo || null,
+      divergencias: r.divergencias || null,
       motivoDetalhe: r.motivoDetalhe,
       payload: r.payload || null,
       // Mensagem final completa para comparar com a previa; oferta
