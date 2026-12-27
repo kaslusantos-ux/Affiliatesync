@@ -119,11 +119,13 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
   const usuario = String(d.usuario || '').trim().toLowerCase();
   if (!link || !usuario) return null;
   // Sem identidade do anuncio nao ha titularidade comprovavel.
-  if (d.itemId == null || String(d.itemId).trim() === '') return null;
+  const identidade = d.itemId != null && String(d.itemId).trim() !== ''
+    ? String(d.itemId) : (d.catalogoId != null ? String(d.catalogoId) : '');
+  if (!identidade) return null;
   if (!urlMarketplaceAutorizada(link, d.marketplace)) return null;
   const reg = {
     link, usuario, marketplace: d.marketplace || null,
-    itemId: d.itemId != null ? String(d.itemId) : null,
+    itemId: identidade,
     shopId: d.shopId != null ? String(d.shopId) : null,
     vendedor: d.vendedor != null ? String(d.vendedor) : (d.loja != null ? String(d.loja) : null),
     variacao: d.variacao != null ? String(d.variacao) : (d.variacaoId != null ? String(d.variacaoId) : null),
@@ -161,7 +163,8 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   if (marketplace && reg.marketplace && reg.marketplace !== marketplace) return false;
   const id = identidade || {};
   // Link registrado para um produto nao serve para outro produto.
-  if (!identidadeCompativel(reg.itemId, id.itemId)) return false;
+  if (!identidadeCompativel(reg.itemId, id.itemId) &&
+      !(id.catalogoId && identidadeCompativel(reg.itemId, id.catalogoId))) return false;
   if (!identidadeOpcionalCompativel(reg.shopId, id.shopId)) return false;
   if (!identidadeOpcionalCompativel(reg.variacao, id.variacao)) return false;
   if (!identidadeOpcionalCompativel(reg.vendedor, id.vendedor)) return false;
@@ -233,7 +236,8 @@ async function exigirTitularidade(snap, oferta, opcoes) {
   let comprovada = false;
   try {
     comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario, snap.marketplace, {
-      itemId: snap.anuncioId, shopId: snap.shopId, variacao: snap.variacaoId,
+      itemId: snap.anuncioId, catalogoId: (oferta && oferta.catalogoId) || null,
+      shopId: snap.shopId, variacao: snap.variacaoId,
       vendedor: (oferta && (oferta.loja || oferta.vendedor)) || null
     }, opcoes);
   } catch (e) {
@@ -518,7 +522,8 @@ async function autorizarEnvio(opcoes) {
     let comprovada = false;
     try {
       comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario, snap.marketplace, {
-        itemId: snap.anuncioId, shopId: snap.shopId, variacao: snap.variacaoId,
+        itemId: snap.anuncioId, catalogoId: (oferta && oferta.catalogoId) || null,
+      shopId: snap.shopId, variacao: snap.variacaoId,
         vendedor: oferta.loja || oferta.vendedor || null
       }, op);
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }

@@ -55,7 +55,7 @@ const separacaoUsuario=require('./separacaoUsuario');const contasPainel = requir
 const shopeeConta = require('./shopee-conta');
 const { formatarOfertaShopee } = require('./shopeeService');
 const shopeeApi = require('./shopeeApi');
-const garimpoRelevancia = require('./garimpoRelevancia'); const ambienteHomologacao = require('./ambienteHomologacao'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
+const garimpoRelevancia = require('./garimpoRelevancia'); const garimpoPlataformas = require('./garimpoPlataformas'); const ambienteHomologacao = require('./ambienteHomologacao'); const { registrarColetorCookieMl } = require('./coletorCookieMl');
 
 const ENV_FILE = path.resolve(__dirname, '.env');
 if (typeof process.loadEnvFile === 'function' && fs.existsSync(ENV_FILE)) {
@@ -168,7 +168,7 @@ function paginaAcesso(titulo, subtitulo, conteudo) {
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#7C3AED">
 <title>AffiliateSync — ${titulo}</title>
-<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-4">
+<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-5">
 </head>
 <body>
 <main class="login-wrap">
@@ -616,14 +616,18 @@ app.get('/api/shopee/buscar', async (req, res) => {
       if (Array.isArray(nodes)) {
         if (shopId) nodes = nodes.filter((n) => String(n.shopId) === String(shopId));
         if (itemId) nodes = nodes.filter((n) => String(n.itemId) === String(itemId));
+        // Servidor normaliza Shopee na entrada (centavos, faixa,
+        // snapshot/rotulos/mensagem); interface apenas exibe.
+        // Campos crus da API sao preservados para identidade/loja.
         nodes = nodes.map((n) => {
+          const normalizado = garimpoPlataformas.norm(n, 'shopee');
           const motivos = [];
           if (!String(n.productName || '').trim()) motivos.push('sem título');
-          if (!(Number(n.priceMin || n.price) > 0)) motivos.push('sem preço comprovado');
+          if (!(normalizado.preco > 0)) motivos.push('sem preço comprovado');
           if (!n.imageUrl) motivos.push('sem foto');
           if (!n.itemId || !n.shopId) motivos.push('sem identidade da loja/produto');
           if (!(n.offerLink || n.productLink)) motivos.push('sem link');
-          return Object.assign({}, n, {
+          return Object.assign({}, n, normalizado, {
             selecionavel: motivos.length === 0,
             motivoBloqueio: motivos.length ? ('Não selecionável: ' + motivos.join(', ') + '.') : null
           });
@@ -632,7 +636,7 @@ app.get('/api/shopee/buscar', async (req, res) => {
         else nodes = nodes.slice(0, limit);
         resultado.dados.data.productOfferV2.nodes = nodes;
       }
-    } catch (e) {}
+    } catch (e) { console.log('[shopee-buscar] normalizacao falhou codigo=' + (e.codigo || 'erro')); }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
     return responderErroShopee(res, erro);

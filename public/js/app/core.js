@@ -108,7 +108,7 @@
   function linkProduto(p) {
     p = p || {};
     var snap = p.precoSnapshot || {};
-    return String(snap.linkAfiliado || p.linkAfiliado || p.link ||
+    return String(p.linkAfiliado || p.link || snap.linkAfiliado ||
       p.offerLink || p.productLink || p.url || '').trim();
   }
   function imagemProduto(p) {

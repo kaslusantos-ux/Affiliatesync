@@ -86,6 +86,18 @@
       link: linkFinal || A.linkProduto(p),
       imagem: A.imagemProduto(p), imageUrl: A.imagemProduto(p)
     });
+    if (produto.precoSnapshot && linkFinal &&
+        produto.precoSnapshot.linkAfiliado !== linkFinal) {
+      produto.precoSnapshot = Object.assign({}, produto.precoSnapshot,
+        { linkAfiliado: linkFinal });
+      delete produto.mensagemPronta;
+      delete produto.mensagemProposta;
+      delete produto.mensagemPreview;
+      if (produto.dadosComerciais) {
+        produto.dadosComerciais = Object.assign({}, produto.dadosComerciais);
+        delete produto.dadosComerciais.mensagem;
+      }
+    }
     if (cupom) {
       produto.cupom = typeof cupom === 'object' ? cupom.codigo : cupom;
       if (typeof cupom === 'object' && cupom.info) produto.cupomInfo = cupom.info;
@@ -115,6 +127,12 @@
       var p = produtos[i];
       if (jaNaFila(p)) { puladas++; continue; }
       var linkFinal = A.linkProduto(p);
+      if (p.selecionavel === false || !A.tituloProduto(p) || !linkFinal ||
+          !A.precoInfo(p).por || !A.imagemProduto(p)) {
+        falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
+          (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.'));
+        continue;
+      }
       if (A.marketplaceProduto(p) === 'shopee') {
         try {
           var origem = p.productLink || p.offerLink || linkFinal;
@@ -127,12 +145,6 @@
           falhas.push(A.tituloProduto(p) + ': ' + e.message);
           continue;
         }
-      }
-      if (p.selecionavel === false || !A.tituloProduto(p) || !linkFinal ||
-          !A.precoInfo(p).por || !A.imagemProduto(p)) {
-        falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
-          (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.'));
-        continue;
       }
       var cupomProduto = cupomParaProduto(p);
       if (E.cupomSelecionado && !cupomProduto) {
@@ -283,6 +295,12 @@
       '<span>Avaliação: ' + esc(avaliacao != null ? avaliacao : 'sem dados') + '</span>' +
       '<span>Comissão: ' + esc(comissaoTexto(p)) + '</span>' +
       '<span>Score: ' + esc(score != null ? score + '/100' : 'sem dados suficientes') + '</span>' +
+      (info.alternativoCentavos ? '<span>Alternativo: ' +
+        esc(A.moedaCentavos(info.alternativoCentavos)) +
+        (info.parcelas && info.parcelas.quantidade
+          ? ' em ' + info.parcelas.quantidade + 'x' +
+            (info.parcelas.semJuros ? ' sem juros' : '') : '') +
+        '</span>' : '') +
       '</div><div class="row product-actions">' +
       (A.linkProduto(p) ? '<a class="btn secondary" target="_blank" rel="noopener" href="' +
         esc(A.linkProduto(p)) + '">Ver oferta</a>' : '') +

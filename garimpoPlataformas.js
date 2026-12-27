@@ -67,7 +67,24 @@ function norm(p, plat) {
       : p.precoAntigo != null ? p.precoAntigo
       : p.original_price != null ? p.original_price : p.precoDe);
   const original = originalCentavosNorm != null ? originalCentavosNorm / 100 : 0;
-  const link = p.linkAfiliado || p.link || p.productLink || p.offerLink || p.url || '';
+  // Link de afiliado comprovado manda; na Shopee offerLink e o
+  // link da conta e productLink e apenas a pagina do anuncio.
+  let link = plat === 'shopee'
+    ? (p.offerLink || p.linkAfiliado || p.link || p.productLink || p.url || '')
+    : (p.linkAfiliado || p.link || p.productLink || p.offerLink ||
+       p.url || p.permalink || p.urlOriginal || '');
+  if (plat === 'mercadolivre' && link) {
+    // Hub pode devolver caminho relativo ou http em host ML exato:
+    // normalizar sem aceitar dominio arbitrario.
+    try {
+      const u = new URL(link, 'https://www.mercadolivre.com.br');
+      if ((u.protocol === 'http:' || u.protocol === 'https:') &&
+          !u.username && !u.password) {
+        u.protocol = 'https:';
+        if (envioSeguro.urlMlAutorizada(u.toString())) link = u.toString();
+      }
+    } catch (e) { /* mantem original para bloqueio verdadeiro */ }
+  }
   const imagem = p.imagem || p.imageUrl || p.foto || p.thumbnail || '';
   const r = {
     id: p.id || p.itemId || link || nome,
@@ -85,7 +102,12 @@ function norm(p, plat) {
     percentualOff: p.percentualOff != null ? Number(p.percentualOff) : null,
     percentualComprovado: p.percentualComprovado === true && Boolean(p.fontePercentual),
     fontePercentual: p.fontePercentual || null,
-    productLink: link,
+    productLink: p.productLink || p.permalink || p.urlOriginal || link,
+    offerLink: p.offerLink || null,
+    urlOriginal: p.urlOriginal || p.permalink || p.productLink || null,
+    catalogoId: p.catalogoId || null,
+    titularidadeComprovada: p.titularidadeComprovada === true,
+    erroLink: p.erroLink || null,
     link,
     linkAfiliado: link,
     imageUrl: imagem,
@@ -115,14 +137,25 @@ function norm(p, plat) {
     mensagemPronta: ''
   };
   aplicarFaixa(r);
+  if (r.priceMin != null && r.priceMax != null && r.priceMin > r.priceMax) {
+    r.preco = 0; r.price = 0; r.faixaPreco = false; r.tipoPreco = 'por';
+  }
   // Qualidade: sem titulo/preco/link/foto nao e selecionavel, com motivo.
   const motivos = [];
   if (!r.titulo) motivos.push('sem título');
   if (!(r.preco > 0)) motivos.push('sem preço comprovado');
   if (!r.linkAfiliado) motivos.push('sem link');
   if (!r.imagem) motivos.push('sem foto');
-  if (plat === 'mercadolivre' && r.linkAfiliado && !envioSeguro.urlMlAutorizada(r.linkAfiliado)) {
+  if (plat === 'mercadolivre' && r.linkAfiliado &&
+      !envioSeguro.urlMlAutorizada(r.linkAfiliado)) {
     motivos.push('link fora do Mercado Livre');
+  } else if (plat === 'mercadolivre' && r.linkAfiliado &&
+      !/^https:\/\/meli\.la\//i.test(r.linkAfiliado) &&
+      r.titularidadeComprovada !== true) {
+    // Pagina longa do anuncio nao prova comissao da conta. O
+    // createLink precisa regenerar; sem isso, bloqueio verdadeiro
+    // (nao e dominio fora do ML).
+    motivos.push('link de afiliado da conta não gerado');
   }
   r.selecionavel = motivos.length === 0;
   r.motivoBloqueio = motivos.length ? ('Não selecionável: ' + motivos.join(', ') + '.') : null;
@@ -150,6 +183,9 @@ function norm(p, plat) {
           precoOriginalCentavos: snap.precoOriginalCentavos,
           percentualOff: snap.percentualOff,
           tipoPreco: snap.tipoPreco,
+          faixaCentavos: snap.faixaCentavos || null,
+          precoAlternativoCentavos: snap.precoAlternativoCentavos || null,
+          condicaoPagamento: snap.condicaoPagamento || null,
           rotuloPreco: r.rotuloPreco, rotuloDe: r.rotuloDe,
           mensagem: r.mensagemPronta
         };
