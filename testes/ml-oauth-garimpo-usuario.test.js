@@ -8,7 +8,7 @@ test('garimpo ML passa usuario da sessao ao fallback OAuth',async()=>{
 });
 test('rota garimpo aceita usuarioDaSessao com campo usuario',()=>{
   const s=fs.readFileSync('garimpoPlataformas.js','utf8');
-  assert.match(s,/u\.id\|\|u\.usuario\|\|u\.email/);
+  assert.match(s,/u\.id \|\| u\.usuario \|\| u\.email/);
   const server=fs.readFileSync('server.js','utf8');
   assert.match(server,/garimpoPlataformas.*id:loginAtual\(req\),usuario:loginAtual\(req\)/s);
 });

@@ -144,8 +144,11 @@ function criarServico(opcoes) {
   }
 
   async function accessToken(usuario, forcarRefresh) {
+    // Token de ambiente e da conta principal (Lucas/Barbara): nunca
+    // emprestar para operador sem bundle proprio.
+    const contaPrincipal = String(usuario || '').trim().toLowerCase() === 'lucas-barbara';
     let bundle = await bundleSalvo(usuario);
-    if (!bundle && configuracao(env).refreshTokenEnv) {
+    if (!bundle && contaPrincipal && configuracao(env).refreshTokenEnv) {
       bundle = { accessToken: configuracao(env).accessTokenEnv, refreshToken: configuracao(env).refreshTokenEnv, expiraEm: 0 };
     }
     if (bundle && bundle.accessToken && !forcarRefresh && Number(bundle.expiraEm || 0) > agora()) return bundle.accessToken;
@@ -155,7 +158,7 @@ function criarServico(opcoes) {
       await salvarBundle(usuario, novo);
       return novo.accessToken;
     }
-    if (configuracao(env).accessTokenEnv && !forcarRefresh) return configuracao(env).accessTokenEnv;
+    if (contaPrincipal && configuracao(env).accessTokenEnv && !forcarRefresh) return configuracao(env).accessTokenEnv;
     const e = new Error("Falta autorizar a conta da Bárbara no Mercado Livre em Configurações.");
     e.codigo = "ML_OAUTH_NAO_AUTORIZADO"; e.status = 401; throw e;
   }
@@ -223,7 +226,7 @@ function criarServico(opcoes) {
       const foto = (Array.isArray(item.pictures) && item.pictures[0] && (item.pictures[0].secure_url || item.pictures[0].url)) || item.thumbnail || item.image || "";
       return { id, itemId: id, catalogoId: catalogoId || item.catalog_product_id || undefined, titulo, nome: titulo, preco, precoAtual: preco,
         precoAntigo: antigo > preco ? antigo : undefined, precoOriginal: antigo > preco ? antigo : undefined,
-        imagem: String(foto || "").replace(/^http:/, "https:"), linkProduto: item.permalink || "", plataforma: "mercadolivre", fonte };
+        imagem: String(foto || "").replace(/^http:/, "https:"), linkProduto: item.permalink || "", plataforma: "mercadolivre", fonte, fonteDe: antigo > preco ? fonte : null };
     };
 
     let individual = await ler("/items/" + encodeURIComponent(id), tokenUsuario, "item-usuario");

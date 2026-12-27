@@ -34,36 +34,44 @@ function estadoDoItem(item) {
 
 function chaveDoItem(item) {
   const p = produtoDoItem(item);
-  const base = String(p.id || p.productLink || p.offerLink || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
-  // Aprovacoes distintas do mesmo produto sao itens distintos.
+  const snap = (item && item.precoSnapshot) || p.precoSnapshot || {};
+  const base = String(p.id || snap.anuncioId || p.itemId || p.productLink || p.offerLink ||
+    snap.linkAfiliado || p.link || p.url || p.linkOriginal || tituloDoItem(item) || '').trim();
+  // Aprovacao e variacao distintas do mesmo produto sao itens distintos.
   const aprovacaoId = aprovacaoDoItem(item);
-  return aprovacaoId ? base + '|aprovacao:' + aprovacaoId : base;
+  const variacao = snap.variacaoId || p.variacaoId || p.modelId || p.variationId || '';
+  const shop = snap.shopId || p.shopId || '';
+  return [base, shop ? 'loja:' + shop : '', variacao ? 'variacao:' + variacao : '',
+    aprovacaoId ? 'aprovacao:' + aprovacaoId : ''].filter(Boolean).join('|');
 }
 
 function idDoItem(item) {
   return crypto.createHash('sha256').update(chaveDoItem(item)).digest('hex').slice(0, 32);
 }
 
-function limparFila(itens) {
-  if (!Array.isArray(itens)) return [];
-  const vistos = new Set();
+function limparFilaComRelatorio(itens) {
   const saida = [];
+  let descartados = 0;
+  if (!Array.isArray(itens)) return { fila: saida, descartados, limiteAtingido: false };
+  const vistos = new Set();
   for (const bruto of itens) {
-    if (!bruto || typeof bruto !== 'object') continue;
-    if (estadoDoItem(bruto) === 'enviada') continue;
-    if (!chaveDoItem(bruto)) continue;
+    if (!bruto || typeof bruto !== 'object') { descartados++; continue; }
+    if (estadoDoItem(bruto) === 'enviada') { descartados++; continue; }
+    if (!chaveDoItem(bruto)) { descartados++; continue; }
     const id = idDoItem(bruto);
-    if (vistos.has(id)) continue;
+    if (vistos.has(id)) { descartados++; continue; }
+    if (saida.length >= LIMITE_ITENS) { descartados++; continue; }
     vistos.add(id);
     let item;
-    try { item = JSON.parse(JSON.stringify(bruto)); } catch (e) { continue; }
+    try { item = JSON.parse(JSON.stringify(bruto)); } catch (e) { descartados++; continue; }
     item.estado = estadoDoItem(bruto);
     item.selecionada = !!bruto.selecionada;
+    item.idFila = id;
     saida.push(item);
-    if (saida.length >= LIMITE_ITENS) break;
   }
-  return saida;
+  return { fila: saida, descartados, limiteAtingido: saida.length >= LIMITE_ITENS && descartados > 0 };
 }
+function limparFila(itens) { return limparFilaComRelatorio(itens).fila; }
 
 function aprovacaoDoItem(item) {
   if (!item || typeof item !== 'object') return null;
@@ -100,6 +108,56 @@ function pertenceAoUsuario(item, usuario) {
   return dono ? dono === quem : quem === USUARIO_LEGADO;
 }
 
+
+function snapshotsIguaisFila(a, b) {
+  try { return require('./envioSeguro').snapshotsIguais(a, b); }
+  catch (e) { return JSON.stringify(a) === JSON.stringify(b); }
+}
+async function sanearAprovacoes(itens, usuario, opcoes) {
+  const registro = require('./registroOperacional');
+  const ambiente = require('./ambienteHomologacao');
+  const saida = [];
+  for (const bruto of Array.isArray(itens) ? itens : []) {
+    if (!bruto || typeof bruto !== 'object') { saida.push(bruto); continue; }
+    const item = JSON.parse(JSON.stringify(bruto));
+    const p = produtoDoItem(item);
+    const alvos = [item, p].filter((x, i, arr) => x && typeof x === 'object' && arr.indexOf(x) === i);
+    // Flag de simulacao fabricada nao sobrevive ao salvamento.
+    if (!ambiente.ehOfertaSimulada(p) && !ambiente.ehOfertaSimulada(item)) {
+      for (const alvo of alvos) {
+        if (alvo.simuladaHomologacao === true) delete alvo.simuladaHomologacao;
+        if (alvo.origem === 'simulacao-homologacao') delete alvo.origem;
+      }
+    }
+    const aprovacaoId = aprovacaoDoItem(item);
+    const snapshot = item.precoSnapshot || p.precoSnapshot || null;
+    const mensagem = item.mensagemAprovada || p.mensagemAprovada || null;
+    if (aprovacaoId || mensagem || (snapshot && item.etapaOferta === 'aprovada')) {
+      let comprovada = false;
+      if (aprovacaoId && snapshot && mensagem) {
+        try {
+          const reg = await registro.buscarAprovacao(aprovacaoId, opcoes);
+          comprovada = Boolean(reg && reg.usuario === usuario &&
+            reg.mensagem === mensagem && snapshotsIguaisFila(reg.snapshot, snapshot));
+        } catch (e) { comprovada = false; }
+      }
+      if (!comprovada) {
+        for (const alvo of alvos) {
+          delete alvo.aprovacaoId;
+          delete alvo.mensagemAprovada;
+          delete alvo.aprovadoEm;
+          delete alvo.aprovadoPor;
+          if (alvo.etapaOferta === 'aprovada') alvo.etapaOferta = 'coletada';
+          if (alvo.estado === 'aprovada') alvo.estado = 'pendente';
+          alvo.exigeNovaAprovacao = true;
+          alvo.motivoNovaAprovacao = 'aprovacao_nao_comprovada';
+        }
+      }
+    }
+    saida.push(item);
+  }
+  return saida;
+}
 function criarRepositorioMemoria() {
   const porUsuario = new Map();
   return {
@@ -226,14 +284,22 @@ function criarServicoFila(opcoes) {
         if (copia.oferta && typeof copia.oferta === 'object') copia.oferta = Object.assign({}, copia.oferta, { _usuario: usuario, usuario });
         return copia;
       });
-      const r = await comFallback((repo) => repo.salvar(usuario, itensCarimbados));
+      const saneados = await sanearAprovacoes(itensCarimbados, usuario, opcoesSalvar);
+      const relatorio = limparFilaComRelatorio(saneados);
+      const r = await comFallback((repo) => repo.salvar(usuario, relatorio.fila));
       await memoria.salvar(usuario, r.valor.fila);
+      const duravel = r.fonte !== 'memoria';
       return {
         usuario,
         fila: r.valor.fila,
+        idsConfirmados: r.valor.fila.map((i) => i.idFila || idDoItem(i)),
+        descartados: relatorio.descartados,
+        limiteAtingido: relatorio.limiteAtingido,
+        limiteItens: LIMITE_ITENS,
+        duravel,
         atualizadoEm: r.valor.atualizadoEm || null,
         fonte: r.fonte,
-        aviso: r.aviso || null
+        aviso: r.aviso || (duravel ? null : 'memoria_nao_duravel')
       };
     },
     async removerEnviadas(usuarioBruto, resultados) {
@@ -262,6 +328,8 @@ module.exports = {
   estadoDoItem,
   idDoItem,
   limparFila,
+  limparFilaComRelatorio,
+  sanearAprovacoes,
   reconciliarResultados,
   pertenceAoUsuario,
   carregarFila: (usuario) => servico.carregarFila(usuario),

@@ -19,7 +19,8 @@ test('ML titulo com preco: preco sai do titulo e Por aparece uma vez', () => {
 
 test('ML com De real no texto: De preservado, Por uma vez', () => {
   const t = fmt.formatarMensagemOferta(
-    'Fone Bluetooth Inova Clip-ear Roxo - R$ 67,60\n~De R$ 169,00~\nPor apenas R$ 67,60!\nhttps://meli.la/1CqM2Hn\n' + URGENCIA
+    'Fone Bluetooth Inova Clip-ear Roxo - R$ 67,60\n~De R$ 169,00~\nPor apenas R$ 67,60!\nhttps://meli.la/1CqM2Hn\n' + URGENCIA,
+    { marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', preco: 67.6, precoAntigo: 169 }
   );
   assert.match(t, /^\*Fone Bluetooth Inova Clip-ear Roxo\*\n\n~De R\$ 169,00~\n\nPor \*R\$ 67,60\* \(60% OFF\)\n\nhttps:\/\/meli\.la\/1CqM2Hn\n\n_/);
   assert.equal((t.match(/Por \*R\$/g) || []).length, 1);
@@ -30,7 +31,7 @@ test('ML De real dos campos da oferta entra quando o texto perdeu o De', () => {
   const o = fmt.aplicarFormatoOferta({
     titulo: 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s) - R$ 3.725',
     preco: 3725,
-    precoAntigo: 4459,
+    precoAntigo: 4459, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card',
     link: 'https://meli.la/2dtfgh7',
     mensagemPronta: 'Geladeira Electrolux Frost Free 400l Inverter Inox (if44s) - R$ 3.725\n\nPor R$ 3.725,00!\n\nhttps://meli.la/2dtfgh7\n\n' + URGENCIA,
   });
@@ -41,7 +42,7 @@ test('ML De real dos campos da oferta entra quando o texto perdeu o De', () => {
 
 test('ML sem De real nao inventa De e De menor ou igual ao Por sai', () => {
   const semDe = fmt.aplicarFormatoOferta({
-    preco: 729, precoAntigo: 0, link: 'https://meli.la/2fZmwGU',
+    preco: 729, precoAntigo: 0, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', link: 'https://meli.la/2fZmwGU',
     mensagemPronta: 'Climatizador Oster Portátil 4 em 1 Branco - R$ 729\nPor R$ 729,00!\nhttps://meli.la/2fZmwGU\n' + URGENCIA,
   });
   assert.doesNotMatch(semDe.mensagemPronta, /De R\$/);

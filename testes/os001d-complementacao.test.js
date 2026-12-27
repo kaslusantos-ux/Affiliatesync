@@ -112,8 +112,10 @@ test('aprovacao anterior (convite antes da urgencia) continua valida', async () 
     nome: 'Legado', urgencia: 'Corre!', conviteAtivo: true,
     conviteTexto: 'Grupo', conviteLinks: ['https://chat.whatsapp.com/g']
   }, opcoes);
+  await require('../registroOperacional').salvarLink({ link: 'https://meli.la/legado',
+    usuario: 'legado', marketplace: 'mercadolivre', itemId: 'MLB123456' }, opcoesRegistro);
   const aprovada = await envioSeguro.registrarAprovacaoServidor({
-    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre',
+    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre', itemId: 'MLB123456',
     linkAfiliado: 'https://meli.la/legado',
     modeloMensagem: modelos.snapshotModelo(modelo)
   }, 'legado', opcoesRegistro);
@@ -150,6 +152,11 @@ async function chamar(metodo, rota, contaId, corpo) {
   return { status: r.status, json, texto };
 }
 test.before(async () => {
+  const reg = require('../registroOperacional');
+  for (const link of ['https://meli.la/http-comp', 'https://meli.la/http-sem']) {
+    await reg.salvarLink({ link, usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123456' },
+      { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
+  }
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {
@@ -182,7 +189,7 @@ test('HTTP: mensagem final antes de aprovar, versao vinculada, sem substituicao'
   assert.equal(criado.status, 200, criado.texto);
   const modelo = criado.json.modelo;
   const oferta = {
-    titulo: 'Fone HTTP', marketplace: 'mercadolivre', preco: 67.6,
+    titulo: 'Fone HTTP', marketplace: 'mercadolivre', itemId: 'MLB123456', preco: 67.6,
     linkAfiliado: 'https://meli.la/http-comp'
   };
   const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',

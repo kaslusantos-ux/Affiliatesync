@@ -168,7 +168,7 @@ function paginaAcesso(titulo, subtitulo, conteudo) {
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#7C3AED">
 <title>AffiliateSync — ${titulo}</title>
-<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-1">
+<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-4">
 </head>
 <body>
 <main class="login-wrap">
@@ -320,57 +320,23 @@ app.get('/api/status', (req, res) => {
 // Fase ML-1: leitura segura do Mercado Livre (sem envio para WhatsApp).
 app.get('/api/mercadolivre/status', (req, res) => { res.json(statusMercadoLivre()); });
 app.post('/api/mercadolivre/garimpo', async (req, res) => {
+  if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' });
   try {
-    const dados = await buscarProdutosMercadoLivre(req.body && req.body.termo, req.body && req.body.limite);
+    const limite = Math.min(20, Math.max(1, parseInt(req.body && req.body.limite, 10) || 20));
+    const credMl = await require('./credenciaisUsuario').obterAsync(loginAtual(req)).catch(() => ({}));
+    const dados = await buscarProdutosMercadoLivre(req.body && req.body.termo, limite, {
+      etiqueta: credMl.mlEtiqueta || credMl.mlLinkbuilderEtiqueta,
+      cookie: credMl.mlCookie || credMl.mlLinkbuilderCookie,
+      usuario: loginAtual(req), oauthUsuario: loginAtual(req)
+    });
     return res.json(dados);
   } catch (e) { return res.status(e.status || 502).json({ erro: e.message, envioHabilitado: false }); }
 });
-app.post('/api/gerar-oferta', (req, res) => {
-  const { marketplace, titulo, precoOriginal, precoPor, linkAfiliado, cupom, freteGratis, loja } = req.body;
-
-  if (!titulo || !precoOriginal || !precoPor || !linkAfiliado) {
-    return res.status(400).json({ erro: 'Preencha todos os campos obrigatórios (Título, Preços e Link).' });
-  }
-
-  const orig = parseFloat(precoOriginal);
-  const atual = parseFloat(precoPor);
-  const desconto = orig > 0 ? Math.round(((orig - atual) / orig) * 100) : 0;
-
-  const produto = {
-    titulo: titulo.trim(),
-    precoOriginal: orig.toFixed(2).replace('.', ','),
-    precoPor: atual.toFixed(2).replace('.', ','),
-    desconto,
-    freteGratis: Boolean(freteGratis),
-    score: desconto >= 40 ? 95 : 85,
-    loja: typeof loja === 'string' ? loja.trim() : ''
-  };
-
-  if (marketplace === 'shopee') {
-    return res.json(formatarOfertaShopee(produto, linkAfiliado.trim(), cupom));
-  } else {
-    return res.json(formatarOfertaMercadoLivre(produto, linkAfiliado.trim(), cupom));
-  }
-});
-
-// Rotas de Teste Rápido
-app.get('/api/teste-ml', (req, res) => {
-  const oferta = formatarOfertaMercadoLivre(
-    { titulo: 'Fone de Ouvido Bluetooth Sem Fio Gamer TWS', precoOriginal: '199,90', precoPor: '79,90', desconto: 60, score: 95 },
-    'https://mercadolivre.com/sec/exemplo123',
-    'PROMOCHOCK'
-  );
-  res.json(oferta);
-});
-
-app.get('/api/teste-shopee', (req, res) => {
-  const oferta = formatarOfertaShopee(
-    { titulo: 'Kit Organizador de Cozinha Multiuso 10 Peças', precoOriginal: '89,90', precoPor: '39,90', desconto: 55, freteGratis: true },
-    'https://s.shopee.com.br/exemploShopee123',
-    'SHOPEECHEFE'
-  );
-  res.json(oferta);
-});
+// Rotas legadas desativadas (OS-001D): oferta manual/ficticia nunca
+// entra como oferta real; garimpo + aprovacao registrada sao o caminho.
+app.post('/api/gerar-oferta', (req, res) => res.status(403).json({ ok: false, codigo: 'rota_desativada', erro: 'Geracao manual desativada: use o garimpo, que busca titulo, foto, preco e link automaticamente.' }));
+app.get('/api/teste-ml', (req, res) => res.status(403).json({ ok: false, codigo: 'rota_desativada', erro: 'Rota de teste desativada: nenhuma oferta ficticia e gerada.' }));
+app.get('/api/teste-shopee', (req, res) => res.status(403).json({ ok: false, codigo: 'rota_desativada', erro: 'Rota de teste desativada: nenhuma oferta ficticia e gerada.' }));
 
 // --- Homologacao (OS-001A): simulacao, envio real bloqueado ---
 app.get('/api/homologacao/status', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); const h = ambienteHomologacao.ehHomologacao(); res.json({ ok: true, homologacao: h, envioRealBloqueado: h, whatsapp: h ? 'desconectado-de-proposito' : 'normal' }); });
@@ -380,15 +346,33 @@ app.post('/api/homologacao/carregar-simuladas', async (req, res) => { if (!sessa
 app.post('/api/homologacao/simular-lote', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Simulacao de lote existe somente em homologacao.' }); try { res.json(await ambienteHomologacao.simularLote(loginAtual(req))); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel simular o lote.' }); } });
 app.post('/api/homologacao/simular-fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Simulacao da fila existe somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const ofertas = (atual.fila || []).filter((i) => i.selecionada === true && i.estado !== 'enviada'); const verificarOperacional = async (oferta) => verificarOfertaOperacional(Object.assign({}, oferta, { _usuario: usuario }));
     const destinoPedido = destinoDoCorpo(req.body || {});
+    const destinosValidos = ehAdmin(req)
+      ? whatsappAuto.destinosAutorizados()
+      : require('./whatsappUsuario').destinosAutorizadosUsuario(usuario);
+    if (destinoPedido && !destinosValidos.includes(destinoPedido)) {
+      return res.status(403).json({ ok: false, codigo: 'destino_invalido', erro: 'Destino fora dos grupos desta conta; simulacao bloqueada.' });
+    }
     res.json(await ambienteHomologacao.simularFilaSelecionada(usuario, ofertas, verificarOperacional, {
       destinoJid: destinoPedido,
-      destinosValidos: whatsappAuto.destinosAutorizados(),
+      destinosValidos,
       comprovarLink: (link, u, m) => require('./envioSeguro').titularidadeLinkComprovada(link, u, m)
     })); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel simular a fila selecionada.' }); } });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
-app.get('/api/whatsapp-auto/status', async (req, res) => { await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); const st=whatsappAuto.status(); st.despertador=despertador.avaliar({agendamento:(st.config&&st.config.agendamento)||{},rodando:!!(st.processador&&st.processador.rodando)}); res.json(st); });
-app.get('/api/whatsapp-auto/log', (req, res) => { res.json({ log: whatsappAuto.log() }); });
+app.get('/api/whatsapp-auto/status', async (req, res) => {
+  if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' });
+  if (!ehAdmin(req)) {
+    // Operador: visao minima propria, sem QR/log/alertas/grupos principais.
+    const meu = require('./whatsappUsuario');
+    const e = meu.estado(loginAtual(req));
+    const reg = meu.registro(loginAtual(req));
+    return res.json({ operador: true, conectado: Boolean(e.conectado), pausado: false,
+      processando: false, grupoJid: '', gruposJids: [], gruposNomes: [], grupoNome: '',
+      destinos: reg.destinos || [], limiteDiario: 0, enviadosHoje: 0, restantesHoje: 0 });
+  }
+  await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); const st=whatsappAuto.status(); st.despertador=despertador.avaliar({agendamento:(st.config&&st.config.agendamento)||{},rodando:!!(st.processador&&st.processador.rodando)}); res.json(st);
+});
+app.get('/api/whatsapp-auto/log', exigirAdmin, (req, res) => { res.json({ log: whatsappAuto.log() }); });
 app.post('/api/whatsapp-auto/config', exigirAdmin, async (req, res) => {
   try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
   catch (e) { registrarErro("rota whatsapp-auto/config", e); res.status(400).json({ erro: e.message }); }
@@ -401,11 +385,11 @@ app.post('/api/whatsapp-auto/desconectar', exigirAdmin, async (req, res) => {
   try { res.json(await whatsappAuto.desconectar(!!(req.body && req.body.apagarSessao))); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
-app.get('/api/whatsapp-auto/grupos', async (req, res) => {
+app.get('/api/whatsapp-auto/grupos', exigirAdmin, async (req, res) => {
   try { res.json({ grupos: await whatsappAuto.listarGrupos() }); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
-app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Sessao invalida.' }); try { const usuario = loginAtual(req); const st = whatsappAuto.status(); const filaDados = await filaUsuario.carregarFila(usuario); const itens = await loteEstado.listarItensUsuario(usuario); const resumo = loteAtual.resumirLoteAtual({ usuario, destino: st.grupoNome || null, conectado: st.conectado, processando: st.processando, intervaloSegundos: st.intervaloSegundos, limiteDiario: st.limiteDiario, contadorDiario: st.contadorDiario, enviadosHoje: st.enviadosHoje, fila: filaDados.fila, itens }); return res.json(Object.assign({ ok: true }, resumo)); } catch (erro) { registrarErro('rota whatsapp-auto/lote-atual', erro); return res.status(500).json({ ok: false, codigo: 'lote_atual_indisponivel', erro: 'Não foi possível ler o lote atual agora. Tente atualizar em instantes.' }); } }); app.get('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); try { return res.json(await filaUsuario.carregarFila(loginAtual(req))); } catch (erro) { return res.status(500).json({ erro: String(erro.message || erro) }); } }); app.put('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); if (!req.body || !Array.isArray(req.body.fila)) return res.status(400).json({ erro: 'Envie { fila: [...] }.' }); try { const usuarioFila = loginAtual(req); try { const mlApi = require('./mercadolivreApi'); const credMl = await require('./credenciaisUsuario').obterAsync(usuarioFila).catch(() => ({})); const alvos = new Map(); req.body.fila.forEach((item) => { const p = (item && (item.p || item.oferta)) || item; if (!p || item.selecionada !== true || p.enriquecidoEm || p.simuladaHomologacao) return; if ((p.precoSnapshot && p.mensagemAprovada) || p.etapaOferta === 'aprovada' || (item.precoSnapshot && item.mensagemAprovada)) { p.exigeNovaAprovacao = true; p.motivoNovaAprovacao = 'enriquecimento_apos_aprovacao'; return; } const link = String(p.linkAfiliado || p.link || ''); if (!require('./envioSeguro').urlMlAutorizada(link)) return; const chave = String(p.itemId || p.id || link); if (!alvos.has(chave)) alvos.set(chave, []); alvos.get(chave).push(p); }); const chaves = Array.from(alvos.keys()); let indice = 0; const trabalhador = async () => { while (indice < chaves.length) { const chave = chaves[indice++]; const grupo = alvos.get(chave); try { const enriquecida = await mlApi.enriquecerOfertaMl(grupo[0], { cookie: credMl.mlCookie || credMl.mlLinkbuilderCookie, etiqueta: credMl.mlEtiqueta || credMl.mlLinkbuilderEtiqueta, usuario: usuarioFila }); grupo.forEach((p) => Object.assign(p, enriquecida)); } catch (e) { grupo.forEach((p) => { p.condicaoIndeterminada = true; p.enriquecimentoErro = e.codigo || 'preco_nao_encontrado'; }); console.log('[ml-enriquecer] codigo=' + (e.codigo || 'erro') + ' usuario=' + usuarioFila); } } }; await Promise.all([trabalhador(), trabalhador(), trabalhador()]); } catch (e) { console.log('[ml-enriquecer] falhou sem bloquear salvamento'); } // Saneamento: salvar/selecionar NAO aprova; aprovacao explicita via /api/ofertas/aprovar.
+app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Sessao invalida.' }); try { const usuario = loginAtual(req); const st = whatsappAuto.status(); const filaDados = await filaUsuario.carregarFila(usuario); const itens = await loteEstado.listarItensUsuario(usuario); const adminLote = ehAdmin(req); const resumo = loteAtual.resumirLoteAtual({ usuario, destino: adminLote ? (st.grupoNome || null) : null, conectado: adminLote ? st.conectado : false, processando: adminLote ? st.processando : false, intervaloSegundos: adminLote ? st.intervaloSegundos : 0, limiteDiario: adminLote ? st.limiteDiario : 0, contadorDiario: adminLote ? st.contadorDiario : 0, enviadosHoje: adminLote ? st.enviadosHoje : 0, fila: filaDados.fila, itens }); return res.json(Object.assign({ ok: true }, resumo)); } catch (erro) { registrarErro('rota whatsapp-auto/lote-atual', erro); return res.status(500).json({ ok: false, codigo: 'lote_atual_indisponivel', erro: 'Não foi possível ler o lote atual agora. Tente atualizar em instantes.' }); } }); app.get('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); try { return res.json(await filaUsuario.carregarFila(loginAtual(req))); } catch (erro) { return res.status(500).json({ erro: String(erro.message || erro) }); } }); app.put('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); if (!req.body || !Array.isArray(req.body.fila)) return res.status(400).json({ erro: 'Envie { fila: [...] }.' }); try { const usuarioFila = loginAtual(req); try { const mlApi = require('./mercadolivreApi'); const credMl = await require('./credenciaisUsuario').obterAsync(usuarioFila).catch(() => ({})); const alvos = new Map(); req.body.fila.forEach((item) => { const p = (item && (item.p || item.oferta)) || item; if (!p || item.selecionada !== true || p.enriquecidoEm || require('./ambienteHomologacao').ehOfertaSimulada(p)) return; if ((p.precoSnapshot && p.mensagemAprovada) || p.etapaOferta === 'aprovada' || (item.precoSnapshot && item.mensagemAprovada)) { p.exigeNovaAprovacao = true; p.motivoNovaAprovacao = 'enriquecimento_apos_aprovacao'; return; } const link = String(p.linkAfiliado || p.link || ''); if (!require('./envioSeguro').urlMlAutorizada(link)) return; const chave = String(p.itemId || p.id || link); if (!alvos.has(chave)) alvos.set(chave, []); alvos.get(chave).push(p); }); const chaves = Array.from(alvos.keys()); let indice = 0; const trabalhador = async () => { while (indice < chaves.length) { const chave = chaves[indice++]; const grupo = alvos.get(chave); try { const enriquecida = await mlApi.enriquecerOfertaMl(grupo[0], { cookie: credMl.mlCookie || credMl.mlLinkbuilderCookie, etiqueta: credMl.mlEtiqueta || credMl.mlLinkbuilderEtiqueta, usuario: usuarioFila }); grupo.forEach((p) => Object.assign(p, enriquecida)); } catch (e) { grupo.forEach((p) => { p.condicaoIndeterminada = true; p.enriquecimentoErro = e.codigo || 'preco_nao_encontrado'; }); console.log('[ml-enriquecer] codigo=' + (e.codigo || 'erro') + ' usuario=' + usuarioFila); } } }; await Promise.all([trabalhador(), trabalhador(), trabalhador()]); } catch (e) { console.log('[ml-enriquecer] falhou sem bloquear salvamento'); } // Saneamento: salvar/selecionar NAO aprova; aprovacao explicita via /api/ofertas/aprovar.
       return res.json(await filaUsuario.salvarFila(usuarioFila, req.body.fila, { baseAtualizadoEm: req.body.baseAtualizadoEm || null })); } catch (erro) { if (erro.codigo === 'FILA_DESATUALIZADA') return res.status(409).json({ erro: erro.message, atual: erro.atual }); return res.status(500).json({ erro: String(erro.message || erro) }); } }); // OS-001D fechamento: resolucao estrita do modelo pedido. Modelo
 // selecionado indisponivel/inexistente ou falha ao carregar o padrao
 // BLOQUEIA; nunca ha fallback silencioso para outro modelo/sem modelo.
@@ -515,7 +499,7 @@ app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
   } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); }
 });
 
-app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; oferta._usuario = loginAtual(req); oferta.usuario = loginAtual(req); const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim link_visivel=shopee'); return res.json({ ok: true, preview: true, motivo: 'ok', texto: resultado.payload.text, url: resultado.link, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/enviar-manual-preview', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta; if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ ok: false, erro: 'Envie exatamente uma oferta.' }); oferta._usuario = loginAtual(req); const rota = String(corpo.rota || 'manual-preview').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'manual-preview'; const resultado = await whatsappAuto.enviarOfertaPreview(oferta, { usuario: loginAtual(req), simulacao: !!corpo.simulacao, destinoJid: destinoDoCorpo(corpo) }); return res.json(resultado); } catch (erro) { const msg = String(erro && erro.message || erro); return res.status(erro.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : /desconectado/i.test(msg) ? 409 : 400).json({ ok: false, codigo: erro.codigo || undefined, erro: msg }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
+app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; oferta._usuario = loginAtual(req); oferta.usuario = loginAtual(req); const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (oferta.mensagemAprovada && oferta.precoSnapshot) resultado.payload = require('./ofertaFormato').aplicarFormatoPayload(resultado.payload, oferta); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim link_visivel=shopee'); return res.json({ ok: true, preview: true, motivo: 'ok', texto: resultado.payload.text, url: resultado.link, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/enviar-manual-preview', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta; if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ ok: false, erro: 'Envie exatamente uma oferta.' }); oferta._usuario = loginAtual(req); const rota = String(corpo.rota || 'manual-preview').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'manual-preview'; const resultado = await whatsappAuto.enviarOfertaPreview(oferta, { usuario: loginAtual(req), simulacao: !!corpo.simulacao, destinoJid: destinoDoCorpo(corpo) }); return res.json(resultado); } catch (erro) { const msg = String(erro && erro.message || erro); return res.status(erro.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : /desconectado/i.test(msg) ? 409 : 400).json({ ok: false, codigo: erro.codigo || undefined, erro: msg }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
   try {
     const corpo = req.body || {};
     const oferta = corpo.oferta;
@@ -532,6 +516,7 @@ app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, re
 });
 app.post('/api/whatsapp-auto/pausar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/retomar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
+app.post('/api/whatsapp-auto/cancelar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.cancelar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { usuario: loginAtual(req), simulacao: req.body.simulacao !== false, manual: true, destinoJid: destinoDoCorpo(req.body) })); } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); } });
 app.get('/api/backup/semanal', exigirAdmin, async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao','modelos_mensagens','previas_aprovacao_ofertas','aprovacoes_ofertas','links_afiliado_registro','envios_auditoria','controle_disparo']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
 const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
@@ -602,10 +587,14 @@ app.get('/api/shopee/buscar', async (req, res) => {
   const listType = lerInteiro('listType', 0);
     const itemIdBruto = lerInteiro('itemId', null);
     const shopIdBruto = lerInteiro('shopId', null);
-    const itemId = itemIdBruto && itemIdBruto > 0 ? itemIdBruto : null;
-    const shopId = shopIdBruto && shopIdBruto > 0 ? shopIdBruto : null;
-  if ([page, limit, sortType, listType].some(valor => valor === null)) {
-    return res.status(400).json({ erro: 'Os parâmetros page, limit, sortType e listType devem ser inteiros.' });
+    const itemId = itemIdBruto;
+    const shopId = shopIdBruto;
+  if ([page, limit, sortType, listType].some(valor => valor === null) ||
+      page < 1 || page > 100 || limit < 1 || limit > 50 ||
+      sortType < 1 || sortType > 5 || listType < 0 || listType > 5 ||
+      (req.query.itemId !== undefined && req.query.itemId !== '' && !(itemId > 0)) ||
+      (req.query.shopId !== undefined && req.query.shopId !== '' && !(shopId > 0))) {
+    return res.status(400).json({ erro: 'Parâmetros de busca Shopee fora da faixa válida (page, limit, sortType, listType, itemId, shopId).' });
   }
 
   try {
@@ -621,7 +610,29 @@ app.get('/api/shopee/buscar', async (req, res) => {
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
       return responderErroDadosShopee(res, resultado);
     }
-    try { const q = typeof req.query.q === 'string' ? req.query.q : ''; const nodes = resultado.dados && resultado.dados.data && resultado.dados.data.productOfferV2 && resultado.dados.data.productOfferV2.nodes; if (q.trim() && Array.isArray(nodes)) { resultado.dados.data.productOfferV2.nodes = garimpoRelevancia.filtrarERanquear(nodes, q, limit); } } catch (e) {}
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      let nodes = resultado.dados && resultado.dados.data && resultado.dados.data.productOfferV2 && resultado.dados.data.productOfferV2.nodes;
+      if (Array.isArray(nodes)) {
+        if (shopId) nodes = nodes.filter((n) => String(n.shopId) === String(shopId));
+        if (itemId) nodes = nodes.filter((n) => String(n.itemId) === String(itemId));
+        nodes = nodes.map((n) => {
+          const motivos = [];
+          if (!String(n.productName || '').trim()) motivos.push('sem título');
+          if (!(Number(n.priceMin || n.price) > 0)) motivos.push('sem preço comprovado');
+          if (!n.imageUrl) motivos.push('sem foto');
+          if (!n.itemId || !n.shopId) motivos.push('sem identidade da loja/produto');
+          if (!(n.offerLink || n.productLink)) motivos.push('sem link');
+          return Object.assign({}, n, {
+            selecionavel: motivos.length === 0,
+            motivoBloqueio: motivos.length ? ('Não selecionável: ' + motivos.join(', ') + '.') : null
+          });
+        });
+        if (q.trim() && !shopId && !itemId) nodes = garimpoRelevancia.filtrarERanquear(nodes, q, limit);
+        else nodes = nodes.slice(0, limit);
+        resultado.dados.data.productOfferV2.nodes = nodes;
+      }
+    } catch (e) {}
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
     return responderErroShopee(res, erro);

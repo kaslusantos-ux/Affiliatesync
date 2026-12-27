@@ -13,7 +13,21 @@ function parseCentavos(valor) {
   if (typeof valor === 'object') {
     // {centavos: 6760} ou {amount: 67.6}
     if (Number.isInteger(valor.centavos)) return valor.centavos > 0 ? valor.centavos : null;
+    // RO-001: objeto monetario do marketplace tem unidade declarada
+    // pelo formato: {fraction:165,cents:0} = R$ 165,00 (fraction e
+    // reais inteiros, cents e 0-99); {amount:165}/{value:165} = reais.
+    // Nunca tratar fraction/amount/value como centavos.
+    if (valor.fraction != null) {
+      const frac = Number(String(valor.fraction).replace(/\./g, ''));
+      const cents = valor.cents != null ? Number(valor.cents) : 0;
+      if (Number.isInteger(frac) && frac >= 0 && Number.isInteger(cents) && cents >= 0 && cents <= 99) {
+        const total = frac * 100 + cents;
+        return total > 0 ? total : null;
+      }
+      return null;
+    }
     if (valor.amount != null) return parseCentavos(valor.amount);
+    if (valor.value != null) return parseCentavos(valor.value);
     return null;
   }
   if (typeof valor === 'number') {
@@ -99,14 +113,31 @@ function marketplaceDaOferta(oferta, link) {
   return bruto || null;
 }
 
-// De comprovado: flag/fonte explicita, ou (ML) precoAntigo do proprio
-// anuncio ja validado pelo caminho exato da OS-001A. Shopee sem prova
-// explicita nunca exibe De (era calculado do percentual).
+// De comprovado: somente fonte estruturada conhecida, do mesmo
+// anuncio (identidade presente) e, quando a fonte declara variacao,
+// da mesma variacao. Ser ML, ter link meli.la, texto da mensagem ou
+// uma flag/fonte qualquer do cliente nao comprova De. Shopee nunca
+// exibe De nesta etapa (sem fonte estruturada aprovada).
+const FONTES_DE_ESTRUTURADAS = new Set([
+  'pagina-ml-bloco', 'json-ml-bloco', 'api-ml-item', 'hub-ml-card',
+  'hub-ml-item-exato', 'hub-ml-cookie-item-exato', 'hub-ml-titulo-exato',
+  'oauth-ml-item-exato', 'oauth-ml-multiget-exato',
+  'oauth-ml-busca-item-exato', 'oauth-ml-catalogo-exato',
+  'oauth-ml-catalogo-oferta-exata'
+]);
+function fonteEstruturadaValida(fonte) {
+  return FONTES_DE_ESTRUTURADAS.has(String(fonte || '').trim().toLowerCase());
+}
 function deComprovado(oferta, marketplace) {
-  if (oferta.deComprovado === true || oferta.precoOriginalComprovado === true) return true;
-  if (primeiro(oferta, ['fonteDe', 'precoOriginalFonte', 'deFonte', 'fontePrecoOriginal'])) return true;
-  if (marketplace === 'mercadolivre') return true;
-  return false;
+  if (marketplace !== 'mercadolivre') return false;
+  const fonte = primeiro(oferta, ['fonteDe', 'precoOriginalFonte', 'deFonte', 'fontePrecoOriginal']);
+  if (!fonteEstruturadaValida(fonte)) return false;
+  const anuncioId = primeiro(oferta, ['anuncioId', 'itemId', 'listingId', 'idAnuncio']);
+  if (!anuncioId || !/^MLB\d+$/i.test(String(anuncioId).replace('-', ''))) return false;
+  const variacaoDe = primeiro(oferta, ['deVariacaoId', 'precoOriginalVariacaoId', 'variacaoDeId']);
+  const variacao = primeiro(oferta, ['variacaoId', 'variationId', 'modelId', 'skuId']);
+  if (variacaoDe && String(variacaoDe) !== String(variacao || '')) return false;
+  return true;
 }
 
 function percentualComprovado(oferta) {
@@ -115,7 +146,10 @@ function percentualComprovado(oferta) {
   const n = Number(String(bruto).replace('%', '').replace(',', '.'));
   if (!Number.isFinite(n) || n <= 0 || n >= 100) return null;
   const fonte = primeiro(oferta, ['fontePercentual', 'percentualFonte', 'percentualOrigem']);
-  const provado = oferta.percentualComprovado === true || (Boolean(fonte) && fonte !== 'precoMotor');
+  const fontesPercentual = new Set(['pagina-ml', 'pagina-ml-bloco', 'json-ml-bloco',
+    'api-ml-item', 'hub-ml-card', 'hub-ml-item-exato', 'shopee-api',
+    'shopee-api-reconfirmacao', 'oficial_marketplace']);
+  const provado = fontesPercentual.has(String(fonte || '').trim().toLowerCase());
   // Percentual oficial nunca e arredondado para cima.
   return provado ? { valor: Math.floor(n), origem: 'oficial_marketplace', fonte: fonte || 'marketplace' } : null;
 }
@@ -161,6 +195,15 @@ function condicaoPagamentoDaOferta(oferta, precoCentavos) {
   const indicadoCondicionado = oferta.precoCondicionado === true || oferta.somentePix === true ||
     oferta.precoSomentePix === true || /pix/i.test(String(tipo || ''));
   if (!tipo && !indicadoCondicionado) return { condicao: null, erro: null };
+  // Condicao comercial exige objeto estruturado com fonte conhecida.
+  // Texto da mensagem, string solta ("pix") ou fonte qualquer nao
+  // provam Pix/parcelas: bloqueia em vez de anunciar sem informar.
+  const fontesCondicao = new Set(['pagina-ml', 'pagina-ml-bloco', 'json-ml-bloco',
+    'api-ml-item', 'hub-ml-card', 'hub-ml-item-exato', 'shopee-api',
+    'shopee-api-reconfirmacao', 'amazon-api']);
+  const estruturada = Boolean(bruto && typeof bruto === 'object') &&
+    fontesCondicao.has(String(fonte || '').trim().toLowerCase());
+  if (!estruturada) return { condicao: null, erro: 'condicao_pagamento_nao_comprovada' };
   const rotulo = /pix/i.test(String(tipo || '')) ? 'Pix' : (tipo ? semEmoji(String(tipo)) : null);
   if (!rotulo || precoCentavos == null) return { condicao: null, erro: 'condicao_pagamento_nao_comprovada' };
   return {
@@ -219,6 +262,65 @@ function normalizarEscolhaModelo(bruto, modelo) {
   return { tipo, modeloId };
 }
 
+
+// Cupom vinculado: codigo + marketplace + conta + validade. Cupom de
+// outro marketplace/conta, expirado ou sem vinculo nao entra na
+// mensagem aprovada; bloqueia para nao anunciar cupom errado.
+function marketplaceCupom(valor) {
+  const bruto = String(valor || '').trim().toLowerCase();
+  if (/mercado|meli|^ml$/.test(bruto)) return 'mercadolivre';
+  if (/shopee/.test(bruto)) return 'shopee';
+  if (/amazon/.test(bruto)) return 'amazon';
+  return bruto || null;
+}
+function validarCupom(oferta, marketplace, usuario, agora) {
+  const bruto = primeiro(oferta, ['cupom', 'cupomCodigo', 'coupon']);
+  const codigo = bruto && !/^(nenhum|sem cupom)$/i.test(String(bruto).trim())
+    ? semEmoji(String(bruto).replace(/^cupom:?\s*/i, '')) : null;
+  if (!codigo) return { cupom: null, cupomInfo: null, erro: null };
+  const infoBruta = (oferta.cupomInfo && typeof oferta.cupomInfo === 'object')
+    ? oferta.cupomInfo : {};
+  const info = {
+    codigo,
+    marketplace: marketplaceCupom(infoBruta.marketplace || oferta.cupomMarketplace || oferta.cupomLoja),
+    usuario: String(infoBruta.usuario || oferta.cupomUsuario || oferta.cupomConta || '').trim().toLowerCase() || null,
+    validade: String(infoBruta.validade || oferta.cupomValidade || oferta.cupomExpiraEm || '').trim() || null
+  };
+  const codigoInfo = infoBruta.codigo || infoBruta.code;
+  if (codigoInfo && String(codigoInfo).trim().toUpperCase() !== codigo.toUpperCase()) {
+    return { cupom: null, cupomInfo: info, erro: 'cupom_nao_comprovado' };
+  }
+  if (!info.marketplace || info.marketplace !== marketplace) {
+    return { cupom: null, cupomInfo: info, erro: 'cupom_marketplace_divergente' };
+  }
+  if (!info.usuario || !usuario || info.usuario !== String(usuario).trim().toLowerCase()) {
+    return { cupom: null, cupomInfo: info, erro: 'cupom_conta_divergente' };
+  }
+  if (!info.validade || !/^\d{4}-\d{2}-\d{2}/.test(info.validade)) {
+    return { cupom: null, cupomInfo: info, erro: 'cupom_sem_validade' };
+  }
+  const hoje = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(agora ? new Date(agora) : new Date());
+  if (info.validade.slice(0, 10) < hoje) {
+    return { cupom: null, cupomInfo: info, erro: 'cupom_expirado' };
+  }
+  return { cupom: codigo, cupomInfo: info, erro: null };
+}
+// Extras comerciais em texto livre (cupom, Pix, parcelas, frete, %,
+// desconto, preco) nunca entram sem validacao estruturada propria:
+// o motor ja emite cupom/condicao/percentual comprovados. Extras
+// descritivos nao comerciais podem permanecer.
+function extraComercialNaoComprovado(texto) {
+  const t = String(texto || '');
+  return /cupom|voucher|cashback|\bpix\b|boleto|parcela|sem juros|frete|%\s*off|desconto|economize|por apenas|R\$\s*[\d.,]+|https?:\/\//i.test(t);
+}
+function limparExtras(extras) {
+  return (Array.isArray(extras) ? extras : []).map((e) => semEmoji(e))
+    .filter((e) => e && !extraComercialNaoComprovado(e) &&
+      !/#publicidade|link de afiliado|vemdescontinho|descontinhos da babi/i.test(e));
+}
+
 function normalizarOferta(ofertaEntrada, opcoes) {
   const oferta = Object.assign({}, ofertaEntrada || {});
   const opts = opcoes || {};
@@ -259,9 +361,20 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   }
 
   let precoOriginalCentavos = null;
+  let erroDeInvalido = null;
+  let deIgualPor = false;
   if (precoCentavos != null && tipoPreco === 'por' && deComprovado(oferta, marketplace)) {
     const de = valorMonetario(oferta, ['precoOriginalCentavos'], ['precoAntigo', 'precoOriginal', 'precoDe', 'originalPrice', 'priceOriginal', 'precoCheio', 'original_price', 'previous_price', 'list_price', 'regular_amount', 'previous_amount']);
     if (de != null && de > precoCentavos) precoOriginalCentavos = de;
+    else if (de != null && de < precoCentavos) {
+      // RO-001: De estruturado afirmado menor que o Por e
+      // inconsistencia de unidade/fonte (ex.: 165 reais gravado em
+      // campo de centavos vira R$ 1,65). Nao aprovar/simular como
+      // valida nem corrigir so na exibicao: bloqueia com erro claro
+      // ate a origem entregar a unidade certa. De igual ao Por nao
+      // e desconto: De e percentual sao descartados, sem bloqueio.
+      erroDeInvalido = 'de_menor_que_por';
+    } else if (de != null && de === precoCentavos) deIgualPor = true;
   }
 
   let percentualOff = null;
@@ -271,7 +384,7 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     // Oficial comprovado manda; calculado sempre floor, nunca para cima.
     const calculado = precoOriginalCentavos != null
       ? Math.floor(((precoOriginalCentavos - precoCentavos) * 100) / precoOriginalCentavos) : null;
-    const oficial = percentualComprovado(oferta);
+    const oficial = deIgualPor ? null : percentualComprovado(oferta);
     if (oficial && (calculado == null || Math.abs(oficial.valor - calculado) <= 1)) {
       percentualOff = oficial.valor;
       percentualOrigem = oficial.origem;
@@ -284,9 +397,9 @@ function normalizarOferta(ofertaEntrada, opcoes) {
   }
 
   const condicaoInfo = condicaoPagamentoDaOferta(oferta, precoCentavos);
-  const cupomBruto = primeiro(oferta, ['cupom', 'cupomCodigo', 'coupon']);
-  const cupom = cupomBruto && !/^(nenhum|sem cupom)$/i.test(String(cupomBruto).trim())
-    ? semEmoji(String(cupomBruto).replace(/^cupom:?\s*/i, '')) : null;
+  const usuarioOferta = primeiro(oferta, ['_usuario', 'usuario', 'login']) || opts.usuario || null;
+  const cupomInfoValidado = validarCupom(oferta, marketplace, usuarioOferta, opts.agora);
+  const cupom = cupomInfoValidado.cupom;
 
   const snapshot = {
     versao: 'os001b-1',
@@ -306,21 +419,50 @@ function normalizarOferta(ofertaEntrada, opcoes) {
     percentualFonte,
     condicaoPagamento: condicaoInfo.condicao,
     precoAlternativoCentavos: condicaoInfo.condicao ? condicaoInfo.condicao.precoAlternativoCentavos : null,
-    erroPreco: condicaoInfo.erro || (oferta.condicaoIndeterminada === true && !condicaoInfo.condicao
-      ? 'condicao_pagamento_indeterminada' : null),
+    erroPreco: erroDeInvalido || condicaoInfo.erro || cupomInfoValidado.erro ||
+      (oferta.condicaoIndeterminada === true && !condicaoInfo.condicao
+        ? 'condicao_pagamento_indeterminada' : null),
     cupom: cupom || null,
-    extras: (Array.isArray(oferta.extras) ? oferta.extras : []).map((e) => semEmoji(e))
-      .filter((e) => e && !/por apenas|#publicidade|link de afiliado|https?:\/\/|vemdescontinho|descontinhos da babi/i.test(e)),
+    extras: limparExtras(oferta.extras),
     fonte: primeiro(oferta, ['fontePreco', 'fonte', 'origemPreco']) || opts.fonte || null,
+    fonteDe: primeiro(oferta, ['fonteDe', 'precoOriginalFonte', 'deFonte']) || null,
     consultadoEm: primeiro(oferta, ['consultadoEm', 'precoConsultadoEm', 'capturadoEm']) || opts.consultadoEm || null,
     linkAfiliado: link || null,
     modeloMensagem: normalizarModeloMensagem(oferta.modeloMensagem),
     escolhaModelo: null,
     imagem: primeiro(oferta, ['imagem', 'imageUrl', 'foto', 'imagemUrl']) || null
   };
+  if (cupom) snapshot.cupomInfo = cupomInfoValidado.cupomInfo;
   snapshot.escolhaModelo = normalizarEscolhaModelo(
     oferta.escolhaModelo, snapshot.modeloMensagem);
   return snapshot;
+}
+
+// RO-001: consistencia monetaria de um snapshot ja montado (ex.:
+// vindo da fila/backup). De afirmado menor que o Por, percentual
+// incompativel com De/Por comprovados ou faixa invertida bloqueiam
+// aprovacao/simulacao; percentual oficial arredondado (floor ou
+// +-1) e Pix x alternativo nao sao incompatibilidade.
+function validarSnapshotConsistente(snap) {
+  if (!snap || typeof snap !== 'object') return null;
+  const por = centavosInteiros(snap.precoCentavos);
+  const de = centavosInteiros(snap.precoOriginalCentavos);
+  if (por != null && de != null && de < por) return 'de_menor_que_por';
+  if (por != null && de != null && de === por && snap.percentualOff) {
+    return 'percentual_incompativel';
+  }
+  if (por != null && de != null && de > por && snap.percentualOff) {
+    const calculado = Math.floor(((de - por) * 100) / de);
+    if (Math.abs(Number(snap.percentualOff) - calculado) > 1) {
+      return 'percentual_incompativel';
+    }
+  }
+  const faixa = snap.faixaCentavos;
+  if (faixa && centavosInteiros(faixa.min) != null &&
+      centavosInteiros(faixa.max) != null && faixa.max < faixa.min) {
+    return 'faixa_invertida';
+  }
+  return null;
 }
 
 function montarMensagem(snapshotEntrada, extras, opcoes) {
@@ -345,10 +487,9 @@ function montarMensagem(snapshotEntrada, extras, opcoes) {
         : 'Ou ' + formatarCentavos(s.precoAlternativoCentavos) + ' nos demais meios de pagamento.');
     }
   }
-  const extrasLimpos = (Array.isArray(extras) ? extras : (Array.isArray(s.extras) ? s.extras : []))
-    .map((e) => semEmoji(e))
-    .filter((e) => e && !/por apenas|#publicidade|link de afiliado/i.test(e) && !(s.condicaoPagamento && /pix/i.test(e)));
-  if (s.cupom && !extrasLimpos.some((e) => /cupom/i.test(e))) extrasLimpos.push('Cupom: ' + s.cupom);
+  const extrasLimpos = limparExtras(
+    Array.isArray(extras) ? extras : (Array.isArray(s.extras) ? s.extras : []));
+  if (s.cupom) extrasLimpos.push('Cupom: ' + s.cupom);
   if (extrasLimpos.length) partes.push(extrasLimpos.join('\n'));
   if (s.linkAfiliado) partes.push(s.linkAfiliado);
   if (modelo && modelo.rodape) partes.push(modelo.rodape);
@@ -380,11 +521,18 @@ function compararAprovado(aprovadoEntrada, atualEntrada) {
   const b = atualEntrada && atualEntrada.versao === 'os001b-1' ? atualEntrada : normalizarOferta(atualEntrada);
   const divergencias = [];
   if (a.anuncioId && b.anuncioId && a.anuncioId !== b.anuncioId) divergencias.push('anuncio');
+  if (a.anuncioId && !b.anuncioId) divergencias.push('identidade');
+  const tituloNorm = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Titulo e identidade no ML (catalogo x item); na Shopee a identidade
+  // e item+loja e o productName da API pode vir truncado.
+  if (a.marketplace === 'mercadolivre' && a.titulo && tituloNorm(a.titulo) !== tituloNorm(b.titulo)) divergencias.push('titulo');
   if (a.variacaoId && b.variacaoId && a.variacaoId !== b.variacaoId) divergencias.push('variacao');
   if ((a.shopId || a.vendedorId || null) !== (b.shopId || b.vendedorId || null) && (a.shopId || a.vendedorId) && (b.shopId || b.vendedorId)) divergencias.push('vendedor');
   if (canonico(a.faixaCentavos || null) !== canonico(b.faixaCentavos || null)) divergencias.push('faixa_precos');
   if ((a.marketplace || null) !== (b.marketplace || null)) divergencias.push('marketplace');
   if ((a.cupom || null) !== (b.cupom || null)) divergencias.push('cupom');
+  if (a.cupom && canonico(a.cupomInfo || null) !== canonico(b.cupomInfo || null)) divergencias.push('cupom');
+  if (canonico(limparExtras(a.extras)) !== canonico(limparExtras(b.extras))) divergencias.push('extras');
   if (a.usuario && b.usuario && a.usuario !== b.usuario) divergencias.push('usuario');
   if (a.precoCentavos == null || b.precoCentavos == null) divergencias.push('preco_nao_confirmado');
   else if (a.precoCentavos !== b.precoCentavos) divergencias.push('preco');
@@ -424,5 +572,9 @@ module.exports = {
   normalizarOferta,
   montarMensagem,
   compararAprovado,
-  normalizarModeloMensagem
+  normalizarModeloMensagem,
+  validarCupom,
+  limparExtras,
+  fonteEstruturadaValida,
+  validarSnapshotConsistente
 };

@@ -24,10 +24,8 @@ function snapshotAtualShopee(oferta, resultado) {
     precoMin: evidencia.priceMin != null ? evidencia.priceMin : resultado.precoAtualMin,
     precoMax: evidencia.priceMax != null ? evidencia.priceMax : resultado.precoAtualMax,
     preco: evidencia.priceMin != null ? evidencia.priceMin : resultado.precoAtualMin,
-    // Percentual oficial somente se a plataforma o devolveu agora.
-    priceDiscountRate: evidencia.priceDiscountRate != null ? evidencia.priceDiscountRate : null,
-    percentualComprovado: evidencia.priceDiscountRate != null,
-    fontePercentual: evidencia.priceDiscountRate != null ? 'shopee-api-reconfirmacao' : null,
+    // priceDiscountRate da Shopee sem semantica comprovada nao vira
+    // percentual afirmado: omitido ate prova da plataforma.
     imagem: evidencia.imageUrl || null,
     fontePreco: 'shopee-api-reconfirmacao',
     consultadoEm: new Date().toISOString(),

@@ -225,9 +225,33 @@ function formatarOferta(oferta, usuario) {
 // Aprovacao explicita registrada NO SERVIDOR: id gerado aqui, com
 // usuario, horario, versao do snapshot e mensagem. Campos vindos do
 // frontend (mensagemAprovada/precoSnapshot/aprovacaoId) nao comprovam.
+
+// Titularidade na previa/aprovacao: link colado de outra conta (ex.:
+// meli.la de terceiro) nao vira aprovado; precisa ter sido gerado
+// pelo servidor com as credenciais desta conta para este anuncio.
+async function exigirTitularidade(snap, oferta, opcoes) {
+  let comprovada = false;
+  try {
+    comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario, snap.marketplace, {
+      itemId: snap.anuncioId, shopId: snap.shopId, variacao: snap.variacaoId,
+      vendedor: (oferta && (oferta.loja || oferta.vendedor)) || null
+    }, opcoes);
+  } catch (e) {
+    throw erroCodigo(e.codigo || 'registro_indisponivel', e.message, { status: 503 });
+  }
+  if (!comprovada && opcoes && opcoes.registro) {
+    comprovada = titularidadeLinkComprovada(snap.linkAfiliado, snap.usuario, snap.marketplace, opcoes);
+  }
+  if (!comprovada) {
+    throw erroCodigo('link_afiliado_nao_comprovado',
+      'Titularidade do link nao comprovada para esta conta/anuncio; gere o link pelo garimpo da sua conta e aprove de novo. Link colado nao e apresentado como seu.',
+      { status: 409 });
+  }
+}
 async function registrarAprovacaoServidor(oferta, usuario, opcoes) {
   const aprovada = aprovarOferta(oferta, usuario);
   const snap = aprovada.precoSnapshot;
+  await exigirTitularidade(snap, oferta, opcoes);
   // Re-salvar oferta inalterada preserva a aprovacao existente (mesmo
   // id/versao/horario): nao gera nova aprovacao nem nova chave de
   // idempotencia, o que reabriria duplicidade.
@@ -293,6 +317,7 @@ function hashIntegralPrevia(snapshot, mensagem) {
 async function registrarPreviaServidor(oferta, usuario, opcoes) {
   const candidata = aprovarOferta(oferta, usuario);
   const snap = candidata.precoSnapshot;
+  await exigirTitularidade(snap, oferta, opcoes);
   const mensagem = candidata.mensagemAprovada;
   const modelo = snap.modeloMensagem || null;
   const registro = {
@@ -368,7 +393,7 @@ function aprovarOferta(oferta, usuario) {
   const o = Object.assign({}, oferta || {});
   const snap = motor.normalizarOferta(Object.assign({}, o, { _usuario: usuario || o._usuario || o.usuario }));
   if (snap.precoCentavos == null) throw erroCodigo('sem_preco_confirmado', 'Oferta sem preco confirmado nao pode ser aprovada.');
-  if (snap.erroPreco) throw erroCodigo(snap.erroPreco, 'Preco condicionado sem condicao comprovada nao pode ser aprovado.');
+  if (snap.erroPreco) throw erroCodigo(snap.erroPreco, snap.erroPreco === 'de_menor_que_por' ? 'De menor que o Por: preco de origem inconsistente (unidade), oferta nao pode ser aprovada nem simulada como valida. Faca nova leitura do anuncio.' : 'Preco condicionado sem condicao comprovada nao pode ser aprovado.');
   if (!snap.linkAfiliado || !urlMarketplaceAutorizada(snap.linkAfiliado, snap.marketplace)) {
     throw erroCodigo('link_afiliado_nao_comprovado', 'Link de afiliado fora do dominio autorizado do marketplace; aprovacao bloqueada.');
   }
@@ -392,6 +417,10 @@ function validarAprovacao(oferta) {
   const snap = snapshotAprovado(o);
   const mensagem = o.mensagemAprovada || null;
   if (!snap || !mensagem) return { ok: false, codigo: 'oferta_nao_aprovada', motivo: 'Oferta sem aprovacao registrada (snapshot + mensagem aprovada); envio bloqueado ate nova aprovacao.' };
+  const inconsistencia = motor.validarSnapshotConsistente(snap);
+  if (inconsistencia) {
+    return { ok: false, codigo: inconsistencia, motivo: 'Preco aprovado inconsistente (De menor que o Por ou percentual incompativel); oferta bloqueada ate nova leitura/aprovacao. Confira a unidade do preco de origem.' };
+  }
   const esperada = motor.montarMensagem(snap);
   const esperadaLegada = motor.montarMensagem(snap, null, { ordemLegada: true });
   if (mensagem !== esperada && mensagem !== esperadaLegada) {
@@ -402,6 +431,17 @@ function validarAprovacao(oferta) {
   }
   if (!snap.linkAfiliado || !urlMarketplaceAutorizada(snap.linkAfiliado, snap.marketplace)) {
     return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Link aprovado fora do dominio autorizado do marketplace; envio bloqueado.' };
+  }
+  if (snap.cupom) {
+    const info = snap.cupomInfo || {};
+    const hoje = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+    if (!info.validade || String(info.validade).slice(0, 10) < hoje ||
+        info.marketplace !== snap.marketplace ||
+        String(info.usuario || '').toLowerCase() !== String(snap.usuario || '').toLowerCase()) {
+      return { ok: false, codigo: 'cupom_nao_comprovado', motivo: 'Cupom aprovado sem vinculo valido (marketplace/conta/validade) ou expirado; exige nova aprovacao.' };
+    }
   }
   return { ok: true, snapshot: snap, mensagem };
 }

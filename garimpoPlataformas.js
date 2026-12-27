@@ -1,44 +1,253 @@
-const garimpoRelevancia=require("./garimpoRelevancia");const ambienteHomologacao=require("./ambienteHomologacao");const cred=require("./credenciaisUsuario");const ml=require("./mercadolivreApi");function norm(p,plat){return{productName:p.nome||p.productName||"",price:Number(p.preco??p.price??0),priceDiscountRate:Number(p.desconto||p.priceDiscountRate||0),productLink:p.link||p.productLink||"",imageUrl:p.imagem||p.imageUrl||"",comissao:Number(p.comissao||p.comissaoPercentual||0),plataforma:plat};}async function buscarAmazon(termo,tag,fetchFn){if(!tag)throw new Error("Cole a tag da Amazon em Minhas credenciais para garimpar na Amazon.");const f=fetchFn||fetch;const r=await f("https://www.amazon.com.br/s?k="+encodeURIComponent(termo),{headers:{"User-Agent":"Mozilla/5.0","Accept-Language":"pt-BR"}});const html=await r.text();const blocos=html.split("data-asin=").slice(1);const out=[];for(const b of blocos){const asin=(b.match(/^"([A-Z0-9]{10})"/)||[])[1];if(!asin)continue;const nome=((b.match(/<span class="a-size-base-plus[^>]*>([^<]+)<\//)||b.match(/<span class="a-size-medium[^>]*>([^<]+)<\//)||[])[1]||"").trim();if(!nome)continue;const precoTxt=(b.match(/a-price-whole[^>]*>([0-9.]+)</)||[])[1];const cent=(b.match(/a-price-fraction[^>]*>([0-9]{2})</)||[])[1]||"00";const preco=precoTxt?Number(precoTxt.replace(/\./g,"")+"."+cent):0;const img=(b.match(/<img[^>]+src="([^"]+)"/)||[])[1]||"";out.push(norm({nome,preco,imagem:img,link:"https://www.amazon.com.br/dp/"+asin+"?tag="+encodeURIComponent(tag)},"amazon"));if(out.length>=20)break;}return out;}async function buscar(plataforma,termo,usuario,deps){deps=deps||{};const _c=(deps.cred||cred);const o=_c.obterAsync?_c.obterAsync.bind(_c):_c.obter;const c={mlEtiqueta:await o(usuario,"mlEtiqueta"),mlCookie:await o(usuario,"mlCookie"),amazonTag:o(usuario,"amazonTag")};if(plataforma==="mercadolivre"){if(!c.mlEtiqueta||!c.mlCookie)throw new Error("Cole etiqueta e cookie do Mercado Livre em Minhas credenciais para garimpar no Mercado Livre.");const lista=await (/meli\.la\/|mercadolivre\.com\.br\/sec\//.test(termo)&&ml.produtoPorLinkMl?ml.produtoPorLinkMl(termo,{etiqueta:c.mlEtiqueta,cookie:c.mlCookie,oauthUsuario:usuario}).then(r=>r.produtos||[]):(deps.buscarMl||ml.buscarProdutosMercadoLivre)(termo,20,{etiqueta:c.mlEtiqueta,cookie:c.mlCookie,oauthUsuario:usuario}));const normalizados=(lista||[]).map(p=>norm(p,"mercadolivre"));return /meli\.la\/|mercadolivre\.com\.br\/sec\//.test(termo)?normalizados:garimpoRelevancia.filtrarERanquear(normalizados,termo,20);}if(plataforma==="amazon")return garimpoRelevancia.filtrarERanquear(await buscarAmazon(termo,c.amazonTag,deps.fetchFn),termo,20);throw new Error("Plataforma invalida.");}function registrarRotas(app,opcoes){opcoes=opcoes||{};app.post("/api/garimpo-plataforma",async(req,res)=>{if(opcoes.sessaoValida&&!opcoes.sessaoValida(req))return res.status(401).json({erro:"Nao autenticado"});const u=opcoes.usuarioDaSessao?opcoes.usuarioDaSessao(req):{id:"lucas-barbara"};const b=req.body||{};const termo=String(b.termo||"").trim();if(!termo)return res.status(400).json({erro:"Informe a palavra-chave."});try{const produtos=await buscar(String(b.plataforma||""),termo,u.id);res.json({produtos});}catch(e){const c=ambienteHomologacao.classificarErroMarketplace(String(b.plataforma||""),e);res.status(c.httpStatus).json({ok:false,codigo:c.codigo,erro:c.mensagem});}});}module.exports={buscar,buscarAmazon,norm,registrarRotas};
+'use strict';
+// Garimpo Mercado Livre / Amazon (Shopee tem rota propria).
+// Regras OS-001D: host ML validado por allowlist exata ANTES de ler
+// etiqueta/cookie; link colado nao e titularidade propria (quem
+// regenera/registra e o caminho do item exato); De/Pix/percentual
+// somente com fonte estruturada do mesmo anuncio (motor central).
+const garimpoRelevancia = require('./garimpoRelevancia');
+const ambienteHomologacao = require('./ambienteHomologacao');
+const cred = require('./credenciaisUsuario');
+const ml = require('./mercadolivreApi');
+const envioSeguro = require('./envioSeguro');
+const formato = require('./ofertaFormato');
+const motor = require('./precoMotor');
 
-/* Emergencia 22/12 link app ML: garimpo filtrava relevancia usando a URL como termo e descartava o produto; norm perdia De/mensagem. Link nao passa por relevancia. */
-;(function(){function normLinkMl(p,plat){p=p||{};var nome=p.nome||p.titulo||p.productName||'';var preco=Number(p.preco!=null?p.preco:p.price)||0;var original=Number(p.precoOriginal||p.precoAntigo||p.original_price||p.precoDe)||0;var link=p.linkAfiliado||p.link||p.productLink||'';return{productName:nome,nome:nome,titulo:nome,price:preco,preco:preco,precoOriginal:original>preco?original:null,precoAntigo:original>preco?original:null,priceDiscountRate:Number(p.desconto||p.priceDiscountRate||0),productLink:link,link:link,linkAfiliado:link,imageUrl:p.imagem||p.imageUrl||'',imagem:p.imagem||p.imageUrl||'',comissao:Number(p.comissao||p.comissaoPercentual||0),itemId:p.itemId||null,mensagemPreview:p.mensagemPreview||p.mensagemPronta||'',mensagemPronta:p.mensagemPronta||p.mensagemPreview||'',plataforma:plat};}
-var buscarBaseGarimpo=module.exports.buscar;async function buscarLinkMl(plataforma,termo,usuario,deps){deps=deps||{};usuario=(usuario&&typeof usuario==='object')?(usuario.id||usuario.usuario||usuario.email||'lucas-barbara'):usuario;if(plataforma==='mercadolivre'&&/meli\.la|mercadolivre\.com\.br/i.test(String(termo||''))){var credenciais=deps.credenciais||cred;var obter=credenciais.obterAsync?credenciais.obterAsync.bind(credenciais):credenciais.obter.bind(credenciais);var etiqueta=await obter(usuario,'mlEtiqueta');var cookie=await obter(usuario,'mlCookie');if(!etiqueta||!cookie)throw new Error('Cole etiqueta e cookie do Mercado Livre em Minhas credenciais para garimpar no Mercado Livre.');var fn=deps.produtoPorLinkMl||ml.produtoPorLinkMl;var r=await fn(termo,{etiqueta:etiqueta,cookie:cookie,oauthUsuario:usuario});return((r&&r.produtos)||[]).map(function(p){return normLinkMl(p,'mercadolivre');});}return buscarBaseGarimpo(plataforma,termo,usuario,deps);}
-module.exports.buscar=buscarLinkMl;module.exports.norm=normLinkMl;
-module.exports.registrarRotas=function(app,opcoes){opcoes=opcoes||{};app.post('/api/garimpo-plataforma',async function(req,res){if(opcoes.sessaoValida&&!opcoes.sessaoValida(req))return res.status(401).json({erro:'Nao autenticado'});var u=opcoes.usuarioDaSessao?opcoes.usuarioDaSessao(req):{id:'lucas-barbara'};var b=req.body||{};var termo=String(b.termo||'').trim();if(!termo)return res.status(400).json({erro:'Informe a palavra-chave.'});try{var produtos=await buscarLinkMl(String(b.plataforma||''),termo,(u&&(u.id||u.usuario||u.email))||'lucas-barbara');res.json({produtos:produtos});}catch(e){var c=ambienteHomologacao.classificarErroMarketplace(String(b.plataforma||''),e);res.status(c.httpStatus).json({ok:false,codigo:c.codigo,erro:c.mensagem});}});};
-try{buscar=buscarLinkMl;norm=normLinkMl;registrarRotas=module.exports.registrarRotas;}catch(e){}})();
+function usuarioId(usuario) {
+  if (usuario && typeof usuario === 'object') {
+    return usuario.id || usuario.usuario || usuario.email || null;
+  }
+  return usuario || null;
+}
 
-/* Fone ML Por repetido: norm Garimpo canonicaliza mensagem removendo linhas preco/link/urgencia e reconstruindo De real + Por uma vez. */
-;(function(){var normBaseCanon=module.exports.norm;function moedaCanon(v){return 'R$ '+Number(v).toFixed(2).replace('.',',');}module.exports.norm=function(p,plat){var n=normBaseCanon(p,plat);var preco=Number(n.preco||n.price)||0;if(!(preco>0))return n;var base=String(n.mensagemPreview||n.mensagemPronta||'');var manter=[];base.split(/\r?\n/).map(function(s){return s.trim();}).filter(Boolean).forEach(function(l){if(/por apenas/i.test(l))return;if(/de\b.*R\$/i.test(l))return;if(/por\b.*R\$/i.test(l))return;if(/https?:\/\//.test(l))return;if(/esta oferta pode acabar/i.test(l))return;if(!manter.includes(l))manter.push(l);});var titulo=n.nome||n.titulo||n.productName||'';if(titulo&&!manter.some(function(l){return l.includes(titulo)||titulo.includes(l);}))manter.unshift(titulo);var out=manter.slice();var original=Number(n.precoOriginal||n.precoAntigo)||0;if(original>preco)out.push('De '+moedaCanon(original));out.push('Por apenas '+moedaCanon(preco));var link=n.linkAfiliado||n.link||n.productLink||'';if(link)out.push(link);out.push('_Esta oferta pode acabar a qualquer momento!_');n.mensagemPreview=out.join('\n');n.mensagemPronta=n.mensagemPreview;return n;};try{norm=module.exports.norm;}catch(e){}})();
+function pareceUrl(termo) {
+  return /^https?:\/\//i.test(String(termo || '').trim()) ||
+    /meli\.la|mercadolivre\.com/i.test(String(termo || ''));
+}
 
-;(function(){try{var f=require('./ofertaFormato');var orig=module.exports.norm;module.exports.norm=function(p,plat){var r=orig(p,plat);try{if(typeof r==='string')return f.formatarMensagemOferta(r,{linkOriginal:p&&(p.link||p.url||p.linkAfiliado)});if(r&&typeof r==='object'){['mensagem','texto','mensagemPronta','mensagemPreview'].forEach(function(k){if(typeof r[k]==='string')r[k]=f.formatarMensagemOferta(r[k],{linkOriginal:p&&(p.link||p.url||p.linkAfiliado)});});}}catch(e){}return r;};try{norm=module.exports.norm;}catch(e){}}catch(e){}})();
+// URL de link ML valida somente com host exato da allowlist.
+// Retorna a URL normalizada, '' (URL invalida) ou null (palavra-chave).
+function urlLinkMlValida(termo) {
+  const bruto = String(termo || '').trim();
+  if (!pareceUrl(bruto)) return null;
+  let url;
+  try { url = new URL(/^https?:\/\//i.test(bruto) ? bruto : 'https://' + bruto); }
+  catch (e) { return ''; }
+  if (url.protocol !== 'https:') return '';
+  return envioSeguro.urlMlAutorizada(url.toString()) ? url.toString() : '';
+}
 
-/*pr13-automatico-de-garimpo*/;(function(){var normBase=module.exports.norm;module.exports.norm=function(p,plat){var r=normBase(p,plat);try{if(r&&typeof r==='object'){var a=Number((p&&(p.precoAntigo||p.precoOriginal||p.precoDe||p.originalPrice))||0);if(a>Number(r.preco||0)){r.precoAntigo=a;r.precoOriginal=a}if(p&&(p.imagem||p.foto))r.imagem=r.imagem||p.imagem||p.foto;if(p&&p.link)r.link=r.link||p.link}}catch(e){}return r};var buscarBase=module.exports.buscar;module.exports.buscar=async function(plataforma,termo,usuario,deps){var out=await buscarBase(plataforma,termo,usuario,deps);try{var lista=Array.isArray(out)?out:(out&&(out.produtos||out.itens||out.resultados));if(plataforma==='mercadolivre'&&Array.isArray(lista)){for(var i=0;i<Math.min(lista.length,6);i++){var p=lista[i];if(p&&!(Number(p.precoAntigo||p.precoOriginal||0)>Number(p.preco||0))&&p.titulo&&Number(p.preco)>0&&ml.buscarPrecoAntigoReal){var antigo=await ml.buscarPrecoAntigoReal(p.titulo,Number(p.preco),usuario);console.log('[automatico-de-pr13] antigo='+antigo);if(antigo>Number(p.preco)){p.precoAntigo=antigo;p.precoOriginal=antigo}}}}}catch(e){console.log('[automatico-de-pr13] erro='+(e&&e.message))}return out};try{buscar=module.exports.buscar;norm=module.exports.norm}catch(e){}})();
-/*pr13-rota-de*/;(function(){var regBase=module.exports.registrarRotas;module.exports.registrarRotas=function(app,opcoes){var appWrap={post:function(path,handler){app.post(path,async function(req,res){var jsonBase=res.json.bind(res);res.json=function(body){(async function(){try{var lista=body&&(body.produtos||body.itens||body.resultados);if(Array.isArray(lista)){for(var i=0;i<Math.min(lista.length,6);i++){var p=lista[i];if(p&&p.titulo&&Number(p.preco)>0&&!(Number(p.precoAntigo||p.precoOriginal||0)>Number(p.preco))&&ml.buscarPrecoAntigoReal){var antigo=await ml.buscarPrecoAntigoReal(p.titulo,Number(p.preco),(opcoes.usuarioDaSessao?((opcoes.usuarioDaSessao(req)||{}).id||(opcoes.usuarioDaSessao(req)||{}).usuario):null)||req.usuario||req.user||null);console.log('[automatico-de-rota-pr13] antigo='+antigo);if(antigo>Number(p.preco)){p.precoAntigo=antigo;p.precoOriginal=antigo}}}}}catch(e){console.log('[automatico-de-rota-pr13] erro='+(e&&e.message))}jsonBase(body)})();return res};return handler(req,res)})}};return regBase(appWrap,opcoes)};try{registrarRotas=module.exports.registrarRotas}catch(e){}})();
+function aplicarFaixa(p) {
+  if (!p || typeof p !== 'object') return p;
+  const mn = Number(p.priceMin || p.precoMin || p.price_min || p.preco_minimo || 0);
+  const mx = Number(p.priceMax || p.precoMax || p.price_max || p.preco_maximo || 0);
+  if (mn > 0 && mx > mn && !(p.variacaoId || p.modelId)) {
+    // [faixa-pr30] sem De: faixa sem variacao comprovada = A partir de
+    p.faixaPreco = true;
+    p.tipoPreco = 'a_partir_de';
+    p.preco = mn;
+    p.price = mn;
+    p.precoOriginal = null;
+    p.precoAntigo = null;
+    p.originalPrice = null;
+  }
+  return p;
+}
 
-/*pr14-de-social*/;(function(){function num(s){return parseFloat(String(s||'').replace(/\./g,'').replace(',','.'))||0}async function deSocial(p){try{var link=p.link||p.url;if(!link)return 0;var r=await fetch(link,{headers:{'user-agent':'facebookexternalhit/1.1'},redirect:'follow'});var t=await r.text();var pats=[/(?:Antes|De)[:\s]*R\$\s*([0-9.]+(?:,[0-9]{2})?)/i,/"previous_price"\s*:\s*\{[^}]*"value"\s*:\s*([0-9.]+)/i,/"original_price"\s*:\s*([0-9.]+)/i,/"list_price"\s*:\s*([0-9.]+)/i];for(var i=0;i<pats.length;i++){var m=t.match(pats[i]);if(m){var v=num(m[1]);console.log('[de-social-pr14] antigo='+v+' bytes='+t.length);if(v>Number(p.preco||0))return v}}console.log('[de-social-pr14] antigo=0 bytes='+t.length)}catch(e){console.log('[de-social-pr14] erro='+(e&&e.message))}return 0}var regBase=module.exports.registrarRotas;module.exports.registrarRotas=function(app,opcoes){var wrap={post:function(path,handler){app.post(path,async function(req,res){var jb=res.json.bind(res);res.json=function(body){(async function(){try{var lista=body&&(body.produtos||body.itens||body.resultados);if(Array.isArray(lista))for(var i=0;i<Math.min(lista.length,3);i++){var p=lista[i];if(p&&Number(p.preco)>0&&!(Number(p.precoAntigo||p.precoOriginal||0)>Number(p.preco))){var a=await deSocial(p);if(a>Number(p.preco)){p.precoAntigo=a;p.precoOriginal=a}}}}catch(e){}jb(body)})();return res};return handler(req,res)})}};return regBase(wrap,opcoes)}})();
-
-/* PR30 faixa variacoes: priceMin!=priceMax => Por minimo, sem De */
-;(function(){function aplicarFaixa(p){if(!p||typeof p!=='object')return p;var mn=Number(p.priceMin||p.precoMin||p.price_min||p.preco_minimo||0);var mx=Number(p.priceMax||p.precoMax||p.price_max||p.preco_maximo||0);if(mn>0&&mx>0&&Math.abs(mx-mn)>0.005){p.faixaPreco=true;p.preco=mn;p.price=mn;p.precoOriginal=null;p.precoAntigo=null;p.originalPrice=null;if(typeof p.mensagem==='string')p.mensagem=p.mensagem.replace(/~De\s+R\$\s*[0-9.]+,[0-9]{2}~\n?/gi,'').replace(/\n{3,}/g,'\n\n');console.log('[faixa-pr30] sem De min='+mn+' max='+mx);}return p;}module.exports.__aplicarFaixaPr30=aplicarFaixa;var normBaseFaixa=module.exports.norm;if(typeof normBaseFaixa==='function')module.exports.norm=function(p,plat){var bruto=Object.assign({},p);var r=normBaseFaixa(p,plat);if(r&&typeof r==='object'){r.priceMin=bruto.priceMin||bruto.precoMin||bruto.price_min;r.priceMax=bruto.priceMax||bruto.precoMax||bruto.price_max;}return aplicarFaixa(r);}; var buscarBaseFaixa=module.exports.buscar;if(typeof buscarBaseFaixa==='function')module.exports.buscar=async function(){var r=await buscarBaseFaixa.apply(this,arguments);try{if(r&&Array.isArray(r.produtos))r.produtos=r.produtos.map(aplicarFaixa);}catch(e){}return r;};})();
-
-/* OS-001B ajustes mobile: norm preserva faixa, condicao de pagamento,
-   preco alternativo e identidade; mensagem reconstruida pelo motor. */
-;(function(){var normBase=module.exports.norm;module.exports.norm=function(p,plat){
-  var r=normBase(p,plat); if(!r||typeof r!=='object')return r;
-  p=p||{};
-  ['priceMin','priceMax','precoMin','precoMax','itemId','shopId','variacaoId','modelId',
-   'condicaoPagamento','precoAlternativo','parcelas','percentualOff','percentualComprovado','fontePercentual','fontePreco'
-  ].forEach(function(k){ if(r[k]==null&&p[k]!=null)r[k]=p[k]; });
-  var mn=Number(r.priceMin||r.precoMin||0), mx=Number(r.priceMax||r.precoMax||0);
-  if(mn>0&&mx>mn&&!(r.variacaoId||r.modelId)){ r.faixaPreco=true; r.tipoPreco='a_partir_de'; r.preco=mn; r.price=mn; r.precoAntigo=null; r.precoOriginal=null; }
-  try{
-    var f=require('./ofertaFormato');
-    var oferta=Object.assign({},r,{titulo:r.titulo||r.nome||r.productName,linkAfiliado:r.linkAfiliado||r.link||r.productLink,marketplace:plat||r.marketplace||r.plataforma});
-    f.aplicarFormatoOferta(oferta);
-    if(oferta.mensagemProposta){ r.mensagemPronta=oferta.mensagemProposta; r.mensagemPreview=oferta.mensagemProposta; r.msg=oferta.mensagemProposta; r.mensagemProposta=oferta.mensagemProposta; r.precoSnapshot=oferta.precoSnapshot;
-      var snap=oferta.precoSnapshot||{}; var motor=require('./precoMotor');
-      r.rotuloPreco=snap.precoCentavos!=null?((snap.tipoPreco==='a_partir_de'?'A partir de ':'Por ')+motor.formatarCentavos(snap.precoCentavos)+(snap.percentualOff?' ('+snap.percentualOff+'% OFF)':'')+(snap.condicaoPagamento?' no '+snap.condicaoPagamento.rotulo:'')):null;
-      r.tipoPreco=snap.tipoPreco||r.tipoPreco; r.percentualOrigem=snap.percentualOrigem||null;
-    }
-  }catch(e){}
+function norm(p, plat) {
+  p = p || {};
+  const nome = p.nome || p.titulo || p.productName || p.title || '';
+  // Contrato monetario unico: campos do marketplace sao reais
+  // (numero, texto pt-BR ou objeto {fraction,cents}/{amount}/{value});
+  // converter uma vez pelo motor e expor reais derivados dos centavos.
+  const precoCentavosNorm = motor.parseCentavos(
+    p.preco != null ? p.preco : p.price);
+  const preco = precoCentavosNorm != null ? precoCentavosNorm / 100 : 0;
+  const originalCentavosNorm = motor.parseCentavos(
+    p.precoOriginal != null ? p.precoOriginal
+      : p.precoAntigo != null ? p.precoAntigo
+      : p.original_price != null ? p.original_price : p.precoDe);
+  const original = originalCentavosNorm != null ? originalCentavosNorm / 100 : 0;
+  const link = p.linkAfiliado || p.link || p.productLink || p.offerLink || p.url || '';
+  const imagem = p.imagem || p.imageUrl || p.foto || p.thumbnail || '';
+  const r = {
+    id: p.id || p.itemId || link || nome,
+    productName: nome,
+    nome,
+    titulo: nome,
+    price: preco,
+    preco,
+    precoOriginal: original > preco ? original : null,
+    precoAntigo: original > preco ? original : null,
+    fonteDe: p.fonteDe || p.precoOriginalFonte || null,
+    deVariacaoId: p.deVariacaoId || null,
+    // Percentual so com fonte/semantica comprovada; nunca da taxa crua.
+    priceDiscountRate: (p.percentualOff && p.fontePercentual) ? Number(p.percentualOff) : 0,
+    percentualOff: p.percentualOff != null ? Number(p.percentualOff) : null,
+    percentualComprovado: p.percentualComprovado === true && Boolean(p.fontePercentual),
+    fontePercentual: p.fontePercentual || null,
+    productLink: link,
+    link,
+    linkAfiliado: link,
+    imageUrl: imagem,
+    imagem,
+    foto: imagem,
+    comissao: Number(p.comissao || p.comissaoPercentual || 0),
+    comissaoPercentual: Number(p.comissaoPercentual || p.comissao || 0),
+    commissionRate: p.commissionRate != null ? Number(p.commissionRate) : null,
+    itemId: p.itemId || (/^MLB\d{6,}$/i.test(String(p.id || '')) ? String(p.id).toUpperCase() : null),
+    shopId: p.shopId != null ? p.shopId : null,
+    shopName: p.shopName || p.loja || null,
+    vendedor: p.vendedor || p.seller || null,
+    variacaoId: p.variacaoId || null,
+    modelId: p.modelId || null,
+    priceMin: p.priceMin != null ? Number(p.priceMin) : (p.precoMin != null ? Number(p.precoMin) : null),
+    priceMax: p.priceMax != null ? Number(p.priceMax) : (p.precoMax != null ? Number(p.precoMax) : null),
+    condicaoPagamento: p.condicaoPagamento || null,
+    precoAlternativo: p.precoAlternativo != null && motor.parseCentavos(p.precoAlternativo) != null ? motor.parseCentavos(p.precoAlternativo) / 100 : null,
+    parcelas: p.parcelas || null,
+    cupom: p.cupom || null,
+    cupomInfo: p.cupomInfo || null,
+    vendas: Number(p.vendas || p.sales || 0),
+    avaliacao: p.avaliacao != null ? Number(p.avaliacao) : (p.ratingStar != null ? Number(p.ratingStar) : null),
+    marketplace: plat,
+    plataforma: plat,
+    mensagemPreview: '',
+    mensagemPronta: ''
+  };
+  aplicarFaixa(r);
+  // Qualidade: sem titulo/preco/link/foto nao e selecionavel, com motivo.
+  const motivos = [];
+  if (!r.titulo) motivos.push('sem título');
+  if (!(r.preco > 0)) motivos.push('sem preço comprovado');
+  if (!r.linkAfiliado) motivos.push('sem link');
+  if (!r.imagem) motivos.push('sem foto');
+  if (plat === 'mercadolivre' && r.linkAfiliado && !envioSeguro.urlMlAutorizada(r.linkAfiliado)) {
+    motivos.push('link fora do Mercado Livre');
+  }
+  r.selecionavel = motivos.length === 0;
+  r.motivoBloqueio = motivos.length ? ('Não selecionável: ' + motivos.join(', ') + '.') : null;
+  if (r.preco > 0 && r.linkAfiliado && r.titulo) {
+    try {
+      const oferta = Object.assign({}, r, { marketplace: plat });
+      formato.aplicarFormatoOferta(oferta);
+      if (oferta.mensagemProposta) {
+        r.mensagemPronta = oferta.mensagemProposta;
+        r.mensagemPreview = oferta.mensagemProposta;
+        r.msg = oferta.mensagemProposta;
+        r.mensagemProposta = oferta.mensagemProposta;
+        r.precoSnapshot = oferta.precoSnapshot;
+        const snap = oferta.precoSnapshot || {};
+        r.rotuloPreco = snap.precoCentavos != null
+          ? ((snap.tipoPreco === 'a_partir_de' ? 'A partir de ' : 'Por ') +
+            motor.formatarCentavos(snap.precoCentavos) +
+            (snap.percentualOff ? ' (' + snap.percentualOff + '% OFF)' : '') +
+            (snap.condicaoPagamento ? ' no ' + snap.condicaoPagamento.rotulo : ''))
+          : null;
+        r.rotuloDe = snap.precoOriginalCentavos != null
+          ? 'De ' + motor.formatarCentavos(snap.precoOriginalCentavos) : null;
+        r.dadosComerciais = {
+          precoCentavos: snap.precoCentavos,
+          precoOriginalCentavos: snap.precoOriginalCentavos,
+          percentualOff: snap.percentualOff,
+          tipoPreco: snap.tipoPreco,
+          rotuloPreco: r.rotuloPreco, rotuloDe: r.rotuloDe,
+          mensagem: r.mensagemPronta
+        };
+        r.tipoPreco = snap.tipoPreco || r.tipoPreco;
+        r.percentualOrigem = snap.percentualOrigem || null;
+      }
+    } catch (e) { /* sem mensagem fabricada */ }
+  }
   return r;
-}; try{norm=module.exports.norm;}catch(e){}})();
+}
+
+async function buscarAmazon(termo, tag, fetchFn) {
+  if (!tag) throw new Error('Cole a tag da Amazon em Minhas credenciais para garimpar na Amazon.');
+  const f = fetchFn || fetch;
+  const r = await f('https://www.amazon.com.br/s?k=' + encodeURIComponent(termo),
+    { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'pt-BR' } });
+  const html = await r.text();
+  const blocos = html.split('data-asin=').slice(1);
+  const out = [];
+  for (const b of blocos) {
+    const asin = (b.match(/^"([A-Z0-9]{10})"/) || [])[1];
+    if (!asin) continue;
+    const nome = ((b.match(/<span class="a-size-base-plus[^>]*>([^<]+)<\//) ||
+      b.match(/<span class="a-size-medium[^>]*>([^<]+)<\//) || [])[1] || '').trim();
+    if (!nome) continue;
+    const precoTxt = (b.match(/a-price-whole[^>]*>([0-9.]+)</) || [])[1];
+    const cent = (b.match(/a-price-fraction[^>]*>([0-9]{2})</) || [])[1] || '00';
+    const preco = precoTxt ? Number(precoTxt.replace(/\./g, '') + '.' + cent) : 0;
+    const img = (b.match(/<img[^>]+src="([^"]+)"/) || [])[1] || '';
+    out.push(norm({
+      nome, preco, imagem: img, itemId: asin,
+      link: 'https://www.amazon.com.br/dp/' + asin + '?tag=' + encodeURIComponent(tag)
+    }, 'amazon'));
+    if (out.length >= 20) break;
+  }
+  return out;
+}
+
+async function buscar(plataforma, termo, usuario, deps) {
+  deps = deps || {};
+  const uid = usuarioId(usuario);
+  const credenciais = deps.credenciais || deps.cred || cred;
+  const obter = async (campo) => {
+    if (credenciais.obterAsync) return credenciais.obterAsync(uid, campo);
+    return credenciais.obter(uid, campo);
+  };
+  termo = String(termo || '').trim();
+  if (plataforma === 'mercadolivre') {
+    const urlLink = urlLinkMlValida(termo);
+    if (urlLink === '') {
+      // Host falso/fora da allowlist: nao le etiqueta nem cookie.
+      const erro = new Error('Link fora do Mercado Livre: confira o endereço colado.');
+      erro.codigo = 'link_ml_host_nao_autorizado';
+      throw erro;
+    }
+    const etiqueta = await obter('mlEtiqueta');
+    const cookie = await obter('mlCookie');
+    if (!etiqueta || !cookie) {
+      throw new Error('Cole etiqueta e cookie do Mercado Livre em Minhas credenciais para garimpar no Mercado Livre.');
+    }
+    if (urlLink) {
+      const fn = deps.produtoPorLinkMl || ml.produtoPorLinkMl;
+      const r = await fn(urlLink, { etiqueta, cookie, oauthUsuario: uid });
+      return ((r && r.produtos) || []).map((p) => norm(p, 'mercadolivre'));
+    }
+    const fn = deps.buscarMl || ml.buscarProdutosMercadoLivre;
+    const lista = await fn(termo, 20, { etiqueta, cookie, oauthUsuario: uid });
+    const normalizados = (lista || []).map((p) => norm(p, 'mercadolivre'));
+    return garimpoRelevancia.filtrarERanquear(normalizados, termo, 20);
+  }
+  if (plataforma === 'amazon') {
+    const tag = await obter('amazonTag');
+    return garimpoRelevancia.filtrarERanquear(
+      await buscarAmazon(termo, tag, deps.fetchFn), termo, 20);
+  }
+  throw new Error('Plataforma invalida.');
+}
+
+function registrarRotas(app, opcoes) {
+  opcoes = opcoes || {};
+  app.post('/api/garimpo-plataforma', async (req, res) => {
+    if (opcoes.sessaoValida && !opcoes.sessaoValida(req)) {
+      return res.status(401).json({ erro: 'Nao autenticado' });
+    }
+    const u = opcoes.usuarioDaSessao ? opcoes.usuarioDaSessao(req) : null;
+    const uid = u && (u.id || u.usuario || u.email);
+    if (!uid) return res.status(401).json({ erro: 'Nao autenticado' });
+    const b = req.body || {};
+    const termo = String(b.termo || '').trim();
+    if (!termo) return res.status(400).json({ erro: 'Informe a palavra-chave.' });
+    try {
+      const produtos = await buscar(String(b.plataforma || ''), termo, uid);
+      res.json({ produtos });
+    } catch (e) {
+      const c = ambienteHomologacao.classificarErroMarketplace(String(b.plataforma || ''), e);
+      res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem });
+    }
+  });
+}
+
+module.exports = { buscar, buscarAmazon, norm, registrarRotas, urlLinkMlValida, __aplicarFaixaPr30: aplicarFaixa };

@@ -17,16 +17,17 @@ const registro = require('../registroOperacional');
 const motor = require('../precoMotor');
 
 const galaxy = (extra) => Object.assign({ titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto',
-  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, percentualOff: 38,
+  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', percentualOff: 38,
   percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969,
     parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   precoAlternativo: 969, itemId: 'MLB1234567890',
   linkAfiliado: 'https://meli.la/galaxy-os001c', _usuario: 'lucas-barbara' }, extra || {});
 async function aprovada(usuario, extra) {
-  const o = await envioSeguro.registrarAprovacaoServidor(galaxy(extra), usuario || 'lucas-barbara');
-  await envioSeguro.registrarLinkGeradoServidor({ link: o.precoSnapshot.linkAfiliado,
-    usuario: o._usuario, marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor' });
+  const entrada = galaxy(extra);
+  await envioSeguro.registrarLinkGeradoServidor({ link: entrada.linkAfiliado,
+    usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: entrada.itemId, fonte: 'teste-servidor' });
+  const o = await envioSeguro.registrarAprovacaoServidor(entrada, usuario || 'lucas-barbara');
   return o;
 }
 const verificarOk = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
@@ -70,10 +71,10 @@ test('aprovacao servidor: usuario/horario/versao/mensagem e sobrevive a reinicio
 
 test('link vinculado: outro produto/usuario nao usa o mesmo link', async () => {
   const o = await aprovada();
-  const outroProduto = await envioSeguro.registrarAprovacaoServidor(
-    galaxy({ itemId: 'MLB9999999999', titulo: 'Outro produto' }), 'lucas-barbara');
-  const r = await envioSeguro.autorizarEnvio(base(outroProduto));
-  assert.equal(r.ok, false); assert.equal(r.codigo, 'link_afiliado_nao_comprovado');
+  // OS-001D: titularidade ja bloqueia na aprovacao, nao so no envio.
+  await assert.rejects(envioSeguro.registrarAprovacaoServidor(
+    galaxy({ itemId: 'MLB9999999999', titulo: 'Outro produto' }), 'lucas-barbara'),
+    (e) => e.codigo === 'link_afiliado_nao_comprovado');
   const outraConta = await aprovada('mariana', { linkAfiliado: 'https://meli.la/galaxy-mariana' });
   const r2 = await envioSeguro.autorizarEnvio(base(outraConta, { usuario: 'rafael' }));
   assert.equal(r2.ok, false);

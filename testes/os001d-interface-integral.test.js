@@ -54,7 +54,7 @@ test('todas as paginas do prototipo existem nos modulos', () => {
   assert.doesNotMatch(js, /\b(alert|confirm|prompt)\s*\(/);
 });
 
-test('precoInfo espelha motor: centavos, faixa, Shopee sem De, Pix', () => {
+test('precoInfo apenas exibe snapshot/rotulos normalizados pelo servidor', () => {
   const armazenamento = new Map();
   const contexto = {
     console, setTimeout, clearTimeout,
@@ -77,15 +77,15 @@ test('precoInfo espelha motor: centavos, faixa, Shopee sem De, Pix', () => {
   vm.createContext(contexto);
   vm.runInContext(ler('public/js/app/core.js'), contexto);
   const precoInfo = contexto.window.AffiliateSyncApp.precoInfo;
-  assert.equal(precoInfo({ precoCentavos: 6760 }).rotulo, 'Por R$ 67,60');
-  assert.equal(precoInfo({ preco: '84.47' }).rotulo, 'Por R$ 84,47');
-  assert.equal(precoInfo({ preco: '1.299,90' }).rotulo, 'Por R$ 1.299,90');
-  assert.equal(precoInfo({ price: 13.99, priceMin: 13.99, priceMax: 28.99 }).rotulo,
-    'A partir de R$ 13,99');
-  assert.equal(precoInfo({ marketplace: 'shopee', preco: 39.9, precoAntigo: 99.9 }).de, null);
+  // Sem snapshot do servidor, interface nao converte reais nem inventa rotulo.
+  assert.equal(precoInfo({ preco: '84.47' }).rotulo, '');
+  assert.equal(precoInfo({ precoCentavos: 6760 }).por, null);
   const galaxy = precoInfo({
-    marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499,
-    percentualOff: 38, condicaoPagamento: { tipo: 'pix', precoAlternativo: 969 }
+    marketplace: 'mercadolivre', itemId: 'MLB1234567890',
+    rotuloPreco: 'Por R$ 920,55 (38% OFF) no Pix', rotuloDe: 'De R$ 1.499,00',
+    precoSnapshot: { precoCentavos: 92055, precoOriginalCentavos: 149900,
+      percentualOff: 38, tipoPreco: 'por', precoAlternativoCentavos: 96900,
+      condicaoPagamento: { tipo: 'pix', precoAlternativoCentavos: 96900 } }
   });
   assert.equal(galaxy.rotulo, 'Por R$ 920,55 (38% OFF) no Pix');
   assert.equal(galaxy.de, 149900);
@@ -93,7 +93,7 @@ test('precoInfo espelha motor: centavos, faixa, Shopee sem De, Pix', () => {
   assert.equal(galaxy.porCentavos, 92055);
   assert.equal(galaxy.alternativoCentavos, 96900);
   const faixaAprovada = precoInfo({
-    marketplace: 'shopee', preco: 13.99, rotuloPreco: 'Por R$ 13,99',
+    marketplace: 'shopee', preco: 13.99, rotuloPreco: 'A partir de R$ 13,99',
     precoSnapshot: {
       precoCentavos: 1399, precoOriginalCentavos: null,
       faixaCentavos: { min: 1399, max: 2899 }, tipoPreco: 'a_partir_de'

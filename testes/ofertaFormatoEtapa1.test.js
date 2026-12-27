@@ -4,13 +4,13 @@ const assert = require('node:assert/strict');
 const { formatarMensagemOferta, aplicarFormatoPayload, formatoAtivo } = require('../ofertaFormato');
 const SHOPEE = 'https://s.shopee.com.br/exemplo';
 const ML = 'https://mercadolivre.com.br/exemplo';
-test('Shopee com cupom preserva cupom e pagamento', () => {
+test('Shopee cupom/Pix so no texto livre nao sao prova: removidos', () => {
   const r = formatarMensagemOferta('Air Fryer Mondial\nDe R$ 499,90\nPor R$ 299,90\n' + SHOPEE + '\n🎟️ Use o cupom CASA10\n💳 Pix ou 3x sem juros\nCorre, acaba rápido!');
-  assert.match(r, /cupom CASA10/);
-  assert.match(r, /Pix ou 3x/);
+  assert.doesNotMatch(r, /CASA10/);
+  assert.doesNotMatch(r, /Pix ou 3x/);
   assert.doesNotMatch(r, /#publicidade/);
   assert.ok(r.includes(SHOPEE));
-  assert.match(r, /\*Air Fryer Mondial\*\n\nPor \*R\$ 299,90\*\n\nUse o cupom CASA10\nPix ou 3x sem juros\n\nhttps:/); assert.doesNotMatch(r, /De R\$/); // Shopee sem prova de De: so Por (OS-001B)
+  assert.match(r, /\*Air Fryer Mondial\*\n\nPor \*R\$ 299,90\*\n\nhttps:/); assert.doesNotMatch(r, /De R\$/); // Shopee sem prova de De: so Por (OS-001B)
 });
 test('ML sem cupom nao inventa cupom e mantem link original', () => {
   const r = formatarMensagemOferta('Fone Bluetooth\nPor R$ 129,90\n' + ML);
@@ -21,18 +21,18 @@ test('ML sem cupom nao inventa cupom e mantem link original', () => {
 test('sem link original nao inventa link nem intermediaria', () => {
   const r = formatarMensagemOferta('Produto sem link\nPor R$ 10,00\n🎟️ Cupom TESTE');
   assert.doesNotMatch(r, /https?:\/\//);
-  assert.match(r, /Cupom TESTE/);
+  assert.doesNotMatch(r, /Cupom TESTE/); // cupom sem vinculo nao e prova
 });
 test('original igual ao formatado e idempotente', () => {
   const uma = formatarMensagemOferta('Produto\nPor R$ 10,00\n' + ML);
   assert.equal(formatarMensagemOferta(uma), uma);
   assert.equal((uma.match(/#publicidade/g) || []).length, 0);
 });
-test('editado a mao preserva cupom pagamento e aviso sem duplicar', () => {
+test('editado a mao: cupom/Pix sem prova removidos, sem duplicar aviso', () => {
   const r = formatarMensagemOferta('Produto editado pelo Lucas\nPor R$ 10,00\n' + SHOPEE + '\n🎟️ Cupom MANUAL\n💳 Boleto ou Pix\n⚠️ Link de afiliado — #publicidade. Preço e estoque podem mudar; confira no site.');
   assert.match(r, /editado pelo Lucas/);
-  assert.match(r, /Cupom MANUAL/);
-  assert.match(r, /Boleto ou Pix/);
+  assert.doesNotMatch(r, /Cupom MANUAL/);
+  assert.doesNotMatch(r, /Boleto ou Pix/);
   assert.equal((r.match(/#publicidade/g) || []).length, 0);
 });
 test('payload texto com preview usa link original sem intermediaria', () => {

@@ -77,10 +77,23 @@ async function chamarShopeeGraphQL(query, credenciais) {
     return { httpStatus: resposta.status, dados };
 }
 
-function validarInteiro(nome, valor) {
-    if (!Number.isInteger(valor)) {
-        throw new TypeError(`${nome} deve ser um número inteiro.`);
+function validarInteiro(nome, valor, minimo, maximo) {
+    if (!Number.isInteger(valor) || (minimo != null && valor < minimo) ||
+        (maximo != null && valor > maximo)) {
+        const erro = new TypeError(`${nome} fora da faixa valida.`);
+        erro.codigo = 'PARAMETRO_INVALIDO'; erro.httpStatus = 400;
+        throw erro;
     }
+}
+function validarIdShopee(nome, valor) {
+    if (valor == null || valor === '') return null;
+    const texto = String(valor).trim();
+    if (!/^\d+$/.test(texto) || !(Number(texto) > 0) || !Number.isSafeInteger(Number(texto))) {
+        const erro = new TypeError(`${nome} invalido.`);
+        erro.codigo = 'PARAMETRO_INVALIDO'; erro.httpStatus = 400;
+        throw erro;
+    }
+    return Number(texto);
 }
 
 
@@ -127,10 +140,12 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     if (typeof keyword !== 'string') {
         throw new TypeError('keyword deve ser uma string.');
     }
-    validarInteiro('page', page);
-    validarInteiro('limit', limit);
-    validarInteiro('sortType', sortType);
-    validarInteiro('listType', listType);
+    validarInteiro('page', page, 1, 100);
+    validarInteiro('limit', limit, 1, 50);
+    validarInteiro('sortType', sortType, 1, 5);
+    validarInteiro('listType', listType, 0, 5);
+    itemId = validarIdShopee('itemId', itemId);
+    shopId = validarIdShopee('shopId', shopId);
 
     const query = `
       query {
@@ -194,8 +209,9 @@ async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
 }
 
 async function buscarLojasShopee({ credenciais = null, keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {
-validarInteiro('page', page);
-validarInteiro('limit', limit);
+validarInteiro('page', page, 1, 100);
+validarInteiro('limit', limit, 1, 50);
+validarInteiro('sortType', sortType, 1, 5);
   const query = [
     'query {',
     '  shopOfferV2(',
@@ -215,9 +231,15 @@ validarInteiro('limit', limit);
     '}'
   ].join(String.fromCharCode(10));
   const resultado = await chamarShopeeGraphQL(query, credenciais);
-  const nodes = resultado && resultado.shopOfferV2 && Array.isArray(resultado.shopOfferV2.nodes) ? resultado.shopOfferV2.nodes : [];
+  const erroLojas = erroDaRespostaShopee(resultado, 'marketplace');
+  if (erroLojas) throw erroLojas;
+  const nodes = resultado && resultado.dados && resultado.dados.data &&
+    resultado.dados.data.shopOfferV2 && Array.isArray(resultado.dados.data.shopOfferV2.nodes)
+    ? resultado.dados.data.shopOfferV2.nodes : [];
   if (!nodes.length && keyword) {
     const busca = await buscarOfertasShopee({ keyword, limit: 50, credenciais });
+    const erroBusca = erroDaRespostaShopee(busca, 'marketplace');
+    if (erroBusca) throw erroBusca;
     const produtos = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
     const mapa = {};
     produtos.forEach(function (p) { if (p.shopId && !mapa[p.shopId]) mapa[p.shopId] = { shopId: p.shopId, nome: p.shopName, comissao: p.commissionRate, imagem: p.imageUrl, link: p.offerLink, avaliacao: p.ratingStar }; });
@@ -280,3 +302,4 @@ module.exports = {
   erroDaRespostaShopee
 };
 module.exports.buscarLojasShopee = buscarLojasShopee;
+module.exports.validarIdShopee = validarIdShopee;

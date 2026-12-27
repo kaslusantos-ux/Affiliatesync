@@ -17,22 +17,25 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const galaxy = {
   titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto',
-  marketplace: 'mercadolivre', itemId: 'MLB-GALAXY-TESTE', shopId: 'loja-ml',
-  preco: 920.55, precoAntigo: 1499, percentualOff: 38,
-  percentualComprovado: true,
-  condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
-  linkAfiliado: 'https://meli.la/galaxy-teste', imagem: ''
+  marketplace: 'mercadolivre', itemId: 'MLB1234567890', shopId: 'loja-ml',
+  preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', percentualOff: 38,
+  percentualComprovado: true, fontePercentual: 'pagina-ml',
+  condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
+  linkAfiliado: 'https://meli.la/galaxy-teste', imagem: 'https://http2.mlstatic.com/galaxy.jpg',
+  rotuloPreco: 'Por R$ 920,55 (38% OFF) no Pix', rotuloDe: 'De R$ 1.499,00',
+  mensagemPronta: '*Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto*\n\n~De R$ 1.499,00~\n\nPor *R$ 920,55* (38% OFF) no Pix\n\nOu R$ 969,00 em 10x sem juros.\n\nhttps://meli.la/galaxy-teste\n\n_Esta oferta pode acabar a qualquer momento!_',
+  precoSnapshot: { precoCentavos: 92055, precoOriginalCentavos: 149900, percentualOff: 38, tipoPreco: 'por', precoAlternativoCentavos: 96900, condicaoPagamento: { tipo: 'pix', precoAlternativoCentavos: 96900, parcelas: { quantidade: 10, valorCentavos: 9690, semJuros: true } }, linkAfiliado: 'https://meli.la/galaxy-teste' }
 };
 const faixa = {
   titulo: 'Relógio Digital com Variações', marketplace: 'shopee',
   itemId: '123456789', shopId: '987654', preco: 13.99,
-  priceMin: 13.99, priceMax: 28.99, rotuloPreco: 'Por R$ 13,99',
+  priceMin: 13.99, priceMax: 28.99, rotuloPreco: 'A partir de R$ 13,99', mensagemPronta: '*Relógio Digital com Variações*\n\nA partir de *R$ 13,99*\n\nhttps://s.shopee.com.br/relogio-teste\n\n_Esta oferta pode acabar a qualquer momento!_',
   precoSnapshot: {
     precoCentavos: 1399, precoOriginalCentavos: null,
     faixaCentavos: { min: 1399, max: 2899 }, tipoPreco: 'a_partir_de',
     linkAfiliado: 'https://s.shopee.com.br/relogio-teste'
   },
-  linkAfiliado: 'https://s.shopee.com.br/relogio-teste', imagem: ''
+  linkAfiliado: 'https://s.shopee.com.br/relogio-teste', imagem: 'https://down-br.img.susercontent.com/relogio.jpg'
 };
 
 function criarInterface(opcoes) {

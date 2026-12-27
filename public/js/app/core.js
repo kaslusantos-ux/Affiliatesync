@@ -62,130 +62,43 @@
       .replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ',' +
       String(Math.abs(c % 100)).padStart(2, '0');
   }
-  function centavosDe(v) {
-    if (v == null || v === '') return null;
-    if (typeof v === 'object') {
-      if (Number.isInteger(v.centavos)) return v.centavos > 0 ? v.centavos : null;
-      if (v.amount != null) return centavosDe(v.amount);
-      return null;
-    }
-    if (typeof v === 'number') return isFinite(v) && v > 0 ? Math.round(v * 100) : null;
-    var t = String(v).replace(/R\$/gi, '').replace(/\s/g, '')
-      .replace(/[^0-9.,-]/g, '');
-    if (!/\d/.test(t)) return null;
-    if (t.indexOf(',') >= 0 && t.indexOf('.') >= 0) {
-      t = t.lastIndexOf(',') > t.lastIndexOf('.')
-        ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, '');
-    } else if (t.indexOf(',') >= 0) t = t.replace(',', '.');
-    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
-    var n = Number(t);
-    return isFinite(n) && n > 0 ? Math.round(n * 100) : null;
-  }
   function centavosInteiros(v) {
     var n = Number(v);
     return Number.isInteger(n) && n > 0 ? n : null;
   }
-  function valorCentavos(p, camposCent, camposReais) {
-    for (var i = 0; i < camposCent.length; i++) {
-      var c = centavosInteiros(p[camposCent[i]]);
-      if (c != null) return c;
-    }
-    for (var j = 0; j < camposReais.length; j++) {
-      if (p[camposReais[j]] != null && p[camposReais[j]] !== '') {
-        var r = centavosDe(p[camposReais[j]]);
-        if (r != null) return r;
-      }
-    }
-    return null;
-  }
-  /* Espelho de exibição do motor central de preços: faixa sem
-     variação = "A partir de"; De só comprovado do mesmo anúncio;
-     percentual oficial ou calculado com floor, nunca para cima. */
+  /* Interface apenas exibe dados comerciais normalizados pelo
+     servidor (snapshot em centavos + rotulos/mensagem). Nenhuma
+     conversao de reais, calculo de percentual ou formatacao
+     comercial paralela no navegador. */
   function precoInfo(p) {
     p = p || {};
     var snap = p.precoSnapshot || {};
-    var faixaSnap = snap.faixaCentavos && typeof snap.faixaCentavos === 'object'
-      ? snap.faixaCentavos : null;
-    var faixaProduto = p.faixaCentavos && typeof p.faixaCentavos === 'object'
-      ? p.faixaCentavos : null;
-    var min = centavosInteiros(faixaSnap && faixaSnap.min);
-    if (min == null) min = centavosInteiros(faixaProduto && faixaProduto.min);
-    if (min == null) min = valorCentavos(p,
-      ['precoMinCentavos', 'priceMinCentavos'], ['priceMin', 'precoMin']);
-    if (min == null) min = centavosInteiros(snap.precoMinCentavos);
-    var max = centavosInteiros(faixaSnap && faixaSnap.max);
-    if (max == null) max = centavosInteiros(faixaProduto && faixaProduto.max);
-    if (max == null) max = valorCentavos(p,
-      ['precoMaxCentavos', 'priceMaxCentavos'], ['priceMax', 'precoMax']);
-    if (max == null) max = centavosInteiros(snap.precoMaxCentavos);
-    var tipoPreco = snap.tipoPreco || p.tipoPreco || null;
-    var variacao = p.variacaoId || p.modelId || snap.variacaoId;
-    var faixa = !variacao && min != null &&
-      (tipoPreco === 'a_partir_de' || (max != null && max > min));
-    if (!faixa) tipoPreco = 'por';
-    else tipoPreco = 'a_partir_de';
-    var por = faixa ? min : null;
-    if (por == null && Object.prototype.hasOwnProperty.call(snap, 'precoCentavos')) {
-      por = centavosInteiros(snap.precoCentavos);
-    }
-    if (por == null) {
-      por = valorCentavos(p,
-        ['precoCentavos', 'priceCentavos', 'precoPorCentavos'],
-        ['preco', 'price', 'precoPor']);
-    }
-    var de = null;
-    if (!faixa) {
-      if (Object.prototype.hasOwnProperty.call(snap, 'precoOriginalCentavos')) {
-        de = centavosInteiros(snap.precoOriginalCentavos);
-      }
-      if (de == null) {
-        de = valorCentavos(p,
-          ['precoAntigoCentavos', 'precoOriginalCentavos', 'deCentavos'],
-          ['precoAntigo', 'precoOriginal']);
-      }
-    }
+    var dados = p.dadosComerciais || {};
+    var faixa = snap.faixaCentavos && typeof snap.faixaCentavos === 'object'
+      ? { min: centavosInteiros(snap.faixaCentavos.min),
+          max: centavosInteiros(snap.faixaCentavos.max) } : null;
+    if (faixa && faixa.min == null) faixa = null;
+    var por = centavosInteiros(snap.precoCentavos);
+    if (por == null) por = centavosInteiros(dados.precoCentavos);
+    var de = centavosInteiros(snap.precoOriginalCentavos);
+    if (de == null) de = centavosInteiros(dados.precoOriginalCentavos);
     if (de != null && por != null && de <= por) de = null;
-    if (marketplaceProduto(p) === 'shopee') de = null;
-    var pct = null;
-    if (!faixa && p.percentualComprovado && p.percentualOff) {
-      pct = Math.floor(Number(p.percentualOff));
-    } else if (!faixa && snap.percentualOff) {
-      pct = Math.floor(Number(snap.percentualOff));
-    } else if (!faixa && p.priceDiscountRate &&
-      !(p.marketplace === 'mercadolivre' || p.plataforma === 'mercadolivre')) {
-      pct = Math.floor(Number(p.priceDiscountRate));
-    } else if (de != null && por != null && de > por) {
-      pct = Math.floor(((de - por) * 100) / de);
-    }
-    var cond = snap.condicaoPagamento || p.condicaoPagamento;
-    var pix = cond && (cond.tipo === 'pix' || /pix/i.test(String(cond.tipo || cond)));
-    var alternativo = centavosInteiros(snap.precoAlternativoCentavos);
-    if (alternativo == null && cond) {
-      alternativo = centavosInteiros(cond.precoAlternativoCentavos);
-      if (alternativo == null && cond.precoAlternativo != null) {
-        alternativo = centavosDe(cond.precoAlternativo);
-      }
-    }
-    if (alternativo == null && p.precoAlternativoCentavos != null) {
-      alternativo = centavosInteiros(p.precoAlternativoCentavos);
-    }
-    var rotulo = por == null ? '' :
-      (faixa ? 'A partir de ' : 'Por ') + moedaCentavos(por) +
-      (pct ? ' (' + pct + '% OFF)' : '') + (pix ? ' no Pix' : '');
+    var pct = snap.percentualOff != null ? Number(snap.percentualOff)
+      : dados.percentualOff != null ? Number(dados.percentualOff) : null;
+    if (!isFinite(pct) || pct <= 0) pct = null;
+    var cond = snap.condicaoPagamento || null;
     return {
-      por: por, de: de,
-      porCentavos: por, deCentavos: de,
-      faixaCentavos: faixa ? { min: min, max: max } : null,
-      tipoPreco: tipoPreco,
-      alternativoCentavos: alternativo,
-      parcelas: cond && cond.parcelas
-        ? (typeof cond.parcelas === 'object'
-          ? (cond.parcelas.quantidade || cond.parcelas.parcelas ||
-            cond.parcelas.vezes || null)
-          : cond.parcelas)
-        : null,
-      condicaoPagamento: cond || null,
-      pct: pct, percentual: pct, faixa: faixa, pix: !!pix, rotulo: rotulo
+      por: por, de: de, porCentavos: por, deCentavos: de,
+      faixaCentavos: faixa,
+      tipoPreco: snap.tipoPreco || dados.tipoPreco || 'por',
+      alternativoCentavos: centavosInteiros(snap.precoAlternativoCentavos),
+      parcelas: cond && cond.parcelas ? cond.parcelas : null,
+      condicaoPagamento: cond,
+      pct: pct, percentual: pct, faixa: Boolean(faixa),
+      pix: Boolean(cond && cond.tipo === 'pix'),
+      rotulo: p.rotuloPreco || dados.rotuloPreco || '',
+      rotuloDe: p.rotuloDe || dados.rotuloDe ||
+        (de != null ? 'De ' + moedaCentavos(de) : '')
     };
   }
   function tituloProduto(p) {
@@ -226,7 +139,11 @@
   }
   function aprovada(item) {
     var p = itemProduto(item);
-    return Boolean((item && item.aprovacaoId) || p.aprovacaoId);
+    var aprovacaoId = (item && item.aprovacaoId) || p.aprovacaoId;
+    var snapshot = (item && item.precoSnapshot) || p.precoSnapshot;
+    var mensagem = (item && item.mensagemAprovada) || p.mensagemAprovada;
+    return Boolean(aprovacaoId && snapshot && mensagem &&
+      !precisaNovaAprovacao(item));
   }
   function precisaNovaAprovacao(item) {
     var p = itemProduto(item);
@@ -445,8 +362,14 @@
       .then(function () { return window.FilaUsuario.salvarAgora(estado.fila); })
       .then(function (resultado) {
         if (!resultado || resultado.ok !== true || !resultado.dados ||
-            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso) {
+            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso ||
+            resultado.dados.fonte === 'memoria' || resultado.dados.duravel === false) {
           throw erroPersistenciaFila(resultado);
+        }
+        if (resultado.dados.descartados) {
+          toast(resultado.dados.descartados +
+            ' item(ns) não entraram na fila salva (duplicados ou limite de ' +
+            (resultado.dados.limiteItens || 100) + ').');
         }
         estado.filaPendentePersistencia = false;
         estado.filaErroPersistencia = '';
@@ -470,8 +393,13 @@
       .then(function () { return window.FilaUsuario.agendarSalvar(estado.fila); })
       .then(function (resultado) {
         if (!resultado || resultado.ok !== true || !resultado.dados ||
-            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso) {
+            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso ||
+            resultado.dados.fonte === 'memoria' || resultado.dados.duravel === false) {
           throw erroPersistenciaFila(resultado);
+        }
+        if (resultado.dados.descartados) {
+          toast(resultado.dados.descartados +
+            ' item(ns) não entraram na fila salva (duplicados ou limite).');
         }
         estado.filaPendentePersistencia = false;
         estado.filaErroPersistencia = '';

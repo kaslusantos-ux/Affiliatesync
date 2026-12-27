@@ -26,7 +26,7 @@ let qrDataUrl = null;
 let ultimoErro = '';
 let sessaoInfo = { fonte: 'local', precisaNovoQr: false, aviso: null }; let qrPendente = false; let desconexaoManual = false;
 let processando = false;
-let pararFila = false; let cacheGrupos = { quando: 0, grupos: [] };
+let pararFila = false; let canceladoFila = false; let cacheGrupos = { quando: 0, grupos: [] };
 
 function garantirDir() { fs.mkdirSync(DIR_SESSAO, { recursive: true }); }
 function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'utf8')); } catch (e) { return padrao; } }
@@ -35,7 +35,7 @@ function gravarJson(arq, valor) { garantirDir(); fs.writeFileSync(arq, JSON.stri
 function configPadrao() {
   return { enabled: false, pausado: false, grupoJid:'',grupoNome:'',gruposJids:[],gruposNomes:[], intervaloSegundos: 50, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
 }
-function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); } function gruposDestino(cfg){const lista=Array.isArray(cfg&&cfg.gruposJids)?cfg.gruposJids.filter(function(j){return typeof j==='string'&&j.endsWith('@g.us');}):[];if(lista.length)return Array.from(new Set(lista));return cfg&&cfg.grupoJid?[cfg.grupoJid]:[];}
+function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); } function gruposDestino(cfg){var lista=[];var vistos={};[cfg&&cfg.grupoJid].concat((cfg&&cfg.gruposJids)||[]).forEach(function(j){if(j&&/@g\.us$/.test(j)&&!vistos[j]){vistos[j]=1;lista.push(j);}});return lista;} // destinos autorizados; cada lote dispara para UM destino escolhido (multi-grupo desabilitado)
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
 function registrarLog(entrada) {
   const log = lerLog();
@@ -109,6 +109,9 @@ function normalizarNomeGrupo(nome){return String(nome||'').replace(/\s*\(\d+\s+p
   return String(nome || "").replace(/Vem[ ]*Descontinho[ ]*A./gi, "Descontinhos da Babi");
 }
 function textoOferta(oferta) {
+  if (oferta && typeof oferta === 'object' && oferta.mensagemAprovada && oferta.precoSnapshot) {
+    return ofertaFormato.aplicarFormatoPayload({ text: oferta.mensagemAprovada }, oferta).text;
+  }
   if (typeof oferta === "string") return mensagemLimpa(oferta);
   if (!oferta || typeof oferta !== "object") return "";
   const bruto = [oferta.msg, oferta.mensagem, oferta.mensagemPronta, oferta.texto].find(function (v) { return typeof v === "string" && v.trim(); });
@@ -129,8 +132,8 @@ function normalizarTextoUmLinkShopee(textoBruto, linkBruto) { const link = Strin
   }
   const texto = textoOferta(oferta);
   if (!texto || texto === "[object Object]") throw new Error("Oferta sem texto da mensagem: envio bloqueado para nao mandar [object Object].");
-  const rota = String((opcoes && opcoes.rota) || (opcoes && opcoes.textoPuro ? 'texto-puro' : 'whatsapp')).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'whatsapp'; const imagem = imagemOferta(oferta); let motivoPreview = 'link-ou-imagem-invalido'; const dados = (oferta && typeof oferta === 'object') ? oferta : {}; const link = String(dados.linkAfiliado || dados.link || dados.url || dados.offerLink || dados.affiliateLink || ((texto.match(/https:\/\/[^\s]+/gi) || []).find(function (u) { return /(shopee|meli\.la|mercadolivre)/i.test(u); }) || '')).trim(); const titulo = String(dados.titulo || dados.nome || dados.productName || dados.title || '').trim() || (texto.split(String.fromCharCode(10)).map(function (l) { return l.replace(/^[^A-Za-z0-9À-ÿ]+/, '').replace(/\*+$/, '').trim(); }).find(function (l) { return l.length >= 8 && !/https?:/i.test(l) && !/^R[^0-9]{0,2}\d/i.test(l) && !/^(loja|cupom|esta oferta|corre|aproveita|por apenas|de:|por:)/i.test(l); }) || ''); const precoBruto = dados.precoAtual || dados.preco || dados.precoPor || dados.price; const preco = (typeof precoBruto === 'number' && isFinite(precoBruto) ? 'R' + String.fromCharCode(36) + ' ' + precoBruto.toFixed(2).replace('.', ',') : String(precoBruto || '').trim()) || ((texto.match(/R[^0-9]{0,2}\d{1,3}(?:\.\d{3})*,\d{2}/) || [''])[0]); const loja = String(dados.loja || dados.mercado || dados.marketplace || dados.lojaNome || dados.store || '').trim() || ((texto.match(/Loja(?: Oficial)?:[ ]*([A-Za-z0-9À-ÿ .&-]+)/i) || [])[1] || '').trim() || (/meli\.la|mercadolivre/i.test(link) ? 'Mercado Livre' : (/shopee/i.test(link) ? 'Shopee' : '')); const urgencia = String(dados.urgencia || dados.urgency || '').trim(); let descricao = [loja, preco, urgencia].filter(Boolean).join(' - '); if (!link) motivoPreview = 'sem-link'; else if (!imagem) motivoPreview = 'sem-imagem'; else if (!titulo) motivoPreview = 'sem-titulo'; else if (!descricao) descricao = 'Oferta ' + (loja || 'Mercado Livre') + ' - toque para ver'; const urlOg = (!link || !imagem || !titulo || !descricao) ? null : ofertaPreview.montarUrlPreview('https://affiliatesync.onrender.com', { titulo: 'Toque para abrir', descricao: '', destino: link, link, imagem }); if (urlOg) { const textoFinal = normalizarTextoUmLinkShopee(texto, link); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim motivo=ok'); return { payload: { text: textoFinal, linkPreviewInfo: { 'canonical-url': urlOg, 'matched-text': link, title: 'Toque para abrir', description: '', previewType: 0, jpegThumbnail: Buffer.isBuffer(dados.thumbnailBuffer) ? dados.thumbnailBuffer : undefined } }, preview: true, motivo: 'ok', urlOg, link, titulo: 'Toque para abrir', descricao: '' }; } console.log('[preview-compartilhado] rota=' + rota + ' aplicado=nao motivo=' + motivoPreview); if (opcoes && opcoes.textoPuro) return { payload: { text: normalizarTextoUmLinkShopee(texto, link) }, preview: false, motivo: motivoPreview }; 
-  const textoUmLink = normalizarTextoUmLinkShopee(texto, link); return { payload: imagem ? { image: { url: imagem }, caption: textoUmLink } : { text: textoUmLink }, preview: false, motivo: motivoPreview }; } function montarPayloadOferta(oferta, opcoes) {
+  const rota = String((opcoes && opcoes.rota) || (opcoes && opcoes.textoPuro ? 'texto-puro' : 'whatsapp')).replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'whatsapp'; const imagem = imagemOferta(oferta); let motivoPreview = 'link-ou-imagem-invalido'; const dados = (oferta && typeof oferta === 'object') ? oferta : {}; const link = String((dados.precoSnapshot && dados.precoSnapshot.linkAfiliado) || dados.linkAfiliado || dados.link || dados.url || dados.offerLink || dados.affiliateLink || ((texto.match(/https:\/\/[^\s]+/gi) || []).find(function (u) { return /(shopee|meli\.la|mercadolivre)/i.test(u); }) || '')).trim(); const titulo = String(dados.titulo || dados.nome || dados.productName || dados.title || '').trim() || (texto.split(String.fromCharCode(10)).map(function (l) { return l.replace(/^[^A-Za-z0-9À-ÿ]+/, '').replace(/\*+$/, '').trim(); }).find(function (l) { return l.length >= 8 && !/https?:/i.test(l) && !/^R[^0-9]{0,2}\d/i.test(l) && !/^(loja|cupom|esta oferta|corre|aproveita|por apenas|de:|por:)/i.test(l); }) || ''); const precoBruto = dados.precoAtual || dados.preco || dados.precoPor || dados.price; const preco = (typeof precoBruto === 'number' && isFinite(precoBruto) ? 'R' + String.fromCharCode(36) + ' ' + precoBruto.toFixed(2).replace('.', ',') : String(precoBruto || '').trim()) || ((texto.match(/R[^0-9]{0,2}\d{1,3}(?:\.\d{3})*,\d{2}/) || [''])[0]); const loja = String(dados.loja || dados.mercado || dados.marketplace || dados.lojaNome || dados.store || '').trim() || ((texto.match(/Loja(?: Oficial)?:[ ]*([A-Za-z0-9À-ÿ .&-]+)/i) || [])[1] || '').trim() || (/meli\.la|mercadolivre/i.test(link) ? 'Mercado Livre' : (/shopee/i.test(link) ? 'Shopee' : '')); const urgencia = String(dados.urgencia || dados.urgency || '').trim(); let descricao = [loja, preco, urgencia].filter(Boolean).join(' - '); if (!link) motivoPreview = 'sem-link'; else if (!imagem) motivoPreview = 'sem-imagem'; else if (!titulo) motivoPreview = 'sem-titulo'; else if (!descricao) descricao = 'Oferta ' + (loja || 'Mercado Livre') + ' - toque para ver'; const urlOg = (!link || !imagem || !titulo || !descricao) ? null : ofertaPreview.montarUrlPreview('https://affiliatesync.onrender.com', { titulo: 'Toque para abrir', descricao: '', destino: link, link, imagem }); if (urlOg) { const textoFinal = (dados.mensagemAprovada && dados.precoSnapshot) ? texto : normalizarTextoUmLinkShopee(texto, link); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim motivo=ok'); return { payload: { text: textoFinal, linkPreviewInfo: { 'canonical-url': urlOg, 'matched-text': link, title: 'Toque para abrir', description: '', previewType: 0, jpegThumbnail: Buffer.isBuffer(dados.thumbnailBuffer) ? dados.thumbnailBuffer : undefined } }, preview: true, motivo: 'ok', urlOg, link, titulo: 'Toque para abrir', descricao: '' }; } console.log('[preview-compartilhado] rota=' + rota + ' aplicado=nao motivo=' + motivoPreview); if (opcoes && opcoes.textoPuro) return { payload: { text: normalizarTextoUmLinkShopee(texto, link) }, preview: false, motivo: motivoPreview }; 
+  const textoUmLink = (dados.mensagemAprovada && dados.precoSnapshot) ? texto : normalizarTextoUmLinkShopee(texto, link); return { payload: imagem ? { image: { url: imagem }, caption: textoUmLink } : { text: textoUmLink }, preview: false, motivo: motivoPreview }; } function montarPayloadOferta(oferta, opcoes) {
   // Fila/lote chama esta funcao LOCAL, nao a exportada com wrappers: sem o
   // formatador central aqui, o lote mandava titulo com preco e sem o De real
   // enquanto o Gerador (rota exportada) saia correto (2026-12-25).
@@ -144,7 +147,7 @@ function status() {
     enabled: !!cfg.enabled,
     estado: cfg.pausado && estadoConexao === 'conectado' ? 'pausado' : estadoConexao,
     conectado: estadoConexao === 'conectado',
-    pausado: !!cfg.pausado,
+    pausado: !!cfg.pausado, cancelado: canceladoFila,
     processando: processando,
     qr: estadoConexao === 'aguardando_qr' ? qrDataUrl : null,
     ultimoErro: ultimoErro,
@@ -163,6 +166,10 @@ async function salvarConfig(parcial) {
     cfg.grupoJid = parcial.grupoJid;
   }
   if (typeof parcial.grupoNome === 'string') cfg.grupoNome = normalizarNomeGrupo(parcial.grupoNome).slice(0, 120);
+  if (typeof parcial.grupoJid === 'string' || typeof parcial.grupoNome === 'string') {
+    cfg.gruposJids = cfg.grupoJid ? [cfg.grupoJid] : [];
+    cfg.gruposNomes = cfg.grupoJid ? [cfg.grupoNome || ''] : [];
+  }
   if (parcial.intervaloSegundos != null) {
     cfg.intervaloSegundos = Math.min(600, Math.max(INTERVALO_MINIMO, parseInt(parcial.intervaloSegundos, 10) || 50));
   }
@@ -185,6 +192,7 @@ async function salvarConfig(parcial) {
   await salvarConfigRemota(cfg);
   if (!cfg.enabled) { pararFila = true; desconectarSocket(); }
   if (cfg.pausado) pararFila = true;
+  else if (cfg.enabled) { pararFila = false; canceladoFila = false; }
   return status();
 }
 function desconectarSocket() {
@@ -441,6 +449,7 @@ function destinosAutorizados() {
 
 async function enviarLote(ofertas, opcoes) {
   const cfg = (opcoes && opcoes.__cfgTeste) || lerConfig();
+  const pausadoAgora = () => (opcoes && opcoes.__cfgTeste) ? Boolean(cfg.pausado) : Boolean(lerConfig().pausado);
   const simulacao = Boolean(opcoes && opcoes.simulacao);
   opcoes = Object.assign({}, opcoes || {}, {
     rota: (opcoes && opcoes.rota) || 'lote-automatico'
@@ -475,7 +484,7 @@ async function enviarLote(ofertas, opcoes) {
     throw new Error('Estado do lote no Supabase indisponivel: ' + estadoRemoto.erro);
   }
   processando = true;
-  pararFila = false;
+  pararFila = false; canceladoFila = false;
   try {
     const usuarioLote = filaUsuario.normalizarUsuario(opcoes.usuario) ||
       filaUsuario.USUARIO_LEGADO;
@@ -492,8 +501,12 @@ async function enviarLote(ofertas, opcoes) {
       limiteDiario: cfg.limiteDiario,
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
-      deveParar: () => !simulacao &&
-        (pararFila || (!opcoes.ignorarPausa && cfg.pausado)),
+      deveParar: () => {
+        if (simulacao) return null;
+        if (canceladoFila) return 'cancelado';
+        if (pararFila || (!opcoes.ignorarPausa && pausadoAgora())) return 'pausado';
+        return null;
+      },
       antesDeEnviar: async (item) => {
         if (ambienteHomologacao.ehOfertaSimulada(item.oferta)) {
           return Number(item.oferta.preco) > 0
@@ -548,7 +561,12 @@ async function enviarLote(ofertas, opcoes) {
         // Falhas antes do transporte e no transporte sao distinguidas
         // para o ciclo unico finalizar item e reserva no mesmo estado.
         try {
-          if (pararFila || (!opcoes.ignorarPausa && cfg.pausado)) {
+          if (canceladoFila) {
+            const erroCancel = new Error('Envio cancelado antes de enviar esta oferta.');
+            erroCancel.codigo = 'CANCELADO_ANTES_DO_ENVIO';
+            throw erroCancel;
+          }
+          if (pararFila || (!opcoes.ignorarPausa && pausadoAgora())) {
             const erroPausa = new Error('Envio pausado antes de enviar esta oferta.');
             erroPausa.codigo = 'PAUSADO_ANTES_DO_ENVIO';
             throw erroPausa;
@@ -570,8 +588,17 @@ async function enviarLote(ofertas, opcoes) {
           erro.transporteIniciado = false;
           throw erro;
         }
+        // Reverificacao final imediatamente antes do transporte.
+        if (canceladoFila || pararFila || (!opcoes.ignorarPausa && pausadoAgora())) {
+          const erroParada = new Error(canceladoFila ? 'Envio cancelado antes de enviar esta oferta.' : 'Envio pausado antes de enviar esta oferta.');
+          erroParada.codigo = canceladoFila ? 'CANCELADO_ANTES_DO_ENVIO' : 'PAUSADO_ANTES_DO_ENVIO';
+          erroParada.transporteIniciado = false;
+          throw erroParada;
+        }
         try {
-          await (opcoes.__sockTeste || sock).sendMessage(destino.jid, payload);
+          const respostaEnvio = await (opcoes.__sockTeste || sock).sendMessage(destino.jid, payload);
+          const mensagemId = respostaEnvio && ((respostaEnvio.key && respostaEnvio.key.id) || respostaEnvio.id);
+          if (mensagemId) payload.mensagemId = String(mensagemId);
         } catch (erro) {
           erro.transporteIniciado = true;
           throw erro;
@@ -588,7 +615,7 @@ async function enviarLote(ofertas, opcoes) {
         try {
           await require('./envioSeguro').finalizarReserva(
             chaveReserva, estadoReserva,
-            desfecho.motivo ? { erro: String(desfecho.motivo).slice(0, 160) } : {},
+            Object.assign(desfecho.motivo ? { erro: String(desfecho.motivo).slice(0, 160) } : {}, desfecho.mensagemId ? { mensagemId: desfecho.mensagemId } : {}, desfecho.aviso ? { aviso: desfecho.aviso } : {}),
             opcoes);
           return { estadoReserva };
         } catch (e) {
@@ -631,6 +658,7 @@ async function enviarLote(ofertas, opcoes) {
         pulada: Boolean(r.pulada),
         bloqueada: Boolean(r.pulada && status !== 'pendente' && status !== 'pausado'),
         estadoReserva: r.estadoReserva || undefined,
+        mensagemId: r.mensagemId || undefined,
         aviso: r.aviso || undefined,
         payload: r.payload ? {
           text: r.payload.text,
@@ -677,9 +705,10 @@ async function enviarLote(ofertas, opcoes) {
 }
 
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
-async function pausar(){return salvarConfig({pausado:true});}
-async function retomar(){return salvarConfig({pausado:false});}
-module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
+async function pausar(){pararFila=true;return salvarConfig({pausado:true});}
+async function retomar(){pararFila=false;canceladoFila=false;return salvarConfig({pausado:false});}
+async function cancelar(){canceladoFila=true;pararFila=true;const st=await salvarConfig({pausado:true});return Object.assign({},st,{cancelado:true});}
+module.exports = { gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
@@ -709,9 +738,13 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
   }
   function erroCodigo(codigo,msg,extra){var e=new Error(msg);e.codigo=codigo;if(extra)Object.assign(e,extra);return e;}
   async function reconfirmar(o, buscar, usuarioOpcoes){
-    if(o&&(o.simuladaHomologacao===true||o.origem==='simulacao-homologacao'))return o;
-    var link=linkMl(o);
-    if(!link) return o;
+    // Flag de simulacao fabricada nao contorna reconfirmacao; so a
+    // oferta simulada gerada pelo servidor (example.invalid) passa.
+    if(ambienteHomologacao.ehOfertaSimulada(o))return o;
+    // Link exclusivamente do snapshot aprovado (nunca regex da mensagem).
+    var link=String((o&&o.precoSnapshot&&o.precoSnapshot.linkAfiliado)||'');
+    if(!link)throw erroCodigo('link_nao_reconfirmado','Link aprovado ausente no snapshot; reconfirmacao bloqueada.');
+    if(!require('./envioSeguro').urlMlAutorizada(link))throw erroCodigo('link_afiliado_nao_comprovado','Link aprovado fora do Mercado Livre; reconfirmacao bloqueada.');
     var produto=null;
     try{
       if(buscar){ produto=await buscar(link,o); }
@@ -722,7 +755,8 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
         var r=await ml.produtoPorLinkMl(link,{
           cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
           etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
-          usuario:usuarioOpcoes||o.usuario||o._usuario
+          usuario:usuarioOpcoes||o.usuario||o._usuario,
+          oauthUsuario:usuarioOpcoes||o.usuario||o._usuario
         },fetch);
         produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
       }
@@ -732,59 +766,78 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
       throw erroCodigo('preco_nao_encontrado','Preço do Mercado Livre não confirmado (não encontrado) agora para "'+String(o.titulo||o.nome||'oferta').slice(0,60)+'". Envio bloqueado para não sair valor errado; tente de novo em instantes.');
     }
     var de=num(produto&&(produto.precoAntigo||produto.precoOriginal));
-    // OS-001A: identidade e preco aprovado nao mudam em silencio.
-    var idAprovado=String(o.itemId||o.id||'').toUpperCase(), idAtual=String((produto&&(produto.itemId||produto.id))||'').toUpperCase();
-    if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')!==0) throw erroCodigo('identidade_nao_confirmada','Identidade do anuncio nao confirmada na reconfirmacao; envio bloqueado.'); if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')===0&&idAprovado!==idAtual) throw erroCodigo('identidade_divergente','O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
-    var porAprovado=num(o.preco!=null?o.preco:(o.precoAtual!=null?o.precoAtual:o.precoPor));
-    if(porAprovado&&Math.round(porAprovado*100)!==Math.round(por*100)) /* OS-001A ajuste CTO: centavos inteiros, sem tolerancia */ throw erroCodigo('preco_alterado','O preço mudou desde a aprovação (aprovado R$ '+porAprovado.toFixed(2).replace('.',',')+', atual R$ '+por.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
-    var deAprovado=num(o.precoAntigo||o.precoOriginal);
-    if(deAprovado>porAprovado&&!(de>por)){
-      // De nao lido na reconfirmacao != De alterado: Por/condicao
-      // comprovados permitem nova versao somente com Por, mediante
-      // nova aprovacao; nunca modificar a aprovada em silencio.
-      console.log('[ml-valores-exatos] de_nao_reconfirmado deAprovado='+deAprovado+' deAtual=ausente fonteDe='+(produto&&produto.fonteDe||'ausente'));
-      throw erroCodigo('de_nao_reconfirmado','O preço De não foi reconfirmado na página do anúncio (não é prova de mudança); precisa de nova aprovação, podendo aprovar nova versão somente com o Por.',{novaVersaoSomentePor:{preco:por,condicaoPagamento:(produto&&produto.condicaoPagamento)||null,precoAlternativo:(produto&&produto.precoAlternativo)||null,parcelas:(produto&&produto.parcelas)||null}});
-    }
-    if(deAprovado>porAprovado&&de>por&&Math.round(de*100)!==Math.round(deAprovado*100)){
-      console.log('[ml-valores-exatos] de_alterado deAprovado='+deAprovado+' deAtual='+de+' fonteDe='+(produto&&produto.fonteDe||'pagina-ml'));
-      throw erroCodigo('de_alterado','O preço De mudou desde a aprovação (aprovado R$ '+deAprovado.toFixed(2).replace('.',',')+', atual R$ '+de.toFixed(2).replace('.',',')+'); precisa de nova aprovação.');
-    }
-    var altAprovado=num(o.precoAlternativo||(o.condicaoPagamento&&o.condicaoPagamento.precoAlternativo)||(o.precoSnapshot&&o.precoSnapshot.precoAlternativoCentavos?o.precoSnapshot.precoAlternativoCentavos/100:0));
-    var altAtual=num(produto&&(produto.precoAlternativo||(produto.condicaoPagamento&&produto.condicaoPagamento.precoAlternativo)));
-    if(altAprovado&&!altAtual) throw erroCodigo('condicao_nao_reconfirmada','O preco alternativo aprovado nao foi reconfirmado; precisa de nova aprovacao.');
-    if(altAprovado&&altAtual&&Math.round(altAprovado*100)!==Math.round(altAtual*100)) throw erroCodigo('preco_alternativo_alterado','O preco alternativo mudou desde a aprovacao (aprovado R$ '+altAprovado.toFixed(2).replace('.',',')+', atual R$ '+altAtual.toFixed(2).replace('.',',')+'); precisa de nova aprovacao.');
-    if(o.precoSnapshot&&o.mensagemAprovada){
-      var motorCmp=require('./precoMotor');
-      var atualSnap=motorCmp.normalizarOferta(Object.assign({},o,produto,{preco:por,precoAntigo:de>por?de:null,precoOriginal:de>por?de:null,condicaoPagamento:(produto&&produto.condicaoPagamento)||null,precoAlternativo:altAtual||null,parcelas:(produto&&produto.parcelas)||null,percentualOff:(produto&&produto.percentualOff)||null,percentualComprovado:Boolean(produto&&produto.percentualOff),fontePercentual:(produto&&produto.fontePercentual)||null,linkAfiliado:o.precoSnapshot.linkAfiliado,_usuario:o._usuario||o.usuario}));
-      var cmpAprovado=motorCmp.compararAprovado(o.precoSnapshot,atualSnap);
-      if(!cmpAprovado.ok) throw erroCodigo('exige_nova_aprovacao','Dados reconfirmados divergem do aprovado ('+cmpAprovado.divergencias.join(', ')+'); precisa de nova aprovacao.',{divergencias:cmpAprovado.divergencias});
+    var snapAprovado=o.precoSnapshot||null;
+    if(!snapAprovado&&o.preco!=null){try{snapAprovado=require('./precoMotor').normalizarOferta(o);}catch(e){snapAprovado=null;}}
+    var idAprovado=String((snapAprovado&&snapAprovado.anuncioId)||o.itemId||'').toUpperCase();
+    var idAtual=String((produto&&(produto.itemId||produto.id))||'').toUpperCase().replace('-','');
+    if(idAprovado.indexOf('MLB')===0&&idAtual.indexOf('MLB')!==0)throw erroCodigo('identidade_nao_confirmada','Identidade do anuncio nao confirmada na reconfirmacao; envio bloqueado.');
+    if(idAprovado.indexOf('MLB')===0&&idAtual!==idAprovado)throw erroCodigo('identidade_divergente','O link do Mercado Livre aponta para outro anúncio; envio bloqueado.');
+    // Snapshot atual somente com evidencia atual do produto: nada de
+    // herdar cupom/titulo/loja/variacao/identidade/extras aprovados.
+    var motorCmp=require('./precoMotor');
+    var atualSnap=motorCmp.normalizarOferta({
+      _usuario:o._usuario||o.usuario,
+      marketplace:'mercadolivre',
+      titulo:produto.titulo||produto.nome||produto.productName||'',
+      itemId:idAtual||null,
+      shopId:produto.shopId!=null?produto.shopId:null,
+      vendedorId:produto.vendedorId||produto.sellerId||null,
+      variacaoId:produto.variacaoId||produto.modelId||null,
+      preco:por,
+      precoAntigo:de>por?de:null,
+      precoOriginal:de>por?de:null,
+      fonteDe:produto.fonteDe||null,
+      deVariacaoId:produto.deVariacaoId||null,
+      priceMin:produto.priceMin!=null?produto.priceMin:null,
+      priceMax:produto.priceMax!=null?produto.priceMax:null,
+      condicaoPagamento:produto.condicaoPagamento||null,
+      precoAlternativo:produto.precoAlternativo!=null?produto.precoAlternativo:null,
+      parcelas:produto.parcelas||null,
+      percentualOff:produto.percentualOff!=null?produto.percentualOff:null,
+      fontePercentual:produto.fontePercentual||null,
+      cupom:produto.cupom||null,
+      cupomInfo:produto.cupomInfo||null,
+      extras:Array.isArray(produto.extras)?produto.extras:[],
+      imagem:produto.imagem||produto.imageUrl||null,
+      linkAfiliado:link
+    });
+    if(snapAprovado&&(o.mensagemAprovada||o.precoSnapshot||o.preco!=null)){
+      var cmpAprovado=motorCmp.compararAprovado(snapAprovado,atualSnap);
+      if(!cmpAprovado.ok){
+        var somentePor=cmpAprovado.divergencias.every(function(d){return d==='preco_original'||d==='percentual_off';})&&cmpAprovado.divergencias.includes('preco_original')&&snapAprovado.precoOriginalCentavos&&!atualSnap.precoOriginalCentavos;
+        var codigoDivergencia=somentePor?'de_nao_reconfirmado'
+          :cmpAprovado.divergencias.includes('preco_original')?'de_alterado'
+          :cmpAprovado.divergencias.includes('preco')?'preco_alterado'
+          :cmpAprovado.divergencias.includes('condicao_pagamento')?'condicao_nao_reconfirmada'
+          :cmpAprovado.divergencias.includes('preco_alternativo')?'preco_alternativo_alterado'
+          :cmpAprovado.divergencias.some(function(d){return /condicao|alternativo|parcelas/.test(d);})?'condicao_nao_reconfirmada'
+          :'exige_nova_aprovacao';
+        throw erroCodigo(codigoDivergencia,
+          somentePor?'O preço De não foi reconfirmado na página do anúncio (não é prova de mudança); precisa de nova aprovação, podendo aprovar nova versão somente com o Por.'
+            :'Dados reconfirmados divergem do aprovado ('+cmpAprovado.divergencias.join(', ')+'); precisa de nova aprovação.',
+          {divergencias:cmpAprovado.divergencias,
+           novaVersaoSomentePor:somentePor?{preco:por,condicaoPagamento:atualSnap.condicaoPagamento,precoAlternativo:atualSnap.precoAlternativoCentavos?atualSnap.precoAlternativoCentavos/100:null,parcelas:atualSnap.condicaoPagamento&&atualSnap.condicaoPagamento.parcelas}:null});
+      }
       o.etapaOferta='reconfirmada'; o.__snapshotReconfirmado=atualSnap;
+      o.mensagemPronta=motorCmp.montarMensagem(atualSnap); o.mensagemProposta=o.mensagemPronta;
       return o;
     }
+    // Sem aprovacao registrada: atualiza somente com evidencia atual;
+    // cupom afirmado sem prova atual bloqueia.
+    if(o.cupom&&!/^(nenhum|sem cupom)$/i.test(String(o.cupom).trim())&&!atualSnap.cupom)throw erroCodigo('cupom_nao_reconfirmado','Cupom afirmado nao foi reconfirmado com vinculo atual; envio bloqueado.');
+    o.titulo=atualSnap.titulo; o.nome=atualSnap.titulo;
+    o.itemId=idAtual||o.itemId;
     o.preco=por; o.precoAtual=por; o.precoPor=por;
-    if(de>por){ o.precoAntigo=de; o.precoOriginal=de; }
-    else{ o.precoAntigo=null; o.precoOriginal=null; }
-    // OS-001B: condicao de pagamento reconfirmada junto com o preco.
-    var condAprovada=o.condicaoPagamento&&(o.condicaoPagamento.tipo||o.condicaoPagamento);
-    var condAtual=produto&&produto.condicaoPagamento&&(produto.condicaoPagamento.tipo||produto.condicaoPagamento);
-    if(String(condAprovada||'')!==String(condAtual||'')){
-      if(condAprovada&&!condAtual) throw erroCodigo('condicao_nao_reconfirmada','A condição de pagamento aprovada não foi reconfirmada na página do anúncio; precisa de nova aprovação.');
-      throw erroCodigo('condicao_alterada','A condição de pagamento mudou desde a aprovação; precisa de nova aprovação.');
-    }
-    var parcAprovada=o.condicaoPagamento&&o.condicaoPagamento.parcelas;
-    var parcAtual=produto&&produto.condicaoPagamento&&produto.condicaoPagamento.parcelas;
-    if(JSON.stringify(parcAprovada||null)!==JSON.stringify(parcAtual||null)) throw erroCodigo(parcAprovada&&!parcAtual?'condicao_nao_reconfirmada':'condicao_alterada','O parcelamento não foi reconfirmado igual ao aprovado; precisa de nova aprovação.');
-    o.condicaoPagamento=(produto&&produto.condicaoPagamento)||null;
-    o.precoAlternativo=(produto&&produto.precoAlternativo)||null;
-    o.parcelas=(produto&&produto.parcelas)||(parcAtual||null);
-    if(produto&&produto.percentualOff){o.percentualOff=produto.percentualOff;o.percentualComprovado=true;o.fontePercentual=produto.fontePercentual||'pagina-ml';}
-    var cupom=String(o.cupom||o.codigoCupom||o.coupon||'').trim();
-    if(/^(nenhum|sem cupom)$/i.test(cupom))cupom='';
-    if(!cupom){var mc=String(o.mensagemPronta||o.mensagem||o.mensagemPreview||o.texto||'').match(/^[ \t]*Cupom:[ \t]*([A-Za-z0-9_-]+)[ \t]*$/im);if(mc&&!/^(nenhum|sem)$/i.test(mc[1]))cupom=mc[1];}
-    var reconstruida=[String(o.titulo||o.nome||'').trim(),cupom?('Cupom: '+cupom):'',link,'Esta oferta pode acabar a qualquer momento!'].filter(Boolean).join('\n\n');
-    ['mensagemPronta','mensagem','mensagemPreview','texto','msg'].forEach(function(k){
-      if(typeof o[k]==='string'&&o[k]) o[k]=reconstruida;
-    });
+    o.precoAntigo=atualSnap.precoOriginalCentavos?atualSnap.precoOriginalCentavos/100:null;
+    o.precoOriginal=o.precoAntigo;
+    o.fonteDe=produto.fonteDe||null;
+    o.condicaoPagamento=produto.condicaoPagamento||null;
+    o.precoAlternativo=produto.precoAlternativo!=null?produto.precoAlternativo:null;
+    o.parcelas=produto.parcelas||null;
+    o.percentualOff=atualSnap.percentualOff;
+    o.fontePercentual=atualSnap.percentualFonte;
+    o.__snapshotReconfirmado=atualSnap;
+    o.mensagemPronta=motorCmp.montarMensagem(atualSnap); o.mensagemProposta=o.mensagemPronta;
     console.log('[ml-valores-exatos] reconfirmado de='+(de>por?de:0)+' por='+por);
     return o;
   }
@@ -799,7 +852,7 @@ module.exports = { gruposDestino, pausar, retomar, resumoFeedbackLote,
     if (!o.titulo && o.nome) o.titulo = o.nome;
     if (o.precoOriginal != null && o.precoAntigo == null) o.precoAntigo = o.precoOriginal;
     const link = o.linkAfiliado || o.link || '';
-    if (/meli\.la|mercadolivre/i.test(link) && o.precoAntigo != null) o.deComprovado = true;
+    // Link ML nao comprova De: motor exige fonte estruturada do anuncio.
     if (/shopee/i.test(link)) { delete o.precoAntigo; delete o.precoOriginal; o.deComprovado = false; }
     return formato.formatarMensagemOferta(texto, o);
   }

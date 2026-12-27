@@ -135,15 +135,70 @@ async function marcarPreviaAprovada(id, aprovacaoId, opcoes) {
   return null;
 }
 // --- Titularidade de links ---
+function conflitoLink(existente, novo) {
+  if (!existente) return null;
+  const campos = [
+    ['usuario', existente.usuario, novo.usuario],
+    ['marketplace', existente.marketplace, novo.marketplace],
+    ['itemId', existente.itemId, novo.itemId],
+    ['shopId', existente.shopId, novo.shopId],
+    ['variacao', existente.variacao, novo.variacao]
+  ];
+  for (const [campo, a, b] of campos) {
+    if (a != null && a !== '' && b != null && b !== '' &&
+        String(a).toLowerCase() !== String(b).toLowerCase()) return campo;
+  }
+  return null;
+}
 async function salvarLink(registro, opcoes) {
   const chave = hash(String(registro.link || '').trim());
   const reg = Object.assign({ hash: chave }, registro);
+  // Nunca sobrescrever dono/item/variacao de link ja registrado:
+  // conflito bloqueia e audita (sem expor o link bruto na auditoria).
+  const existente = await buscarLink(reg.link, opcoes);
+  const campoConflito = conflitoLink(existente, reg);
+  if (campoConflito) {
+    try {
+      await registrarAuditoria({
+        usuario: reg.usuario || null, estado: 'conflito_link',
+        detalhe: { hash: chave, campo: campoConflito }
+      }, opcoes);
+    } catch (e) { /* auditoria nao mascara o bloqueio */ }
+    throw erroRegistro(
+      'Link ja registrado para outra conta/anuncio/variacao; registro bloqueado sem sobrescrever o dono.',
+      'conflito_titularidade_link');
+  }
+  if (existente) {
+    // Mesmo dono/anuncio: preserva campos ja registrados, completa vazios.
+    const mesclado = Object.assign({}, reg, existente);
+    for (const k of Object.keys(reg)) {
+      if ((mesclado[k] == null || mesclado[k] === '') && reg[k] != null && reg[k] !== '') mesclado[k] = reg[k];
+    }
+    if (configSupabase((opcoes || {}).env)) {
+      await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
+        shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao
+      });
+    } else {
+      const d = lerLocal(opcoes); d.links[chave] = mesclado; gravarLocal(opcoes, d);
+    }
+    return mesclado;
+  }
   if (configSupabase((opcoes || {}).env)) {
-    await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+    const linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
       hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
       shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
       link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
-    });
+    }, 'return=representation,resolution=ignore-duplicates');
+    if (!Array.isArray(linhas) || !linhas.length) {
+      // Corrida: outro registro venceu; conferir se conflita.
+      const vencedor = await buscarLink(reg.link, opcoes);
+      if (conflitoLink(vencedor, reg)) {
+        throw erroRegistro(
+          'Link ja registrado para outra conta/anuncio/variacao; registro bloqueado sem sobrescrever o dono.',
+          'conflito_titularidade_link');
+      }
+      return vencedor || reg;
+    }
   } else {
     const d = lerLocal(opcoes); d.links[chave] = reg; gravarLocal(opcoes, d);
   }

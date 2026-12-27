@@ -51,7 +51,7 @@ const relogio = {
 };
 const galaxy = {
   titulo: 'Samsung Galaxy A17', marketplace: 'mercadolivre', preco: 920.55,
-  precoAntigo: 1499, percentualOff: 38, percentualComprovado: true,
+  precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', percentualOff: 38, percentualComprovado: true,
   condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, fonte: 'pagina-ml', parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, parcelas: { quantidade: 10, valor: 96.9, semJuros: true }, fontePercentual: 'pagina-ml',
   precoAlternativo: 969, link: 'https://meli.la/galaxy', itemId: 'MLB1234567890'
 };
@@ -79,7 +79,7 @@ test('front: fila antiga nao e reescrita em silencio no cache', () => {
 });
 
 test('front: oferta selecionada preserva faixa e Pix ate Lotes', () => {
-  for (const campo of ['priceMin', 'priceMax', 'condicaoPagamento']) {
+  for (const campo of ['faixaCentavos', 'precoSnapshot', 'rotuloPreco']) {
     assert.ok(indexHtml.includes(campo), campo);
   }
   assert.match(indexHtml, /ofertaParaServidor/);
@@ -146,7 +146,7 @@ test('simulacao: condicionado sem prova pula sem parar o lote', async () => {
 test('formatador central: texto legado com Pix nao perde a condicao', () => {
   const msg = formato.formatarMensagemOferta(
     '*Samsung Galaxy A17*\n\n~De R$ 1.499,00~\n\nPor apenas: *R$ 920,55!* no Pix\nou R$ 969,00 nos demais meios\n\nhttps://meli.la/galaxy',
-    { marketplace: 'mercadolivre' });
+    galaxy);
   assert.match(msg, /Por \*R\$ 920,55\*.*no Pix/);
   assert.match(msg, /Ou R\$ 969,00/);
   assert.doesNotMatch(msg, /Por apenas/);

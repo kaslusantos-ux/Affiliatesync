@@ -25,6 +25,32 @@
       return c.codigo && !c.pausado && !(c.validade && c.validade < hoje);
     });
   }
+  function marketplaceCupom(c) {
+    var m = String((c && c.marketplace) || '').toLowerCase();
+    if (/mercado|meli|^ml$/.test(m)) return 'mercadolivre';
+    if (/amazon/.test(m)) return 'amazon';
+    return 'shopee';
+  }
+  function cupomSelecionadoInfo() {
+    if (!E.cupomSelecionado) return null;
+    var lista = cuponsLocais();
+    return lista.find(function (c) {
+      return String(c.id) === String(E.cupomSelecionado) ||
+        c.codigo === E.cupomSelecionado;
+    }) || null;
+  }
+  function cupomParaProduto(p) {
+    var c = cupomSelecionadoInfo();
+    if (!c) return null;
+    var hoje = new Date().toISOString().slice(0, 10);
+    if (!c.validade || c.validade < hoje) return null;
+    if (marketplaceCupom(c) !== A.marketplaceProduto(p)) return null;
+    return {
+      codigo: c.codigo,
+      info: { codigo: c.codigo, marketplace: marketplaceCupom(c),
+        usuario: E.conta ? E.conta.login : null, validade: c.validade }
+    };
+  }
   function scoreShopee(p) {
     var comissao = Number(p.commissionRate || 0) * 100;
     var avaliacao = Number(p.ratingStar || p.rating || 0);
@@ -36,36 +62,19 @@
   function comissaoTexto(p) {
     var m = A.marketplaceProduto(p);
     if (m === 'shopee') {
-      if (p.commissionRate) return Math.round(Number(p.commissionRate) * 100) + '%';
-      if (p.commission) return A.moedaCentavos(Math.round(Number(p.commission) * 100));
+      if (p.commissionRate) return (Math.floor(Number(p.commissionRate) * 10000) / 100).toFixed(2).replace('.', ',').replace(/,?0+$/, '') + '%';
+      if (p.commissionCentavos) return A.moedaCentavos(p.commissionCentavos);
       return 'sem dados';
     }
     if (m === 'mercadolivre') return 'ver no Hub';
     return 'sem dados';
   }
   function mensagemProposta(p, cupom) {
-    if (!p.precoSnapshot &&
-        (p.mensagemPronta || p.mensagemPreview || p.mensagemProposta)) {
-      var base = p.mensagemPronta || p.mensagemPreview || p.mensagemProposta;
-      return cupom && base.indexOf('Cupom: ' + cupom) < 0
-        ? base.replace(/\n\n(https?:\/\/)/, '\n\nCupom: ' + cupom + '\n\n$1')
-        : base;
-    }
-    var info = A.precoInfo(p);
-    var partes = ['*' + A.tituloProduto(p) + '*'];
-    if (info.de) partes.push('~De ' + A.moedaCentavos(info.de) + '~');
-    if (info.rotulo) {
-      partes.push(info.rotulo.replace(/^(Por|A partir de) (R\$ [\d.,]+)/,
-        '$1 *$2*'));
-    }
-    if (info.alternativoCentavos) {
-      partes.push('Ou ' + A.moedaCentavos(info.alternativoCentavos) +
-        (info.parcelas ? ' em ' + info.parcelas + 'x sem juros.' : '.'));
-    }
-    if (cupom) partes.push('Cupom: ' + cupom);
-    partes.push(A.linkProduto(p));
-    partes.push('_Esta oferta pode acabar a qualquer momento!_');
-    return partes.filter(Boolean).join('\n\n');
+    // Mensagem comercial nasce no servidor (motor central). A
+    // interface apenas exibe; cupom/modelo entram na previa do
+    // servidor, nunca por reformatacao local.
+    return p.mensagemAprovada || p.mensagemPronta || p.mensagemProposta ||
+      p.mensagemPreview || (p.dadosComerciais && p.dadosComerciais.mensagem) || '';
   }
   function produtoParaFila(p, linkFinal, cupom) {
     var produto = Object.assign({}, p, {
@@ -77,7 +86,10 @@
       link: linkFinal || A.linkProduto(p),
       imagem: A.imagemProduto(p), imageUrl: A.imagemProduto(p)
     });
-    if (cupom) produto.cupom = cupom;
+    if (cupom) {
+      produto.cupom = typeof cupom === 'object' ? cupom.codigo : cupom;
+      if (typeof cupom === 'object' && cupom.info) produto.cupomInfo = cupom.info;
+    }
     delete produto.aprovacaoId;
     delete produto.mensagemAprovada;
     delete produto.aprovadoEm;
@@ -98,8 +110,7 @@
     });
   }
   async function adicionarProdutos(produtos) {
-    var cupom = E.cupomSelecionado || '';
-    var adicionadas = 0, puladas = 0, falhas = [];
+    var adicionadas = 0, puladas = 0, falhas = [], avisos = [];
     for (var i = 0; i < produtos.length; i++) {
       var p = produtos[i];
       if (jaNaFila(p)) { puladas++; continue; }
@@ -117,25 +128,32 @@
           continue;
         }
       }
-      if (!A.tituloProduto(p) || !linkFinal || !A.precoInfo(p).por) {
-        falhas.push((A.tituloProduto(p) || 'Produto') +
-          ': título, preço ou link não confirmado; não entrou na fila.');
+      if (p.selecionavel === false || !A.tituloProduto(p) || !linkFinal ||
+          !A.precoInfo(p).por || !A.imagemProduto(p)) {
+        falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
+          (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.'));
         continue;
       }
-      E.fila.push(produtoParaFila(p, linkFinal, cupom));
+      var cupomProduto = cupomParaProduto(p);
+      if (E.cupomSelecionado && !cupomProduto) {
+        avisos.push('Cupom selecionado não aplicado a ' +
+          A.tituloProduto(p) + ' (marketplace ou validade divergente).');
+      }
+      E.fila.push(produtoParaFila(p, linkFinal, cupomProduto));
       adicionadas++;
     }
     if (adicionadas) {
       A.invalidarRevisao();
       await A.salvarFilaAgora();
     }
-    return { adicionadas: adicionadas, puladas: puladas, falhas: falhas };
+    return { adicionadas: adicionadas, puladas: puladas, falhas: falhas, avisos: avisos };
   }
   function relatorioAdicao(r) {
     var partes = [];
     if (r.adicionadas) partes.push(r.adicionadas + ' oferta(s) adicionada(s) à fila. Seleção não aprova: revise em Lotes.');
     if (r.puladas) partes.push(r.puladas + ' já estava(m) na fila.');
     if (r.falhas.length) partes.push('Não entraram: ' + r.falhas.join(' '));
+    if (r.avisos && r.avisos.length) partes.push(r.avisos.join(' '));
     return partes.join(' ') || 'Nenhuma oferta adicionada.';
   }
 
@@ -252,10 +270,12 @@
         mercado === 'shopee' ? 'ok' : 'pending') +
       '<label class="checkline"><input type="checkbox" data-change="produto-escolhido" ' +
       'data-indice="' + indice + '"' + (selecionado ? ' checked' : '') +
+      (p.selecionavel === false ? ' disabled' : '') +
       ' aria-label="Selecionar ' + esc(A.tituloProduto(p)) + '">Selecionar</label></div>' +
+      (p.motivoBloqueio ? '<p class="alert" role="alert">' + esc(p.motivoBloqueio) + '</p>' : '') +
       A.thumb(p) + '<h3>' + esc(A.tituloProduto(p)) + '</h3>' +
       '<div class="price-row">' +
-      (info.de ? '<span class="strike">De ' + A.moedaCentavos(info.de) + '</span>' : '') +
+      (info.rotuloDe ? '<span class="strike">' + esc(info.rotuloDe) + '</span>' : '') +
       '<span class="price">' + esc(info.rotulo || 'Preço não confirmado') + '</span></div>' +
       '<div class="meta meta-grid">' +
       '<span>Loja: ' + esc(p.shopName || p.loja || 'sem dados') + '</span>' +
@@ -267,7 +287,8 @@
       (A.linkProduto(p) ? '<a class="btn secondary" target="_blank" rel="noopener" href="' +
         esc(A.linkProduto(p)) + '">Ver oferta</a>' : '') +
       '<button type="button" class="btn primary" data-action="produto-adicionar" data-indice="' +
-      indice + '">Adicionar à fila</button></div></article>';
+      indice + '"' + (p.selecionavel === false ? ' disabled' : '') +
+      '>Adicionar à fila</button></div></article>';
   }
   function paginaGarimpo() {
     var cupons = cuponsLocais();
@@ -309,9 +330,10 @@
         '<div class="field"><label for="garimpo-cupom">Cupom real (opcional)</label>' +
         '<select id="garimpo-cupom" data-change="garimpo-cupom">' +
         '<option value="">Sem cupom</option>' + cupons.map(function (c) {
-          return '<option value="' + esc(c.codigo) + '"' +
-            (E.cupomSelecionado === c.codigo ? ' selected' : '') + '>' +
-            esc(c.codigo + ' · ' + c.marketplace) + '</option>';
+          return '<option value="' + esc(c.id) + '"' +
+            (String(E.cupomSelecionado) === String(c.id) ? ' selected' : '') + '>' +
+            esc(c.codigo + ' · ' + c.marketplace +
+              (c.validade ? ' · até ' + c.validade : ' · sem validade')) + '</option>';
         }).join('') + '</select></div></div>' : '') +
       '<form data-form="garimpo-link" style="margin-top:14px"><div class="searchline">' +
       '<div class="field"><label for="garimpo-link">Colar link ou compartilhamento</label>' +
@@ -444,14 +466,14 @@
     try { host = new URL(url).hostname; } catch (e) {
       throw new Error('Link inválido. Cole o link completo da oferta.');
     }
-    if (/meli\.la|mercadolivre/i.test(host)) {
+    if (['meli.la', 'mercadolivre.com.br', 'www.mercadolivre.com.br', 'produto.mercadolivre.com.br', 'lista.mercadolivre.com.br'].indexOf(host.toLowerCase()) >= 0) {
       var listaMl = await buscarPlataforma('mercadolivre', url);
       if (!listaMl.length) {
         throw new Error('Não consegui confirmar título, foto e preço deste anúncio exato. Nada foi preenchido com produto semelhante.');
       }
       return listaMl[0];
     }
-    if (/shopee|shp\.ee/i.test(host)) {
+    if (['shopee.com.br', 'www.shopee.com.br', 's.shopee.com.br', 'shp.ee'].indexOf(host.toLowerCase()) >= 0) {
       var resolvido = await A.api('/api/resolver-link', 'POST', { url: url });
       if (!resolvido.itemId) {
         throw new Error('Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.');
@@ -463,7 +485,8 @@
       var nodes = r.produtos || r.nodes ||
         (r.data && r.data.productOfferV2 && r.data.productOfferV2.nodes) || [];
       var exato = nodes.find(function (p) {
-        return String(p.itemId) === String(resolvido.itemId);
+        return String(p.itemId) === String(resolvido.itemId) &&
+          (!resolvido.shopId || String(p.shopId) === String(resolvido.shopId));
       });
       if (!exato) {
         throw new Error('A Shopee não devolveu o anúncio exato deste link. Nada foi preenchido com semelhante.');
@@ -519,7 +542,7 @@
       '<p class="muted" style="margin-top:12px">Título, foto, preço e link vêm automaticamente do anúncio exato. Nada é preenchido manualmente.</p>' +
       (E.geradorStatus ? '<p role="status" style="margin-top:12px">' + esc(E.geradorStatus) + '</p>' : '') +
       (produto ? '<div style="margin-top:16px">' + cardProduto(produto, -1) +
-        '<div class="preview">' + esc(mensagemProposta(produto, E.cupomSelecionado)) + '</div></div>' : '');
+        '<div class="preview">' + esc(mensagemProposta(produto, cupomParaProduto(produto))) + '</div></div>' : '');
     A.abrirModal('Nova oferta', corpo, {
       acoes: '<button type="button" class="btn secondary" data-action="fechar-modal">Cancelar</button>' +
         (produto ? '<button type="button" class="btn primary" data-action="gerador-adicionar">Adicionar à fila</button>' : '')
@@ -802,6 +825,7 @@
         : '<button type="button" class="btn primary full" data-action="lote-enviar">Revisar e enviar lote</button>') +
       '<div class="row"><button type="button" class="btn secondary" data-action="lote-pausar">Pausar</button>' +
       '<button type="button" class="btn secondary" data-action="lote-retomar">Retomar</button>' +
+      '<button type="button" class="btn danger-btn" data-action="lote-cancelar">Cancelar lote</button>' +
       '<button type="button" class="btn plain" data-action="atualizar-operacao">Atualizar estado</button></div>' +
       '</div></section></aside></div>';
     var andamento = E.loteAtual && E.loteAtual.itens && E.loteAtual.itens.length
@@ -943,6 +967,20 @@
       (E.labStatus ? '<p role="status" style="margin-top:14px">' + esc(E.labStatus) + '</p>' : '') +
       '<div style="margin-top:16px">' + resultadoLabHtml() + '</div></section>';
   }
+  async function simularIndividual(indice) {
+    if (!E.destino) {
+      throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular.');
+    }
+    var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
+    try {
+      E.fila.forEach(function (x, i) { x.selecionada = i === indice; });
+      await simularFila();
+    } finally {
+      E.fila.forEach(function (x, i) { x.selecionada = selecaoAnterior[i]; });
+      try { await A.salvarFilaAgora(); } catch (e) { /* aviso ja exibido */ }
+      A.render();
+    }
+  }
   async function simularFila() {
     if (!E.destino) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular a fila.');
@@ -1017,7 +1055,9 @@
         encodeURIComponent(loja.shopId) + '&limit=20&sortType=2');
       var nodes = r.produtos || r.nodes ||
         (r.data && r.data.productOfferV2 && r.data.productOfferV2.nodes) || [];
-      E.produtos = nodes.map(function (p) {
+      E.produtos = nodes.filter(function (p) {
+        return String(p.shopId) === String(loja.shopId);
+      }).map(function (p) {
         return Object.assign({}, p, { marketplace: 'shopee', plataforma: 'shopee' });
       });
       E.escolhidos.clear();
@@ -1112,7 +1152,9 @@
         '<div class="sheet-list">' +
         '<button type="button" data-menu="mensagem">Ver mensagem</button>' +
         '<button type="button" data-menu="copiar">Copiar mensagem</button>' +
-        '<button type="button" data-menu="enviar">Enviar individual aprovada</button>' +
+        '<button type="button" data-menu="enviar">' +
+        (E.homologacao ? 'Simular individual aprovada' : 'Enviar individual aprovada') +
+        '</button>' +
         '<button type="button" data-menu="remover" class="destructive">Remover da fila</button></div>');
       document.querySelectorAll('[data-menu]').forEach(function (b) {
         b.addEventListener('click', async function () {
@@ -1123,10 +1165,21 @@
             await A.copiar(item.mensagemAprovada || item.msg ||
               mensagemProposta(A.itemProduto(item)), 'Mensagem copiada.');
           } else if (b.dataset.menu === 'enviar') {
-            E.fila.forEach(function (x, indice) { x.selecionada = indice === i; });
             A.fecharModal();
             A.ir('lotes');
-            await enviarLote();
+            if (E.homologacao) {
+              await simularIndividual(i);
+            } else {
+              var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
+              try {
+                E.fila.forEach(function (x, indice) { x.selecionada = indice === i; });
+                await enviarLote();
+              } finally {
+                E.fila.forEach(function (x, indice) {
+                  if (E.fila[indice]) x.selecionada = selecaoAnterior[indice];
+                });
+              }
+            }
           } else if (b.dataset.menu === 'remover') {
             var ok = await A.confirmar('Remover da fila?',
               'Esta oferta sairá da fila salva. Nenhuma aprovação registrada é apagada do servidor.',
@@ -1143,14 +1196,23 @@
     },
     'fila-aprovar': async function (btn) {
       var i = Number(btn.dataset.indice);
-      E.fila.forEach(function (item, indice) {
-        item.selecionada = indice === i;
-        item.selecionadaEm = new Date().toISOString();
-      });
-      A.invalidarRevisao();
-      await A.salvarFilaAgora();
-      if (E.pagina !== 'lotes') A.ir('lotes');
-      await aprovarSelecionadas();
+      var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
+      try {
+        E.fila.forEach(function (item, indice) {
+          item.selecionada = indice === i;
+          item.selecionadaEm = new Date().toISOString();
+        });
+        A.invalidarRevisao();
+        await A.salvarFilaAgora();
+        if (E.pagina !== 'lotes') A.ir('lotes');
+        await aprovarSelecionadas();
+      } finally {
+        E.fila.forEach(function (item, indice) {
+          item.selecionada = selecaoAnterior[indice];
+        });
+        try { await A.salvarFilaAgora(); } catch (e) { /* aviso ja exibido */ }
+        A.render();
+      }
     },
     'fila-misturar': async function () {
       if (!window.MisturarCategorias) return;
@@ -1268,6 +1330,12 @@
       if (!A.ehAdmin()) throw new Error('Somente Lucas e Bárbara podem pausar o lote oficial.');
       E.waStatus = await A.api('/api/whatsapp-auto/pausar', 'POST', {});
       A.toast('Lote pausado pelo servidor.');
+      A.render();
+    },
+    'lote-cancelar': async function () {
+      if (!A.ehAdmin()) throw new Error('Somente Lucas e Bárbara podem cancelar o lote oficial.');
+      E.waStatus = await A.api('/api/whatsapp-auto/cancelar', 'POST', {});
+      A.toast('Lote cancelado pelo servidor. Itens restantes não serão enviados.');
       A.render();
     },
     'lote-retomar': async function () {

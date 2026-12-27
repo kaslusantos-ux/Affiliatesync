@@ -187,7 +187,7 @@
       '</div></form>' +
       '<div class="action-strip" style="margin-top:14px"><span>' +
       linksEscolhidos.size + ' selecionado(s) do servidor</span>' +
-      '<button type="button" class="btn secondary" data-action="links-revalidar">Revalidar preço</button>' +
+      '<button type="button" class="btn secondary" data-action="links-revalidar">Ver preço salvo (não conferido)</button>' +
       '<button type="button" class="btn danger-btn" data-action="links-excluir">Excluir selecionados</button></div>' +
       (filtrada.length ? filtrada.map(function (l, i) {
         var servidor = l.origem === 'servidor';
@@ -325,7 +325,7 @@
     'cupom-usar': function (btn) {
       var c = lerCupons().find(function (x) { return x.id === btn.dataset.id; });
       if (!c) return;
-      E.cupomSelecionado = c.codigo;
+      E.cupomSelecionado = c.id;
       E.filtrosAbertos = true;
       A.ir('garimpo');
       A.toast('Cupom ' + c.codigo + ' selecionado para a próxima fila.');
@@ -431,8 +431,8 @@
       var r = await A.api('/api/meus-links/revalidar', 'POST', {
         ids: Array.from(linksEscolhidos)
       });
-      A.aviso('Revalidação', (r.revalidados || []).length +
-        ' link(s) conferido(s) no servidor. Preço só é exibido quando há fonte real.');
+      A.aviso('Preço salvo (não conferido)', (r.revalidados || []).length +
+        ' link(s) com preço salvo exibido sem conferência agora. A reconfirmação de verdade acontece na aprovação/envio.');
     },
     'links-exportar': function () {
       var linhas = [['titulo', 'marketplace', 'url', 'origem', 'criadaEm']]

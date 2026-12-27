@@ -11,7 +11,7 @@ const galaxy = () => ({ titulo: 'Galaxy A17', marketplace: 'mercadolivre', preco
   precoAntigo: 1499, percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969,
     parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
-  precoAlternativo: 969, itemId: 'MLB1234567890',
+  precoAlternativo: 969, itemId: 'MLB1234567890', fonteDe: 'pagina-ml-bloco',
   linkAfiliado: 'https://meli.la/galaxy-4achados', _usuario: 'lucas-barbara' });
 const verificarOk = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
 const base = (o, extra) => Object.assign({ usuario: 'lucas-barbara', oferta: o,
@@ -20,16 +20,17 @@ const base = (o, extra) => Object.assign({ usuario: 'lucas-barbara', oferta: o,
 test('1 link sem identidade comprovada bloqueia', async () => {
   assert.equal(await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/sem-id',
     usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: null }), null);
+  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-4achados',
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
   const o = await envioSeguro.registrarAprovacaoServidor(galaxy(), 'lucas-barbara');
-  // registro legado sem itemId direto no armazenamento
-  await registro.salvarLink({ link: o.precoSnapshot.linkAfiliado, usuario: 'lucas-barbara',
-    marketplace: 'mercadolivre', itemId: null, fonte: 'legado' });
   const r = await envioSeguro.autorizarEnvio(base(o));
-  assert.equal(r.ok, false); assert.equal(r.codigo, 'link_afiliado_nao_comprovado');
+  assert.equal(r.ok, true);
   // identidade divergente tambem bloqueia
-  await registro.salvarLink({ link: o.precoSnapshot.linkAfiliado, usuario: 'lucas-barbara',
-    marketplace: 'mercadolivre', itemId: 'MLB999', fonte: 'teste' });
-  assert.equal((await envioSeguro.autorizarEnvio(base(o))).ok, false);
+  // OS-001D: sobrescrever dono/item divergente e recusado na fonte.
+  await assert.rejects(registro.salvarLink({ link: o.precoSnapshot.linkAfiliado, usuario: 'lucas-barbara',
+    marketplace: 'mercadolivre', itemId: 'MLB999', fonte: 'teste' }),
+    (e) => e.codigo === 'conflito_titularidade_link');
+  assert.equal(await envioSeguro.titularidadeLinkDuravel(o.precoSnapshot.linkAfiliado, 'lucas-barbara', 'mercadolivre', { itemId: 'MLB1234567890' }), true); // registro original preservado
 });
 
 test('2 bloqueio global no transporte (whatsappUsuario e whatsappAuto)', async () => {
@@ -47,9 +48,10 @@ test('2 bloqueio global no transporte (whatsappUsuario e whatsappAuto)', async (
 });
 
 test('3 reserva atomica impede duplicado concorrente', async () => {
-  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-4achados',
+  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-reserva',
     usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
-  const o = await envioSeguro.registrarAprovacaoServidor(galaxy(), 'lucas-barbara');
+  const o = await envioSeguro.registrarAprovacaoServidor(
+    Object.assign(galaxy(), { linkAfiliado: 'https://meli.la/galaxy-reserva' }), 'lucas-barbara');
   const [a, b] = await Promise.all([
     envioSeguro.autorizarEnvio(base(o, { reservar: true })),
     envioSeguro.autorizarEnvio(base(o, { reservar: true }))]);
@@ -62,6 +64,8 @@ test('3 reserva atomica impede duplicado concorrente', async () => {
 });
 
 test('4 re-salvar inalterada preserva aprovacao', async () => {
+  await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-preserva',
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
   const o1 = await envioSeguro.registrarAprovacaoServidor(
     Object.assign(galaxy(), { linkAfiliado: 'https://meli.la/galaxy-preserva' }), 'lucas-barbara');
   const o2 = await envioSeguro.registrarAprovacaoServidor(o1, 'lucas-barbara');

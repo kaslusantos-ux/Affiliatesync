@@ -48,7 +48,7 @@ function extrairFuncao(nome) {
 
 const galaxy = {
   titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto',
-  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499,
+  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco',
   percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true },
@@ -60,7 +60,7 @@ test('percentual: oficial 38 manda; calculado usa floor, nunca 39', () => {
   assert.equal(oficial.percentualOff, 38);
   assert.equal(oficial.percentualOrigem, 'oficial_marketplace');
   assert.equal(oficial.percentualFonte, 'pagina-ml');
-  const calculado = motor.normalizarOferta({ marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, link: 'https://meli.la/x' });
+  const calculado = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB1234567890', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', link: 'https://meli.la/x' });
   assert.equal(calculado.percentualOff, 38); // 38,59% -> floor
   assert.equal(calculado.percentualOrigem, 'calculado_de_por_comprovados');
 });
@@ -98,7 +98,7 @@ test('front mobile: limparMensagemOferta Galaxy sem 39% e com Pix/parcelas', () 
 test('card Garimpo: relogio com faixa = A partir de em todos os cards', () => {
   // Espelho monetario da nova interface (core.precoInfo) + motor central.
   assert.match(indexHtml, /function precoInfo/);
-  assert.match(indexHtml, /A partir de/);
+  assert.match(indexHtml, /rotuloPreco/); assert.doesNotMatch(indexHtml, /centavosDe/);
   assert.match(indexHtml, /precoCentavos/);
   assert.equal(motor.montarMensagem(motor.normalizarOferta({ titulo: 'Relogio', marketplace: 'shopee', price: 13.99, priceMin: 13.99, priceMax: 28.99, linkAfiliado: 'https://s.shopee.com.br/r' })).includes('A partir de *R$ 13,99*'), true);
   assert.ok((indexHtml.match(/precoInfo\(p\)/g) || []).length >= 2);
@@ -141,7 +141,7 @@ test('simulacao: ficticia nao consulta API externa', async () => {
 
 test('simulacao: Pix so no texto antigo bloqueia e exige nova aprovacao', async () => {
   const fila = [{
-    p: { titulo: 'Galaxy antigo', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, link: 'https://meli.la/galaxy' },
+    p: { titulo: 'Galaxy antigo', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', link: 'https://meli.la/galaxy' },
     msg: '*Galaxy antigo*\n\nPor *R$ 920,55* no Pix\n\nhttps://meli.la/galaxy',
     selecionada: true
   }];

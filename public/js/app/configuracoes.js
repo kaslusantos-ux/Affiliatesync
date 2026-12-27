@@ -171,16 +171,23 @@
       '</section></div>';
   }
   function previaModeloTexto(m) {
+    // Mesma ordem do motor (montarMensagem): cabecalho, produto,
+    // De, Por, link, rodape, urgencia, convite por ultimo.
+    // Urgencia vazia explicita e respeitada; convite aparece com
+    // texto ou somente com links, em bloco unico.
     var partes = [];
     if (m.cabecalho) partes.push(m.cabecalho);
     partes.push('*Produto de exemplo*', '~De R$ 99,90~', 'Por *R$ 49,90* (50% OFF)',
-      'https://exemplo.invalid/produto',
-      '_' + (m.urgencia || 'Esta oferta pode acabar a qualquer momento!') + '_');
-    if (m.conviteAtivo && m.conviteTexto) {
-      partes.push(m.conviteTexto);
-      (m.conviteLinks || []).forEach(function (l) { partes.push(l); });
-    }
+      'https://exemplo.invalid/produto');
     if (m.rodape) partes.push(m.rodape);
+    var urgencia = m.urgencia === undefined
+      ? 'Esta oferta pode acabar a qualquer momento!' : m.urgencia;
+    if (urgencia) partes.push('_' + urgencia + '_');
+    var linksConvite = (m.conviteLinks || []).filter(Boolean);
+    if (m.conviteAtivo && (m.conviteTexto || linksConvite.length)) {
+      partes.push([m.conviteTexto].concat(linksConvite)
+        .filter(Boolean).join('\n'));
+    }
     return partes.join('\n\n');
   }
   function modelos() {
@@ -218,7 +225,7 @@
         esc(m.rodape || '') + '</textarea></div>' +
         '<div class="field wide"><label for="modelo-urgencia">Urgência</label>' +
         '<input id="modelo-urgencia" name="urgencia" data-input="modelo-campo" value="' +
-        esc(m.urgencia || 'Esta oferta pode acabar a qualquer momento!') + '"></div>' +
+        esc(m.id ? (m.urgencia || '') : (m.urgencia === undefined ? 'Esta oferta pode acabar a qualquer momento!' : m.urgencia)) + '"></div>' +
         '<label class="checkline"><input type="checkbox" name="conviteAtivo" data-change="modelo-convite"' +
         (m.conviteAtivo ? ' checked' : '') + '>Convite de grupo/rede social</label>' +
         '<label class="checkline"><input type="checkbox" name="padrao"' +
@@ -593,6 +600,13 @@
       var dados = JSON.parse(await arquivo.text());
       var lista = Array.isArray(dados) ? dados : dados.fila;
       if (!Array.isArray(lista)) throw new Error('Arquivo de fila inválido.');
+      var contaArquivo = dados && dados.conta &&
+        (dados.conta.id || dados.conta.login);
+      var contaAtual = E.conta && (E.conta.id || E.conta.login);
+      if (contaArquivo && contaAtual &&
+          String(contaArquivo).toLowerCase() !== String(contaAtual).toLowerCase()) {
+        throw new Error('Este backup é de outra conta e não pode ser importado aqui.');
+      }
       var ok = await A.confirmar('Importar fila?',
         lista.length + ' item(ns) substituirão a fila salva desta conta.', 'Importar');
       if (!ok) return;

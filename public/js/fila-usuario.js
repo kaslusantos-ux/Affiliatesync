@@ -24,7 +24,14 @@
   }
   function chave(item) {
     var p = produto(item);
-    return String(p.id || p.productLink || p.offerLink || p.link || p.url || titulo(item) || '').trim();
+    var snap = p.precoSnapshot || (item && item.precoSnapshot) || {};
+    var base = String(p.id || p.itemId || p.productLink || p.offerLink ||
+      p.linkAfiliado || p.link || p.url || titulo(item) || '').trim();
+    var variacao = p.variacaoId || p.modelId || p.variationId ||
+      snap.variacaoId || '';
+    var shop = p.shopId || snap.shopId || '';
+    var aprovacao = (item && item.aprovacaoId) || p.aprovacaoId || '';
+    return [base, shop, variacao, aprovacao].join('|');
   }
   function estado(item) { return String((item && (item.estado || item.status)) || 'pendente').toLowerCase(); }
 
@@ -44,8 +51,17 @@
     var removidas = [];
     (Array.isArray(resultados) ? resultados : []).forEach(function (resultado) {
       if (!resultado || estado(resultado) !== 'enviada') return;
+      var aprovacaoAlvo = resultado.aprovacaoId ||
+        (resultado.p && resultado.p.aprovacaoId) || null;
       var alvo = String(resultado.titulo || '').trim();
-      var indice = restante.findIndex(function (item) { return titulo(item) === alvo; });
+      var indice = restante.findIndex(function (item) {
+        var p = produto(item);
+        if (aprovacaoAlvo) {
+          return String(item.aprovacaoId || p.aprovacaoId || '') ===
+            String(aprovacaoAlvo);
+        }
+        return titulo(item) === alvo;
+      });
       if (indice >= 0) removidas.push(restante.splice(indice, 1)[0]);
     });
     return { fila: limpar(restante), removidas: removidas };
@@ -119,6 +135,13 @@
     }).then(function (r) {
       if (sessao !== sessaoLocal) return null;
       if (r.ok && r.dados) {
+        // Memoria nao duravel nao e sucesso de servidor; descartes
+        // e limite voltam para a UI avisar (idsConfirmados).
+        r.duravel = r.dados.duravel !== false && r.dados.fonte !== 'memoria';
+        r.idsConfirmados = r.dados.idsConfirmados || null;
+        r.descartados = r.dados.descartados || 0;
+        r.limiteAtingido = r.dados.limiteAtingido === true;
+        if (!r.duravel) r.ok = false;
         baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
         if (Array.isArray(r.dados.fila)) {
           r.filaAplicada = aplicarFilaServidor(
@@ -156,12 +179,17 @@
     return resultado;
   }
 
+  var resolverPendente = null;
   function agendarSalvar(fila) {
     var sessao = sessaoLocal;
     pendenteSalvar = limpar(fila);
     clearTimeout(temporizador);
+    // Promise substituida resolve (nunca fica pendente para sempre).
+    if (resolverPendente) { var anterior = resolverPendente; resolverPendente = null; anterior(null); }
     return new Promise(function (resolve) {
+      resolverPendente = resolve;
       temporizador = setTimeout(function () {
+        if (resolverPendente === resolve) resolverPendente = null;
         if (sessao !== sessaoLocal) { resolve(null); return; }
         var atual = pendenteSalvar;
         pendenteSalvar = null;

@@ -8,7 +8,7 @@ const DESTINO = 'https://www.mercadolivre.com.br/p/MLB28529446?pdp_filters=item_
 function fetchFake({ catalogoOk = true, og = '' } = {}) {
   return async (url, init) => {
     const u = String(url);
-    if (init && init.redirect === 'manual') {
+    if (init && init.redirect === 'manual' && u.includes('meli.la')) {
       return { status: 302, headers: { get: (h) => (h === 'location' ? DESTINO : null) }, text: async () => '' };
     }
     if (u.includes('api.mercadolibre.com/products/')) {

@@ -66,9 +66,9 @@ test('snapshot comparado por conteudo, ordem JSON nao importa', async () => {
   assert.equal(envioSeguro.snapshotsIguais(a, b), true);
   assert.equal(envioSeguro.snapshotsIguais(a, { ...b, b: 3 }), false);
   // compararAprovado com faixa/parcelas em ordem invertida
-  const base = { titulo: 'Galaxy', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499,
+  const base = { titulo: 'Galaxy', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco',
     itemId: 'MLB1', linkAfiliado: 'https://meli.la/x', _usuario: 'lucas-barbara',
-    condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9 } },
+    condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
     precoAlternativo: 969 };
   const snapA = motor.normalizarOferta(base);
   const snapB = JSON.parse(JSON.stringify(snapA));

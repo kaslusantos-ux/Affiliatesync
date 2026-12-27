@@ -23,8 +23,21 @@ function bloquearEnvioRealSeHomologacao(rota, env) {
   if (ehHomologacao(env)) throw erroEnvioRealBloqueado(rota);
 }
 
+// Somente oferta gerada pelo servidor em homologacao: id conhecido,
+// link example.invalid e titulo identificado. Flag/origem vindos da
+// fila numa oferta real nao contornam aprovacao/titularidade/
+// reconfirmacao.
+const IDS_SIMULADOS_SERVIDOR = new Set([
+  'simulacao-homologacao-shopee-1',
+  'simulacao-homologacao-ml-1',
+  'simulacao-homologacao-sem-preco-1'
+]);
 function ehOfertaSimulada(oferta) {
-  return Boolean(oferta && (oferta.simuladaHomologacao === true || oferta.origem === 'simulacao-homologacao'));
+  if (!oferta || typeof oferta !== 'object') return false;
+  const link = String(oferta.linkAfiliado || oferta.link || oferta.productLink || '');
+  return IDS_SIMULADOS_SERVIDOR.has(String(oferta.id || '')) &&
+    /^https:\/\/example\.invalid\/afiliatesync-simulacao\//.test(link) &&
+    /^\[SIMULAÇÃO\]/.test(String(oferta.titulo || oferta.nome || ''));
 }
 
 function ofertasSimuladas() {
@@ -211,7 +224,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         copia.mensagem = null; copia.texto = null; copia.caption = null;
       }
       ofertaFormato.aplicarFormatoOferta(copia);
-      return { text: copia.mensagemAprovada || copia.msg || copia.mensagemPronta || '' };
+      // Payload simulado identico byte a byte a mensagem autorizada.
+      return { text: item.oferta.__mensagemAutorizada || copia.mensagemAprovada || copia.msg || copia.mensagemPronta || '' };
     }
   });
   const porId = new Map(itens.map((i) => [i.id, i.oferta]));
@@ -274,6 +288,9 @@ function classificarErroMarketplace(plataforma, erro) {
   } else if (/LINK_INVALIDO|FALHA_LINK_CURTO/i.test(codigoBruto)) {
     codigo = 'falha_link_curto'; httpStatus = 502; etapa = 'link_curto';
     mensagem = 'A ' + nome + ' respondeu, mas não gerou o link curto de afiliado agora. Tente de novo em alguns minutos. Nada foi inventado.';
+  } else if (/ML_NAO_LIDO|PRODUTO_NAO_CONFIRMADO|ITEM_NAO_CONFIRMADO/i.test(codigoBruto)) {
+    codigo = 'produto_nao_confirmado'; httpStatus = 422; etapa = 'identificacao_produto';
+    mensagem = 'O link foi resolvido, mas não foi possível confirmar o produto exato e a titularidade na conta do Mercado Livre. Nenhum semelhante foi substituído. Confira se o anúncio continua ativo e tente novamente. Nada foi inventado.';
   } else if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
       /cole (etiqueta|a tag)|credenciais .*incompletas|ainda nao salvo|ainda não salvo|nao conectada|não conectada|defina shopee_app/i.test(msg)) {
     codigo = 'sem_credenciais'; httpStatus = 403; etapa = 'credenciais';

@@ -83,6 +83,13 @@ async function previaEaprova(oferta, escolhaModelo) {
 }
 
 test.before(async () => {
+  const reg = require('../registroOperacional');
+  for (const sufixo of ['', 'padrao', 'especifico', 'sem']) {
+    await reg.salvarLink({ link: 'https://meli.la/pontual' + (sufixo ? '-' + sufixo : ''),
+      usuario: 'lucas-barbara', marketplace: 'mercadolivre',
+      itemId: sufixo ? 'MLB-' + sufixo : ofertaBase.itemId },
+      { arquivo: path.join(tmp, 'registro.json'), env: {} });
+  }
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {

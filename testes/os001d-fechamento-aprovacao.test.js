@@ -135,6 +135,8 @@ test('previa integral: sem previa bloqueia e qualquer divergencia bloqueia', asy
   const comModelo = Object.assign({}, ofertaBase, {
     modeloMensagem: modelos.snapshotModelo(modelo)
   });
+  await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
+    usuario: 'previa', marketplace: 'mercadolivre', itemId: 'MLB123' }, opRegistro);
   await assert.rejects(
     () => envioSeguro.aprovarComPreviaServidor(comModelo, 'previa', null, opRegistro),
     (e) => e.codigo === 'previa_ausente');
@@ -273,6 +275,9 @@ async function esperar(porta) {
   }
 }
 test.before(async () => {
+  await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123' },
+    { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
   filho = subir(PORTA, {}, 'http');
   filhoFalha = subir(PORTA_FALHA, {
     SUPABASE_URL: 'http://127.0.0.1:9',

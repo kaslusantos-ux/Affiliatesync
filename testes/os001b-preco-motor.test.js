@@ -81,7 +81,7 @@ test('referencia ML: fone infantil rosa De 49,90 Por 44,40 (11% OFF)', () => {
   const snap = motor.normalizarOferta({
     marketplace: 'mercadolivre', itemId: 'MLB67951',
     titulo: 'Fone De Ouvido Infantil Orelhas Gato Gatinho Bluetooth Sem Fio Rosa',
-    preco: 44.4, precoAntigo: 49.9, fontePreco: 'card-ml',
+    preco: 44.4, precoAntigo: 49.9, fonteDe: 'hub-ml-card', fontePreco: 'card-ml',
     linkAfiliado: 'https://meli.la/1ZVdoGH'
   });
   assert.equal(snap.precoOriginalCentavos, 4990);
@@ -97,15 +97,15 @@ test('percentual sem De so com prova da plataforma; nunca deduz De', () => {
   const semProva = motor.normalizarOferta({ marketplace: 'shopee', titulo: 'X', preco: 50, percentualOff: 50, link: 'https://s.shopee.com.br/x' });
   assert.equal(semProva.percentualOff, null);
   assert.equal(semProva.precoOriginalCentavos, null);
-  const comProva = motor.normalizarOferta({ marketplace: 'shopee', titulo: 'X', preco: 50, percentualOff: 50, percentualComprovado: true, link: 'https://s.shopee.com.br/x' });
+  const comProva = motor.normalizarOferta({ marketplace: 'shopee', titulo: 'X', preco: 50, percentualOff: 50, percentualComprovado: true, fontePercentual: 'shopee-api', link: 'https://s.shopee.com.br/x' });
   assert.equal(comProva.percentualOff, 50);
   assert.equal(comProva.precoOriginalCentavos, null);
   assert.match(motor.montarMensagem(comProva), /Por \*R\$ 50,00\* \(50% OFF\)/);
 });
 
 test('titulos identicos, anuncios distintos: precos nao se misturam', () => {
-  const a = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone Igual', preco: 44.4, precoAntigo: 49.9, link: 'https://meli.la/a' });
-  const b = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB2', titulo: 'Fone Igual', preco: 67.6, precoAntigo: 145, link: 'https://meli.la/b' });
+  const a = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone Igual', preco: 44.4, precoAntigo: 49.9, fonteDe: 'hub-ml-card', link: 'https://meli.la/a' });
+  const b = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB2', titulo: 'Fone Igual', preco: 67.6, precoAntigo: 145, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', link: 'https://meli.la/b' });
   assert.match(motor.montarMensagem(a), /44,40/);
   assert.doesNotMatch(motor.montarMensagem(a), /67,60|145/);
   assert.match(motor.montarMensagem(b), /67,60/);
@@ -113,7 +113,7 @@ test('titulos identicos, anuncios distintos: precos nao se misturam', () => {
 });
 
 test('mudanca de 1 centavo apos aprovacao exige nova aprovacao', () => {
-  const aprovado = { marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone', preco: 67.6, precoAntigo: 145, link: 'https://meli.la/a' };
+  const aprovado = { marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone', preco: 67.6, precoAntigo: 145, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', link: 'https://meli.la/a' };
   assert.equal(motor.compararAprovado(aprovado, Object.assign({}, aprovado)).ok, true);
   const mudou = motor.compararAprovado(aprovado, Object.assign({}, aprovado, { preco: 67.61 }));
   assert.equal(mudou.ok, false);
@@ -128,13 +128,14 @@ test('formatador central: emoji fora, cupom sem emoji, Por em negrito', () => {
   );
   assert.doesNotMatch(msg, /🔥|🎟|⚠️|Por apenas/);
   assert.match(msg, /\*Fone Bluetooth\*\n\nPor \*R\$ 44,40\*/);
-  assert.match(msg, /Cupom: FONE10/);
+  // OS-001D: cupom so no texto, sem vinculo, nao e preservado.
+  assert.doesNotMatch(msg, /Cupom: FONE10/);
 });
 
 test('mensagem proposta = disparo, byte a byte, com snapshot (formatar nao aprova)', () => {
   const oferta = {
     marketplace: 'mercadolivre', itemId: 'MLB67951', titulo: 'Fone Rosa',
-    preco: 44.4, precoAntigo: 49.9, link: 'https://meli.la/1ZVdoGH',
+    preco: 44.4, precoAntigo: 49.9, fonteDe: 'hub-ml-card', link: 'https://meli.la/1ZVdoGH',
     msg: 'Fone Rosa\nPor apenas R$ 44,40\nhttps://meli.la/1ZVdoGH'
   };
   fmt.aplicarFormatoOferta(oferta);
@@ -163,7 +164,7 @@ test('contadores Lotes: total presente, nunca undefined', () => {
 
 test('simulacao da fila selecionada: valida pula, invalida nao para', async () => {
   const fila = [
-    { p: { marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone Rosa', preco: 44.4, precoAntigo: 49.9, link: 'https://meli.la/a' }, msg: 'Fone Rosa\nPor R$ 44,40\nhttps://meli.la/a', selecionada: true },
+    { p: { marketplace: 'mercadolivre', itemId: 'MLB1', titulo: 'Fone Rosa', preco: 44.4, precoAntigo: 49.9, fonteDe: 'hub-ml-card', link: 'https://meli.la/a' }, msg: 'Fone Rosa\nPor R$ 44,40\nhttps://meli.la/a', selecionada: true },
     { p: { marketplace: 'shopee', titulo: 'Sem preco', preco: 0, link: 'https://s.shopee.com.br/x' }, selecionada: true },
     { p: { marketplace: 'shopee', itemId: '9', shopId: '8', titulo: 'Fone P9', preco: 24.87, link: 'https://s.shopee.com.br/p9' }, selecionada: true }
   ];

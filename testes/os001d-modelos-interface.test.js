@@ -53,7 +53,7 @@ test('modelo nao carrega preco, percentual nem link fora do convite', async () =
 
 test('mensagem com modelo: comercial do motor, convite diferenciado, urgencia editavel', () => {
   const snap = motor.normalizarOferta({
-    titulo: 'Fone Bluetooth', preco: 67.6, precoAntigo: 145, deComprovado: true,
+    titulo: 'Fone Bluetooth', preco: 67.6, precoAntigo: 145, fonteDe: 'hub-ml-card', itemId: 'MLB123456',
     marketplace: 'mercadolivre', linkAfiliado: 'https://meli.la/fone',
     modeloMensagem: {
       id: 'mod_1', nome: 'Babi', versao: 2, cabecalho: 'Oferta do dia',
@@ -83,8 +83,10 @@ test('sem modelo, formato aprovado permanece identico', () => {
 test('alterar modelo depois nao reescreve oferta aprovada', async () => {
   const modelo = await modelos.criar('rafael',
     { nome: 'Rafa', cabecalho: 'Cabecalho original' }, opcoes);
+  await require('../registroOperacional').salvarLink({ link: 'https://meli.la/rafa',
+    usuario: 'rafael', marketplace: 'mercadolivre', itemId: 'MLB123456' }, opcoesRegistro);
   const aprovada = await envioSeguro.registrarAprovacaoServidor({
-    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre',
+    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre', itemId: 'MLB123456',
     linkAfiliado: 'https://meli.la/rafa',
     modeloMensagem: modelos.snapshotModelo(modelo)
   }, 'rafael', opcoesRegistro);
@@ -139,6 +141,11 @@ async function chamar(metodo, rota, contaId, corpo) {
   return { status: r.status, json, texto };
 }
 test.before(async () => {
+  const reg = require('../registroOperacional');
+  for (const link of ['https://meli.la/http-modelo', 'https://meli.la/http-padrao']) {
+    await reg.salvarLink({ link, usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123456' },
+      { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
+  }
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {
@@ -179,7 +186,7 @@ test('HTTP: CRUD de modelos isolado e aprovacao com modelo selecionado/padrao', 
   assert.equal(invasao.status, 404, invasao.texto);
 
   const oferta = {
-    titulo: 'Fone HTTP', marketplace: 'mercadolivre', preco: 67.6,
+    titulo: 'Fone HTTP', marketplace: 'mercadolivre', itemId: 'MLB123456', preco: 67.6,
     linkAfiliado: 'https://meli.la/http-modelo'
   };
   const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',

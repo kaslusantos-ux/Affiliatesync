@@ -75,9 +75,9 @@ test('schema permite credenciais por usuario em lote_estado', () => {
   assert.ok(schema.includes('alter table public.lote_estado drop constraint if exists lote_estado_id_check'));
 });
 
-test('destinos do lote aceitam varios grupos e fallback grupo unico', () => {
+test('destinos do lote: um unico destino (multi-grupo desabilitado)', () => {
   const whatsappAuto = require('../whatsappAuto');
-  assert.deepEqual(whatsappAuto.gruposDestino({ gruposJids: ['1@g.us', '2@g.us', '1@g.us', 'invalido'] }), ['1@g.us', '2@g.us']);
+  assert.deepEqual(whatsappAuto.gruposDestino({ grupoJid: '1@g.us', gruposJids: ['1@g.us', '2@g.us'] }), ['1@g.us', '2@g.us']);
   assert.deepEqual(whatsappAuto.gruposDestino({ grupoJid: '3@g.us' }), ['3@g.us']);
   assert.deepEqual(whatsappAuto.gruposDestino({}), []);
 });
