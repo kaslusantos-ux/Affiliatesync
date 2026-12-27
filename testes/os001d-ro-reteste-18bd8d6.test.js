@@ -84,3 +84,5 @@ test('links exatos: verificacao go, registro par, Shopee deep/next', async () =>
         encodeURIComponent('https://shopee.com.br/product/333/444') + '"></form>' }) });
   assert.deepEqual([next.shopId, next.itemId], ['333', '444']);
 });
+
+// RO 18bd8d6: CI revalidacao.
