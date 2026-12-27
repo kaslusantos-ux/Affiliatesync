@@ -24,15 +24,37 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function lerJson(chave, padrao) {
+  function identidadeLocal() {
+    return estado && estado.conta
+      ? String(estado.conta.login || estado.conta.id || '').trim().toLowerCase()
+      : '';
+  }
+  function chaveUsuario(base) {
+    var login = identidadeLocal();
+    return login ? base + ':' + encodeURIComponent(login) : null;
+  }
+  function lerJsonBruto(chave, padrao) {
     try {
       var bruto = localStorage.getItem(chave);
       var valor = bruto ? JSON.parse(bruto) : padrao;
       return valor == null ? padrao : valor;
     } catch (e) { return padrao; }
   }
+  /* Dados operacionais locais sao sempre da conta autenticada.
+     Chaves legadas sem dono nao sao lidas nem atribuidas a quem
+     entrar depois: permanecem preservadas e inacessiveis ate um
+     vinculo legitimo. */
+  function lerJson(chave, padrao) {
+    var chaveAtual = chaveUsuario(chave);
+    return chaveAtual ? lerJsonBruto(chaveAtual, padrao) : padrao;
+  }
   function gravarJson(chave, valor) {
-    try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) {}
+    var chaveAtual = chaveUsuario(chave);
+    if (!chaveAtual) return false;
+    try {
+      localStorage.setItem(chaveAtual, JSON.stringify(valor));
+      return true;
+    } catch (e) { return false; }
   }
   function moedaCentavos(centavos) {
     var c = Math.round(Number(centavos) || 0);
@@ -82,37 +104,89 @@
   function precoInfo(p) {
     p = p || {};
     var snap = p.precoSnapshot || {};
-    var min = valorCentavos(p, ['precoMinCentavos', 'priceMinCentavos'], ['priceMin', 'precoMin']);
-    var max = valorCentavos(p, ['precoMaxCentavos', 'priceMaxCentavos'], ['priceMax', 'precoMax']);
+    var faixaSnap = snap.faixaCentavos && typeof snap.faixaCentavos === 'object'
+      ? snap.faixaCentavos : null;
+    var faixaProduto = p.faixaCentavos && typeof p.faixaCentavos === 'object'
+      ? p.faixaCentavos : null;
+    var min = centavosInteiros(faixaSnap && faixaSnap.min);
+    if (min == null) min = centavosInteiros(faixaProduto && faixaProduto.min);
+    if (min == null) min = valorCentavos(p,
+      ['precoMinCentavos', 'priceMinCentavos'], ['priceMin', 'precoMin']);
     if (min == null) min = centavosInteiros(snap.precoMinCentavos);
+    var max = centavosInteiros(faixaSnap && faixaSnap.max);
+    if (max == null) max = centavosInteiros(faixaProduto && faixaProduto.max);
+    if (max == null) max = valorCentavos(p,
+      ['precoMaxCentavos', 'priceMaxCentavos'], ['priceMax', 'precoMax']);
     if (max == null) max = centavosInteiros(snap.precoMaxCentavos);
-    var faixa = min != null && max != null && max > min && !(p.variacaoId || p.modelId);
-    var por = faixa ? min : valorCentavos(p,
-      ['precoCentavos', 'priceCentavos', 'precoPorCentavos'],
-      ['preco', 'price', 'precoPor']);
-    if (por == null) por = centavosInteiros(snap.precoCentavos);
-    var de = faixa ? null : valorCentavos(p,
-      ['precoAntigoCentavos', 'precoOriginalCentavos', 'deCentavos'],
-      ['precoAntigo', 'precoOriginal']);
-    if (de == null && !faixa) de = centavosInteiros(snap.precoOriginalCentavos);
+    var tipoPreco = snap.tipoPreco || p.tipoPreco || null;
+    var variacao = p.variacaoId || p.modelId || snap.variacaoId;
+    var faixa = !variacao && min != null &&
+      (tipoPreco === 'a_partir_de' || (max != null && max > min));
+    if (!faixa) tipoPreco = 'por';
+    else tipoPreco = 'a_partir_de';
+    var por = faixa ? min : null;
+    if (por == null && Object.prototype.hasOwnProperty.call(snap, 'precoCentavos')) {
+      por = centavosInteiros(snap.precoCentavos);
+    }
+    if (por == null) {
+      por = valorCentavos(p,
+        ['precoCentavos', 'priceCentavos', 'precoPorCentavos'],
+        ['preco', 'price', 'precoPor']);
+    }
+    var de = null;
+    if (!faixa) {
+      if (Object.prototype.hasOwnProperty.call(snap, 'precoOriginalCentavos')) {
+        de = centavosInteiros(snap.precoOriginalCentavos);
+      }
+      if (de == null) {
+        de = valorCentavos(p,
+          ['precoAntigoCentavos', 'precoOriginalCentavos', 'deCentavos'],
+          ['precoAntigo', 'precoOriginal']);
+      }
+    }
     if (de != null && por != null && de <= por) de = null;
     if (marketplaceProduto(p) === 'shopee') de = null;
     var pct = null;
-    if (p.percentualComprovado && p.percentualOff) pct = Math.floor(Number(p.percentualOff));
-    else if (snap.percentualOff) pct = Math.floor(Number(snap.percentualOff));
-    else if (p.priceDiscountRate && !faixa &&
+    if (!faixa && p.percentualComprovado && p.percentualOff) {
+      pct = Math.floor(Number(p.percentualOff));
+    } else if (!faixa && snap.percentualOff) {
+      pct = Math.floor(Number(snap.percentualOff));
+    } else if (!faixa && p.priceDiscountRate &&
       !(p.marketplace === 'mercadolivre' || p.plataforma === 'mercadolivre')) {
       pct = Math.floor(Number(p.priceDiscountRate));
     } else if (de != null && por != null && de > por) {
       pct = Math.floor(((de - por) * 100) / de);
     }
-    var cond = p.condicaoPagamento || snap.condicaoPagamento;
+    var cond = snap.condicaoPagamento || p.condicaoPagamento;
     var pix = cond && (cond.tipo === 'pix' || /pix/i.test(String(cond.tipo || cond)));
-    var rotulo = p.rotuloPreco || (por == null ? '' :
+    var alternativo = centavosInteiros(snap.precoAlternativoCentavos);
+    if (alternativo == null && cond) {
+      alternativo = centavosInteiros(cond.precoAlternativoCentavos);
+      if (alternativo == null && cond.precoAlternativo != null) {
+        alternativo = centavosDe(cond.precoAlternativo);
+      }
+    }
+    if (alternativo == null && p.precoAlternativoCentavos != null) {
+      alternativo = centavosInteiros(p.precoAlternativoCentavos);
+    }
+    var rotulo = por == null ? '' :
       (faixa ? 'A partir de ' : 'Por ') + moedaCentavos(por) +
-      (pct ? ' (' + pct + '% OFF)' : '') + (pix ? ' no Pix' : ''));
-    return { por: por == null ? null : por / 100, de: de == null ? null : de / 100,
-      pct: pct, percentual: pct, faixa: faixa, pix: !!pix, rotulo: rotulo };
+      (pct ? ' (' + pct + '% OFF)' : '') + (pix ? ' no Pix' : '');
+    return {
+      por: por, de: de,
+      porCentavos: por, deCentavos: de,
+      faixaCentavos: faixa ? { min: min, max: max } : null,
+      tipoPreco: tipoPreco,
+      alternativoCentavos: alternativo,
+      parcelas: cond && cond.parcelas
+        ? (typeof cond.parcelas === 'object'
+          ? (cond.parcelas.quantidade || cond.parcelas.parcelas ||
+            cond.parcelas.vezes || null)
+          : cond.parcelas)
+        : null,
+      condicaoPagamento: cond || null,
+      pct: pct, percentual: pct, faixa: faixa, pix: !!pix, rotulo: rotulo
+    };
   }
   function tituloProduto(p) {
     p = p || {};
@@ -186,16 +260,25 @@
     linksServidor: [], bloqueioGlobal: null, labResultado: null,
     labStatus: '', geradorProduto: null, geradorStatus: '',
     contas: [], expandidos: new Set(), ultimoResultadoLote: null,
-    notificacoes: lerJson('affiliatesyncNotificacoesReaisV1', [])
+    filaPendentePersistencia: false, filaErroPersistencia: '',
+    notificacoes: []
   };
   if (!Array.isArray(estado.notificacoes)) estado.notificacoes = [];
   var paginas = {};
   var acoes = {};
+  var limpezasEstadoLocal = [];
   var toastTimer = null;
   var modalAtual = null;
 
   function registrarPagina(nome, fn) { paginas[nome] = fn; }
-  function registrarAcoes(mapa) { Object.assign(acoes, mapa || {}); }
+  function registrarAcoes(mapa) {
+    mapa = mapa || {};
+    if (mapa['limpar-estado-local']) {
+      limpezasEstadoLocal.push(mapa['limpar-estado-local']);
+      delete mapa['limpar-estado-local'];
+    }
+    Object.assign(acoes, mapa);
+  }
   function toast(texto) {
     var el = document.getElementById('toast');
     if (!el) return;
@@ -247,20 +330,24 @@
   function nomeConta() {
     return estado.conta ? (estado.conta.nome || estado.conta.login || 'Minha conta') : 'Minha conta';
   }
+  var preferenciasDispositivo = {
+    affiliatesyncTema: true, affiliatesyncTipografia: true,
+    affiliatesyncTamanhoFonte: true
+  };
   function chavePreferencia(base) {
     var login = loginConta();
-    return login ? base + ':' + login : base;
+    if (login) return base + ':' + encodeURIComponent(login);
+    return preferenciasDispositivo[base] ? base : null;
   }
   function lerPreferencia(base, padrao) {
-    var v = localStorage.getItem(chavePreferencia(base));
-    if (v == null) v = localStorage.getItem(base);
+    var chave = chavePreferencia(base);
+    var v = chave ? localStorage.getItem(chave) : null;
     return v == null ? padrao : v;
   }
   function gravarPreferencia(base, valor) {
-    try {
-      localStorage.setItem(chavePreferencia(base), valor);
-      localStorage.setItem(base, valor);
-    } catch (e) {}
+    var chave = chavePreferencia(base);
+    if (!chave) return;
+    try { localStorage.setItem(chave, valor); } catch (e) {}
   }
   function aplicarAparencia() {
     var tema = lerPreferencia('affiliatesyncTema', 'neon');
@@ -292,14 +379,67 @@
         .map(function (i) { return itemProduto(i); }));
     }
   }
-  function persistirFila() {
-    salvarFilaLocal(estado.fila);
-    if (window.FilaUsuario) window.FilaUsuario.agendarSalvar(estado.fila);
+  function erroPersistenciaFila(resultado) {
+    var detalhe = resultado && resultado.dados &&
+      (resultado.dados.erro || resultado.dados.aviso);
+    var erro = new Error(
+      'A fila ainda não foi salva no servidor' +
+      (detalhe ? ': ' + detalhe : '.') +
+      ' As ofertas continuam neste aparelho, sem duplicar. ' +
+      'Confira a conexão e toque em “Salvar fila novamente” em Lotes.');
+    erro.codigo = 'fila_nao_persistida';
+    return erro;
   }
   function salvarFilaAgora() {
     salvarFilaLocal(estado.fila);
-    if (!window.FilaUsuario) return Promise.resolve(null);
-    return window.FilaUsuario.salvarAgora(estado.fila);
+    if (!window.FilaUsuario) {
+      estado.filaPendentePersistencia = true;
+      estado.filaErroPersistencia = 'Módulo de salvamento indisponível.';
+      return Promise.reject(erroPersistenciaFila(null));
+    }
+    return Promise.resolve()
+      .then(function () { return window.FilaUsuario.salvarAgora(estado.fila); })
+      .then(function (resultado) {
+        if (!resultado || resultado.ok !== true || !resultado.dados ||
+            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso) {
+          throw erroPersistenciaFila(resultado);
+        }
+        estado.filaPendentePersistencia = false;
+        estado.filaErroPersistencia = '';
+        return resultado;
+      })
+      .catch(function (erro) {
+        estado.filaPendentePersistencia = true;
+        estado.filaErroPersistencia = erro.message || String(erro);
+        throw erro.codigo === 'fila_nao_persistida'
+          ? erro : erroPersistenciaFila(null);
+      });
+  }
+  function persistirFila() {
+    salvarFilaLocal(estado.fila);
+    if (!window.FilaUsuario) {
+      estado.filaPendentePersistencia = true;
+      toast('A fila ainda não foi salva no servidor. Toque em “Salvar fila novamente” em Lotes.');
+      return Promise.resolve(false);
+    }
+    return Promise.resolve()
+      .then(function () { return window.FilaUsuario.agendarSalvar(estado.fila); })
+      .then(function (resultado) {
+        if (!resultado || resultado.ok !== true || !resultado.dados ||
+            !Array.isArray(resultado.dados.fila) || resultado.dados.aviso) {
+          throw erroPersistenciaFila(resultado);
+        }
+        estado.filaPendentePersistencia = false;
+        estado.filaErroPersistencia = '';
+        return true;
+      })
+      .catch(function (erro) {
+        estado.filaPendentePersistencia = true;
+        estado.filaErroPersistencia = erro.message || String(erro);
+        toast('A fila ainda não foi salva no servidor. Toque em “Salvar fila novamente” em Lotes.');
+        if (!estado.carregando) render();
+        return false;
+      });
   }
   function invalidarRevisao() {
     estado.previas = [];
@@ -575,6 +715,82 @@
     }
     return lista.sort(function (a, b) { return a.nome.localeCompare(b.nome); });
   }
+  function limparEstadoOperacional() {
+    estado.fila = [];
+    estado.produtos = [];
+    estado.produtosStatus = '';
+    estado.produtosErro = '';
+    estado.escolhidos = new Set();
+    estado.mercado = 'todos';
+    estado.categoria = 'todas';
+    estado.ordenacao = 'relevancia';
+    estado.termo = '';
+    estado.linkBusca = '';
+    estado.lojaBusca = '';
+    estado.lojas = [];
+    estado.filtrosAbertos = false;
+    estado.cupomSelecionado = '';
+    estado.modelos = [];
+    estado.modelosErro = '';
+    estado.escolhaModelo = null;
+    estado.modeloInvalido = false;
+    estado.modeloAviso = '';
+    estado.previas = [];
+    estado.revisaoChave = '';
+    estado.revisaoErro = '';
+    estado.revisando = false;
+    estado.destino = null;
+    estado.destinoAberto = false;
+    estado.grupos = [];
+    estado.gruposErro = '';
+    estado.waStatus = null;
+    estado.meuWa = null;
+    estado.loteAtual = null;
+    estado.log = [];
+    estado.credenciais = null;
+    estado.shopeeStatus = null;
+    estado.oauthStatus = null;
+    estado.linksServidor = [];
+    estado.bloqueioGlobal = null;
+    estado.labResultado = null;
+    estado.labStatus = '';
+    estado.geradorProduto = null;
+    estado.geradorStatus = '';
+    estado.contas = [];
+    estado.expandidos = new Set();
+    estado.ultimoResultadoLote = null;
+    estado.filaPendentePersistencia = false;
+    estado.filaErroPersistencia = '';
+    estado.notificacoes = [];
+    if (window.GarimpoEnviados) window.GarimpoEnviados.definirUsuario('');
+    if (window.FilaUsuario && window.FilaUsuario.encerrarSessaoLocal) {
+      window.FilaUsuario.encerrarSessaoLocal();
+    }
+    limpezasEstadoLocal.forEach(function (fn) { try { fn(); } catch (e) {} });
+  }
+  function carregarDadosLocaisUsuario() {
+    var notificacoes = lerJson('affiliatesyncNotificacoesReaisV1', []);
+    estado.notificacoes = Array.isArray(notificacoes) ? notificacoes : [];
+    if (window.GarimpoEnviados) {
+      window.GarimpoEnviados.definirUsuario(loginConta());
+    }
+    var filaLocal = lerJson('affiliatesyncFilaAprovadasV1', null);
+    if (!Array.isArray(filaLocal)) {
+      var donoLegado = '';
+      try {
+        donoLegado = localStorage.getItem('affiliatesyncFilaUsuarioV1') || '';
+      } catch (e) {}
+      if (donoLegado && donoLegado.toLowerCase() ===
+          loginConta().toLowerCase()) {
+        var legado = lerJsonBruto('affiliatesyncFilaAprovadasV1', []);
+        filaLocal = Array.isArray(legado) ? legado : [];
+        gravarJson('affiliatesyncFilaAprovadasV1', filaLocal);
+      } else {
+        filaLocal = [];
+      }
+    }
+    salvarFilaLocal(filaLocal);
+  }
   async function carregarTudo() {
     estado.carregando = true;
     estado.erroCarga = '';
@@ -588,11 +804,16 @@
       render();
       return;
     }
-    estado.conta = contaResp.conta || contaResp;
+    var contaNova = contaResp.conta || contaResp;
+    var loginNovo = String(contaNova.login || contaNova.id || '')
+      .trim().toLowerCase();
+    if (loginConta().toLowerCase() !== loginNovo) limparEstadoOperacional();
+    estado.conta = contaNova;
     aplicarAparencia();
-    salvarFilaLocal(lerJson('affiliatesyncFilaAprovadasV1', []));
+    carregarDadosLocaisUsuario();
     if (window.FilaUsuario) {
       window.FilaUsuario.iniciar({
+        usuario: loginConta(),
         lerLocal: function () { return lerJson('affiliatesyncFilaAprovadasV1', []); },
         aplicar: function (fila) {
           salvarFilaLocal(fila);
@@ -677,7 +898,7 @@
       { acoes: '<button type="button" class="btn primary" data-action="fechar-modal">Fechar</button>' });
     estado.notificacoes.forEach(function (n) { n.lida = true; });
     gravarJson('affiliatesyncNotificacoesReaisV1', estado.notificacoes);
-    try { localStorage.setItem('affiliatesync_notificacoes_lidas', '1'); } catch (e) {}
+    gravarJson('affiliatesync_notificacoes_lidas', '1');
     setTimeout(render, 0);
   }
   function abrirPerfil() {
@@ -689,7 +910,7 @@
         estado.homologacao ? 'pending' : 'ok') + '</div>' +
       '<p class="muted">Descontinhos da Babi · AffiliateSync</p></div>',
       { acoes: '<button type="button" class="btn secondary" data-action="perfil-config">Configurações</button>' +
-        '<a class="btn danger-btn" href="/logout">Sair</a>' });
+        '<button type="button" class="btn danger-btn" data-action="sair">Sair</button>' });
   }
   document.addEventListener('click', function (e) {
     var irBtn = e.target.closest && e.target.closest('[data-go]');
@@ -702,6 +923,13 @@
     if (acao === 'notificacoes') { abrirNotificacoes(); return; }
     if (acao === 'perfil') { abrirPerfil(); return; }
     if (acao === 'perfil-config') { fecharModal(); ir('config'); return; }
+    if (acao === 'sair') {
+      limparEstadoOperacional();
+      estado.conta = null;
+      fecharModal();
+      window.location.href = '/logout';
+      return;
+    }
     if (acao === 'recarregar') { carregarTudo(); return; }
     if (acoes[acao]) {
       var resultado = acoes[acao](btn, e);
@@ -753,7 +981,8 @@
     aviso: aviso, cabecalhoPagina: cabecalhoPagina, abas: abas,
     metrica: metrica, statusHtml: statusHtml, vazio: vazio, thumb: thumb,
     copiar: copiar, baixar: baixar, escaparCsv: escaparCsv,
-    lerJson: lerJson, gravarJson: gravarJson, moedaCentavos: moedaCentavos,
+    lerJson: lerJson, gravarJson: gravarJson, chaveUsuario: chaveUsuario,
+    limparEstadoOperacional: limparEstadoOperacional, moedaCentavos: moedaCentavos,
     precoInfo: precoInfo, tituloProduto: tituloProduto,
     linkProduto: linkProduto, imagemProduto: imagemProduto,
     marketplaceProduto: marketplaceProduto, nomeMarketplace: nomeMarketplace,

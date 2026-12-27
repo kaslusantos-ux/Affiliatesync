@@ -356,6 +356,7 @@
 
   A.registrarPagina('config', paginaConfig);
   A.registrarAcoes({
+    'limpar-estado-local': function () { modeloEditando = null; },
     'config-secao': function (btn) { E.configSecao = btn.dataset.valor; A.render(); },
     'tema': function (btn) {
       E.aparencia.tema = btn.dataset.valor;

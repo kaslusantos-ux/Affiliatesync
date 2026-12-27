@@ -1,6 +1,7 @@
 'use strict';
 /* OS-001D integral — Gestão: Cupons, Meus Links e Estatísticas.
-   Cupons/links importados locais existentes são preservados;
+   Cupons/links importados locais são separados por conta; legado
+   sem dono comprovável fica preservado e inacessível;
    links do servidor continuam por conta. Sem métrica inventada. */
 (function () {
   var A = window.AffiliateSyncApp;
@@ -25,10 +26,9 @@
   }
   function lerCupons() {
     var reais = A.lerJson('affiliatesyncCuponsReaisV1', []);
-    var antigos = A.lerJson('affiliatesync_coupons_data', []);
     var lista = [];
     var vistos = {};
-    [].concat(Array.isArray(reais) ? reais : [], Array.isArray(antigos) ? antigos : [])
+    (Array.isArray(reais) ? reais : [])
       .forEach(function (c, i) {
         var n = normalizarCupom(c, i);
         var chave = n.marketplace + '|' + n.codigo;
@@ -135,9 +135,8 @@
       });
     });
     var importados = A.lerJson('affiliatesyncLinksImportadosV1', []);
-    var antigos = A.lerJson('affiliatesync_links_data', []);
-    var locais = [].concat(Array.isArray(importados) ? importados : [],
-      Array.isArray(antigos) ? antigos : []).map(function (l, i) {
+    var locais = (Array.isArray(importados) ? importados : [])
+      .map(function (l, i) {
       return {
         id: l.id || ('local-' + i), titulo: l.titulo || l.title || l.nome || 'Link',
         url: l.url || l.link || '', marketplace: l.marketplace || 'Shopee',
@@ -277,6 +276,11 @@
   A.registrarPagina('links', paginaLinks);
   A.registrarPagina('estatisticas', paginaEstatisticas);
   A.registrarAcoes({
+    'limpar-estado-local': function () {
+      buscaCupom = '';
+      buscaLink = '';
+      linksEscolhidos = new Set();
+    },
     'form:cupom-busca': function (form) {
       buscaCupom = new FormData(form).get('busca').trim();
       A.render();

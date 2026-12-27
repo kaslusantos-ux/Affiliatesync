@@ -3,13 +3,19 @@
 // pendente, erro, duvidosa e nao selecionada permanecem.
 (function () {
   'use strict';
-  var iniciado = false;
   var pronto = false;
   var usuarioServidor = '';
+  var usuarioEsperado = '';
+  var sessaoLocal = 0;
   var baseAtualizadoEm = null;
   var temporizador = null;
   var pendenteSalvar = null;
-  var salvando = false;  var aplicarAtual = null; var lerLocalAtual = function () { return []; };  var sincronizando = false;
+  var promessaInicio = null;
+  var cadeiaSalvar = Promise.resolve();
+  var aplicarAtual = null;
+  var lerLocalAtual = function () { return []; };
+  var sincronizando = false;
+  var intervalo = null;
 
   function produto(item) { return (item && (item.p || item.oferta || item)) || {}; }
   function titulo(item) {
@@ -104,79 +110,147 @@
     return fila;
   }
 
-  function salvarAgora(fila) {
-    if (!pronto) { pendenteSalvar = fila; return Promise.resolve(null); }
-    if (salvando) { pendenteSalvar = fila; return Promise.resolve(null); }
-    salvando = true;
-    return pedir('PUT', { fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm })
-      .then(function (r) {
-        if (r.ok && r.dados) {
-          baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
-          // Aplica imediatamente a fila enriquecida retornada pelo
-          // servidor (Garimpo/Gerador/Lotes/simulacao, mesmos dados),
-          // preservando selecao/identidade/aprovacao via mesclar.
-          if (Array.isArray(r.dados.fila)) {
-            r.filaAplicada = aplicarFilaServidor(r.dados.fila, fila, r.dados.atualizadoEm);
-            r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
-          }
-        } else if (r && r.status === 409 && r.dados && r.dados.atual && Array.isArray(r.dados.atual.fila)) {
-          baseAtualizadoEm = r.dados.atual.atualizadoEm || baseAtualizadoEm;
-          r.filaAplicada = aplicarFilaServidor(r.dados.atual.fila, fila, r.dados.atual.atualizadoEm);
+  function executarSalvar(fila, sessao) {
+    if (sessao !== sessaoLocal || !pronto || !usuarioServidor) {
+      return Promise.resolve(null);
+    }
+    return pedir('PUT', {
+      fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm
+    }).then(function (r) {
+      if (sessao !== sessaoLocal) return null;
+      if (r.ok && r.dados) {
+        baseAtualizadoEm = r.dados.atualizadoEm || baseAtualizadoEm;
+        if (Array.isArray(r.dados.fila)) {
+          r.filaAplicada = aplicarFilaServidor(
+            r.dados.fila, fila, r.dados.atualizadoEm);
           r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
         }
-        return r;
-      })
-      .catch(function () { return null; })
-      .then(function (r) {
-        salvando = false;
-        if (pendenteSalvar) {
-          var proxima = pendenteSalvar;
-          pendenteSalvar = null;
-          return salvarAgora(proxima);
-        }
-        return r;
-      });
+      } else if (r && r.status === 409 && r.dados && r.dados.atual &&
+          Array.isArray(r.dados.atual.fila)) {
+        baseAtualizadoEm = r.dados.atual.atualizadoEm || baseAtualizadoEm;
+        r.filaAplicada = aplicarFilaServidor(
+          r.dados.atual.fila, fila, r.dados.atual.atualizadoEm);
+        r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
+      }
+      return r;
+    }).catch(function () { return null; });
+  }
+
+  function salvarAgora(fila) {
+    var sessao = sessaoLocal;
+    var filaLimpa = limpar(fila);
+    var executar = function () {
+      if (sessao !== sessaoLocal) return null;
+      if (!pronto) {
+        return (promessaInicio || Promise.resolve(null)).then(function () {
+          return sessao === sessaoLocal && pronto
+            ? executarSalvar(filaLimpa, sessao) : null;
+        });
+      }
+      return executarSalvar(filaLimpa, sessao);
+    };
+    /* Salvamentos concorrentes esperam a vez e devolvem o resultado
+       real; nunca null fingindo sucesso. */
+    var resultado = cadeiaSalvar.then(executar, executar);
+    cadeiaSalvar = resultado.then(function () {}, function () {});
+    return resultado;
   }
 
   function agendarSalvar(fila) {
+    var sessao = sessaoLocal;
     pendenteSalvar = limpar(fila);
-    if (!pronto) return;
     clearTimeout(temporizador);
-    temporizador = setTimeout(function () {
-      var atual = pendenteSalvar;
-      pendenteSalvar = null;
-      if (atual) salvarAgora(atual);
-    }, 600);
+    return new Promise(function (resolve) {
+      temporizador = setTimeout(function () {
+        if (sessao !== sessaoLocal) { resolve(null); return; }
+        var atual = pendenteSalvar;
+        pendenteSalvar = null;
+        if (!atual) { resolve(null); return; }
+        salvarAgora(atual).then(resolve, function () { resolve(null); });
+      }, 600);
+    });
   }
 
-  // Chamado uma vez pela leitura local da fila. Se outra conta usou este
-  // aparelho, a fila do servidor da conta atual substitui a local.
-  function sincronizarTempoReal(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=mesclar(r.dados.fila||[],lerLocalAtual(),r.dados.atualizadoEm);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativado(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=mesclar(r.dados.fila||[],lerLocalAtual(),r.dados.atualizadoEm);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoReal(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=mesclar(r.dados.fila||[],lerLocalAtual(),r.dados.atualizadoEm);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativadoDesativado(){if(!pronto||sincronizando||salvando||pendenteSalvar||document.hidden)return;sincronizando=true;pedir('GET').then(function(r){if(!r.ok||!r.dados||!r.dados.atualizadoEm)return;if(r.dados.atualizadoEm===baseAtualizadoEm)return;baseAtualizadoEm=r.dados.atualizadoEm;var fila=mesclar(r.dados.fila||[],lerLocalAtual(),r.dados.atualizadoEm);try{if(aplicarAtual)aplicarAtual(fila);}catch(e){}if(window.renderFilaAprovadas)window.renderFilaAprovadas();if(window.loteAtualAtualizar)window.loteAtualAtualizar();}).catch(function(){}).then(function(){sincronizando=false;});} function sincronizarTempoRealDesativado() {     if (!pronto || sincronizando || salvando || pendenteSalvar || document.hidden) return;     sincronizando = true;     pedir('GET').then(function (r) {       if (!r.ok || !r.dados || !r.dados.atualizadoEm) return;       if (r.dados.atualizadoEm === baseAtualizadoEm) return;       baseAtualizadoEm = r.dados.atualizadoEm;       var fila = mesclar(r.dados.fila || [], lerLocalAtual(), r.dados.atualizadoEm);       try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}       if (window.renderFilaAprovadas) window.renderFilaAprovadas();       if (window.loteAtualAtualizar) window.loteAtualAtualizar();     }).catch(function () {}).then(function () { sincronizando = false; });   }    function iniciar(opcoes) {
-    }  function iniciar(opcoes) {    if (iniciado || !opcoes) return;
-    iniciado = true;     aplicarAtual = opcoes.aplicar || null; if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;     setInterval(sincronizarTempoReal, 5000);
+  function sincronizarTempoReal() {
+    if (!pronto || sincronizando || pendenteSalvar || document.hidden) return;
+    var sessao = sessaoLocal;
+    sincronizando = true;
+    pedir('GET').then(function (r) {
+      if (sessao !== sessaoLocal || !r.ok || !r.dados ||
+          !r.dados.atualizadoEm || r.dados.usuario !== usuarioServidor) return;
+      if (r.dados.atualizadoEm === baseAtualizadoEm) return;
+      baseAtualizadoEm = r.dados.atualizadoEm;
+      var fila = mesclar(r.dados.fila || [], lerLocalAtual(),
+        r.dados.atualizadoEm);
+      try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}
+    }).catch(function () {}).then(function () { sincronizando = false; });
+  }
+
+  function encerrarSessaoLocal() {
+    sessaoLocal += 1;
+    pronto = false;
+    usuarioServidor = '';
+    usuarioEsperado = '';
+    baseAtualizadoEm = null;
+    pendenteSalvar = null;
+    promessaInicio = null;
+    cadeiaSalvar = Promise.resolve();
+    aplicarAtual = null;
+    lerLocalAtual = function () { return []; };
+    sincronizando = false;
+    clearTimeout(temporizador);
+    if (intervalo) clearInterval(intervalo);
+    intervalo = null;
+    try { delete window.__ofertasPrecisamNovaAprovacao; } catch (e) {}
+  }
+
+  function iniciar(opcoes) {
+    if (!opcoes) return Promise.resolve(null);
+    var esperado = String(opcoes.usuario || '').trim().toLowerCase();
+    if (pronto && usuarioServidor && esperado &&
+        usuarioServidor.toLowerCase() === esperado) {
+      aplicarAtual = opcoes.aplicar || aplicarAtual;
+      if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;
+      return promessaInicio || Promise.resolve(null);
+    }
+    encerrarSessaoLocal();
+    var sessao = sessaoLocal;
+    usuarioEsperado = esperado;
+    aplicarAtual = opcoes.aplicar || null;
+    if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;
+    intervalo = setInterval(sincronizarTempoReal, 5000);
     var local = [];
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
-    pedir('GET').then(function (r) {
-      if (!r.ok || !r.dados) { pronto = false; return; }
-      usuarioServidor = r.dados.usuario || '';
-      baseAtualizadoEm = r.dados.atualizadoEm || null;
-      var donoLocal = '';
-      try { donoLocal = localStorage.getItem('affiliatesyncFilaUsuarioV1') || ''; } catch (e) {}
-      var mesmaConta = !donoLocal || donoLocal === usuarioServidor;
-      var filaFinal = mesmaConta
-        ? mesclar(r.dados.fila || [], local, baseAtualizadoEm)
-        : limpar(r.dados.fila || []);
-      try { localStorage.setItem('affiliatesyncFilaUsuarioV1', usuarioServidor); } catch (e) {}
-      pronto = true;
-      try { opcoes.aplicar(filaFinal); } catch (e) {}
-      if (pendenteSalvar) {
-        var pendente = pendenteSalvar;
-        pendenteSalvar = null;
-        salvarAgora(mesmaConta ? mesclar(filaFinal, pendente, baseAtualizadoEm) : filaFinal);
-      } else if (JSON.stringify(filaFinal) !== JSON.stringify(limpar(r.dados.fila || []))) {
-        salvarAgora(filaFinal);
+    promessaInicio = pedir('GET').then(function (r) {
+      if (sessao !== sessaoLocal) return null;
+      if (!r.ok || !r.dados || !r.dados.usuario) {
+        pronto = false;
+        return null;
       }
-    }).catch(function () { pronto = false; });
+      var usuario = String(r.dados.usuario || '');
+      if (usuarioEsperado &&
+          usuario.toLowerCase() !== usuarioEsperado) {
+        pronto = false;
+        return null;
+      }
+      usuarioServidor = usuario;
+      baseAtualizadoEm = r.dados.atualizadoEm || null;
+      /* A fila local recebida ja e a chave da conta autenticada.
+         O marcador legado so comprova a fila antiga sem namespace;
+         sem o mesmo dono ela nao entra nem e atribuida a esta conta. */
+      var filaFinal = mesclar(r.dados.fila || [], local, baseAtualizadoEm);
+      pronto = true;
+      try { if (aplicarAtual) aplicarAtual(filaFinal); } catch (e) {}
+      if (JSON.stringify(filaFinal) !==
+          JSON.stringify(limpar(r.dados.fila || []))) {
+        return salvarAgora(filaFinal);
+      }
+      return r;
+    }).catch(function () {
+      if (sessao === sessaoLocal) pronto = false;
+      return null;
+    });
+    return promessaInicio;
   }
 
   window.FilaUsuario = {
@@ -184,6 +258,7 @@
     reconciliar: reconciliar,
     mesclar: mesclar,
     iniciar: iniciar,
+    encerrarSessaoLocal: encerrarSessaoLocal,
     agendarSalvar: agendarSalvar,
     salvarAgora: salvarAgora,
     precisamNovaAprovacao: precisamNovaAprovacao,

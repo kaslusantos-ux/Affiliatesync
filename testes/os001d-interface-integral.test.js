@@ -88,7 +88,19 @@ test('precoInfo espelha motor: centavos, faixa, Shopee sem De, Pix', () => {
     percentualOff: 38, condicaoPagamento: { tipo: 'pix', precoAlternativo: 969 }
   });
   assert.equal(galaxy.rotulo, 'Por R$ 920,55 (38% OFF) no Pix');
-  assert.equal(galaxy.de, 1499);
+  assert.equal(galaxy.de, 149900);
+  assert.equal(galaxy.deCentavos, 149900);
+  assert.equal(galaxy.porCentavos, 92055);
+  assert.equal(galaxy.alternativoCentavos, 96900);
+  const faixaAprovada = precoInfo({
+    marketplace: 'shopee', preco: 13.99, rotuloPreco: 'Por R$ 13,99',
+    precoSnapshot: {
+      precoCentavos: 1399, precoOriginalCentavos: null,
+      faixaCentavos: { min: 1399, max: 2899 }, tipoPreco: 'a_partir_de'
+    }
+  });
+  assert.equal(faixaAprovada.rotulo, 'A partir de R$ 13,99');
+  assert.deepEqual({ ...faixaAprovada.faixaCentavos }, { min: 1399, max: 2899 });
 });
 
 test('login, primeiro acesso e rotas antigas integradas ao prototipo', () => {

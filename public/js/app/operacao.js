@@ -11,9 +11,6 @@
 
   function cuponsLocais() {
     var lista = A.lerJson('affiliatesyncCuponsReaisV1', []);
-    if (!Array.isArray(lista) || !lista.length) {
-      lista = A.lerJson('affiliatesync_coupons_data', []);
-    }
     if (!Array.isArray(lista)) return [];
     var hoje = new Date().toISOString().slice(0, 10);
     return lista.map(function (c, i) {
@@ -47,7 +44,8 @@
     return 'sem dados';
   }
   function mensagemProposta(p, cupom) {
-    if (p.mensagemPronta || p.mensagemPreview || p.mensagemProposta) {
+    if (!p.precoSnapshot &&
+        (p.mensagemPronta || p.mensagemPreview || p.mensagemProposta)) {
       var base = p.mensagemPronta || p.mensagemPreview || p.mensagemProposta;
       return cupom && base.indexOf('Cupom: ' + cupom) < 0
         ? base.replace(/\n\n(https?:\/\/)/, '\n\nCupom: ' + cupom + '\n\n$1')
@@ -59,6 +57,10 @@
     if (info.rotulo) {
       partes.push(info.rotulo.replace(/^(Por|A partir de) (R\$ [\d.,]+)/,
         '$1 *$2*'));
+    }
+    if (info.alternativoCentavos) {
+      partes.push('Ou ' + A.moedaCentavos(info.alternativoCentavos) +
+        (info.parcelas ? ' em ' + info.parcelas + 'x sem juros.' : '.'));
     }
     if (cupom) partes.push('Cupom: ' + cupom);
     partes.push(A.linkProduto(p));
@@ -494,9 +496,15 @@
   function chaveRevisaoAtual() {
     return selecionadas().map(function (x) {
       var p = A.itemProduto(x.item);
+      var info = A.precoInfo(p);
       return [p.anuncioId || p.itemId || p.id || '', p.shopId || '',
         p.variacaoId || p.modelId || '', A.tituloProduto(p),
-        A.precoInfo(p).por || '', A.precoInfo(p).de || '',
+        info.porCentavos || '', info.deCentavos || '',
+        info.tipoPreco || '',
+        info.faixaCentavos ? info.faixaCentavos.min + '-' +
+          (info.faixaCentavos.max || '') : '',
+        info.alternativoCentavos || '', info.pct || '',
+        info.pix ? 'pix' : '', JSON.stringify(info.condicaoPagamento || {}),
         A.linkProduto(p), x.item.cupom || p.cupom || ''].join(':');
     }).join('|') + '::' + JSON.stringify(E.escolhaModelo || {});
   }
@@ -580,7 +588,18 @@
         falhas.push(A.tituloProduto(A.itemProduto(sel[i].item)) + ': ' + e.message);
       }
     }
-    await A.salvarFilaAgora();
+    try {
+      await A.salvarFilaAgora();
+    } catch (e) {
+      A.invalidarRevisao();
+      A.render();
+      A.aviso('Aprovação registrada, fila não salva',
+        aprovadas + ' oferta(s) aprovada(s) no servidor, mas a fila ' +
+        'ainda não foi salva. Nada foi duplicado. Toque em ' +
+        '“Salvar fila novamente” em Lotes.' +
+        (falhas.length ? ' Não aprovadas: ' + falhas.join(' ') : ''));
+      return;
+    }
     A.invalidarRevisao();
     A.render();
     if (falhas.length) {
@@ -673,9 +692,16 @@
     }).length;
     var agendamento = A.lerJson('affiliatesyncLoteAgendadoV1', {});
     var intervalo = E.waStatus ? E.waStatus.intervaloSegundos :
-      Number(localStorage.getItem('affiliatesyncLoteIntervaloV1') || 45);
+      Number(A.lerJson('affiliatesyncLoteIntervaloV1', 45) || 45);
     var limite = E.waStatus ? E.waStatus.limiteDiario : 30;
     var montar = '<div class="grid lotes-grid"><div>' +
+      (E.filaPendentePersistencia
+        ? '<div class="alert" role="alert" style="margin-bottom:16px">' +
+          'A fila ainda não foi salva no servidor. As ofertas continuam ' +
+          'neste aparelho, sem duplicar. ' +
+          '<button type="button" class="btn primary" ' +
+          'data-action="fila-salvar-novamente">Salvar fila novamente</button></div>'
+        : '') +
       '<div class="action-strip"><label class="checkline">' +
       '<input type="checkbox" data-change="fila-todas"' +
       (E.fila.length && E.fila.every(function (i) { return i.selecionada; }) ? ' checked' : '') +
@@ -832,11 +858,14 @@
         item.motivo = res.motivoDetalhe || res.motivo || '';
       }
     });
-    await A.salvarFilaAgora();
+    var filaSalva = true;
+    try { await A.salvarFilaAgora(); } catch (e) { filaSalva = false; }
     await A.atualizarOperacao();
     A.aviso(enviadas.length ? 'Lote processado' : 'Nada foi enviado',
       enviadas.length + ' enviada(s) confirmada(s) de ' + resultados.length +
-      ' processada(s) para ' + E.destino.nome + '.');
+      ' processada(s) para ' + E.destino.nome + '.' +
+      (filaSalva ? '' : ' A fila ainda não foi salva no servidor; ' +
+        'toque em “Salvar fila novamente” em Lotes.'));
     A.notificar(enviadas.length + ' oferta(s) enviada(s) para ' + E.destino.nome + '.');
   }
 
@@ -1079,23 +1108,29 @@
         item.selecionadaEm = new Date().toISOString();
       });
       A.invalidarRevisao();
-      A.persistirFila();
+      await A.salvarFilaAgora();
       if (E.pagina !== 'lotes') A.ir('lotes');
       await aprovarSelecionadas();
     },
-    'fila-misturar': function () {
+    'fila-misturar': async function () {
       if (!window.MisturarCategorias) return;
       E.fila = window.MisturarCategorias.misturarCategorias(E.fila).fila;
       A.invalidarRevisao();
-      A.persistirFila();
+      await A.salvarFilaAgora();
       A.toast('Categorias misturadas entre as selecionadas.');
       A.render();
     },
-    'fila-restaurar-ordem': function () {
+    'fila-restaurar-ordem': async function () {
       if (!window.MisturarCategorias) return;
       E.fila = window.MisturarCategorias.restaurarOrdemOriginal(E.fila);
       A.invalidarRevisao();
-      A.persistirFila();
+      await A.salvarFilaAgora();
+      A.toast('Ordem restaurada e fila salva.');
+      A.render();
+    },
+    'fila-salvar-novamente': async function () {
+      await A.salvarFilaAgora();
+      A.toast('Fila salva no servidor.');
       A.render();
     },
     'fila-remover-selecionadas': async function () {
@@ -1163,7 +1198,7 @@
     },
     'change:lote-intervalo': async function (campo) {
       var valor = Math.min(600, Math.max(5, Number(campo.value) || 45));
-      try { localStorage.setItem('affiliatesyncLoteIntervaloV1', String(valor)); } catch (e) {}
+      A.gravarJson('affiliatesyncLoteIntervaloV1', valor);
       if (A.ehAdmin()) {
         E.waStatus = await A.api('/api/whatsapp-auto/config', 'POST', {
           intervaloSegundos: valor
@@ -1226,6 +1261,7 @@
   window.AffiliateSyncOperacao = {
     cuponsLocais: cuponsLocais, mensagemProposta: mensagemProposta,
     produtoPorLink: produtoPorLink, extrairLinkCompartilhado: extrairLinkCompartilhado, revisarSelecionadas: revisarSelecionadas,
-    aprovarSelecionadas: aprovarSelecionadas, selecionadas: selecionadas
+    aprovarSelecionadas: aprovarSelecionadas, selecionadas: selecionadas,
+    abrirGerador: abrirGerador, cardProduto: cardProduto
   };
 })();
