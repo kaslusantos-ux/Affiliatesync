@@ -465,6 +465,37 @@ function validarSnapshotConsistente(snap) {
   return null;
 }
 
+// Rotulos exibidos (Garimpo, fila, previa) nascem do MESMO snapshot
+// da mensagem aprovada: Pix/alternativo/parcelas nunca ficam ocultos
+// nem divergem entre card, dadosComerciais e mensagem.
+function rotulosSnapshot(snap) {
+  const s = snap || {};
+  const rotuloPreco = s.precoCentavos != null
+    ? ((s.tipoPreco === 'a_partir_de' ? 'A partir de ' : 'Por ') +
+      formatarCentavos(s.precoCentavos) +
+      (s.percentualOff ? ' (' + s.percentualOff + '% OFF)' : '') +
+      (s.condicaoPagamento ? ' no ' + s.condicaoPagamento.rotulo : ''))
+    : null;
+  const parc = s.condicaoPagamento && s.condicaoPagamento.parcelas;
+  const rotuloAlternativo = (s.condicaoPagamento && s.precoAlternativoCentavos != null)
+    ? ('Ou ' + formatarCentavos(s.precoAlternativoCentavos) +
+      (parc ? ' em ' + parc.quantidade + 'x' +
+        (parc.valorCentavos ? ' de ' + formatarCentavos(parc.valorCentavos) : '') +
+        (parc.semJuros ? ' sem juros' : '')
+        : ' nos demais meios de pagamento'))
+    : null;
+  return {
+    rotuloPreco,
+    // De somente maior que o Por, ambos em centavos do snapshot:
+    // snapshot velho com De em reais no campo de centavos (ex.:
+    // 3299) nunca vira "De R$ 32,99" no card.
+    rotuloDe: (s.precoOriginalCentavos != null && s.precoCentavos != null &&
+        s.precoOriginalCentavos > s.precoCentavos)
+      ? 'De ' + formatarCentavos(s.precoOriginalCentavos) : null,
+    rotuloAlternativo
+  };
+}
+
 function montarMensagem(snapshotEntrada, extras, opcoes) {
   const s = snapshotEntrada && snapshotEntrada.versao === 'os001b-1'
     ? snapshotEntrada : normalizarOferta(snapshotEntrada);
@@ -571,6 +602,7 @@ module.exports = {
   semEmoji,
   normalizarOferta,
   montarMensagem,
+  rotulosSnapshot,
   compararAprovado,
   normalizarModeloMensagem,
   validarCupom,

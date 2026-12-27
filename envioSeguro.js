@@ -59,6 +59,26 @@ function urlMarketplaceAutorizada(valor, marketplace) {
   return false;
 }
 
+// Cookie ML sempre como header "nome=valor; nome2=valor2".
+// Array de pares/objetos (paresCookieMl) NUNCA vira String(array)
+// ("ssid,abc,_csrf,xyz"): esse header malformado derrubava a sessao
+// autenticada, o enriquecimento falhava e a oferta bloqueava oculta.
+function cookieHeaderMl(cookie) {
+  if (!cookie) return '';
+  if (Array.isArray(cookie)) {
+    return cookie.map((par) => {
+      if (Array.isArray(par) && par[0]) return String(par[0]) + '=' + String(par[1] == null ? '' : par[1]);
+      if (par && typeof par === 'object' && par.name) return String(par.name) + '=' + String(par.value == null ? '' : par.value);
+      return '';
+    }).filter(Boolean).join('; ');
+  }
+  const bruto = String(cookie).trim();
+  if (bruto.startsWith('[')) {
+    try { return cookieHeaderMl(JSON.parse(bruto)); } catch (e) { return ''; }
+  }
+  return bruto;
+}
+
 // Busca pagina ML sem vazar cookie: valida protocolo/host de cada
 // redirecionamento ANTES de seguir; cookie so vai a host autorizado
 // (todos os hops sao validados); HTTP sem sucesso e rejeitado.
@@ -70,7 +90,7 @@ async function buscarPaginaMlSegura(link, opcoes, fetchFn) {
     throw erroCodigo('url_nao_autorizada', 'Endereco fora dos dominios autorizados do Mercado Livre; nenhuma credencial foi enviada.');
   }
   let atual = String(link).trim();
-  for (let hop = 0; hop <= 5; hop++) {
+  for (let hop = 0; hop <= 8; hop++) {
     if (!urlMlAutorizada(atual)) {
       throw erroCodigo('url_nao_autorizada', 'Redirecionamento para dominio nao autorizado do Mercado Livre; nenhuma credencial foi enviada ao destino.');
     }
@@ -78,7 +98,8 @@ async function buscarPaginaMlSegura(link, opcoes, fetchFn) {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36',
       'Accept-Language': 'pt-BR,pt;q=0.9', Accept: 'text/html'
     };
-    if (op.cookie) headers.Cookie = String(op.cookie);
+    const cookieMl = cookieHeaderMl(op.cookie);
+    if (cookieMl) headers.Cookie = cookieMl;
     const resp = await buscar(atual, { redirect: 'manual', headers });
     const status = Number(resp && resp.status) || (resp && resp.ok === false ? 500 : 200);
     if (status >= 300 && status < 400) {
@@ -202,13 +223,200 @@ function snapshotSemEscolha(snapshot) {
 }
 // Identidade Shopee comprovada pelo servidor a partir da propria URL de
 // origem (nunca de campos enviados pelo cliente): formatos
-// ...-i.<shopId>.<itemId> e /product/<shopId>/<itemId>.
+// ...-i.<shopId>.<itemId>, /product/<shopId>/<itemId>,
+// /opaanlp/<shopId>/<itemId>, /universal-link/product/<shopId>/<itemId>
+// e query shopid+itemid (os dois, nunca um so).
 function identidadeShopeeDaUrl(url) {
-  let caminho = '';
-  try { caminho = new URL(String(url || '')).pathname; } catch (e) { return null; }
-  let m = caminho.match(/-i\.(\d+)\.(\d+)/) || caminho.match(/\/product\/(\d+)\/(\d+)/);
-  if (!m) return null;
-  return { shopId: m[1], itemId: m[2] };
+  let u;
+  try { u = new URL(String(url || '')); } catch (e) { return null; }
+  const m = u.pathname.match(/-i\.(\d+)\.(\d+)/) ||
+    u.pathname.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/);
+  if (m) return { shopId: m[1], itemId: m[2] };
+  const shopId = u.searchParams.get('shopid') || u.searchParams.get('shopId');
+  const itemId = u.searchParams.get('itemid') || u.searchParams.get('itemId');
+  if (/^\d+$/.test(shopId || '') && /^\d+$/.test(itemId || '')) {
+    return { shopId, itemId };
+  }
+  return null;
+}
+
+// Resolucao de link colado (busca por link): allowlist por dominio
+// registravel legitimo + subdominios, validada hop a hop ANTES de
+// buscar. Host com ponto final e o mesmo host; hop http em host
+// autorizado e elevado para https (nunca buscado em http); dominio
+// arbitrario continua bloqueado sem nenhuma requisicao ao destino.
+const DOMINIOS_RESOLUCAO = [
+  'shopee.com.br', 'shopee.com', 'shp.ee',
+  'mercadolivre.com.br', 'mercadolibre.com', 'meli.la', 'mlstatic.com'
+];
+function hostResolucaoAutorizado(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return DOMINIOS_RESOLUCAO.some((d) => h === d || h.endsWith('.' + d));
+}
+// URL normalizada para resolucao ou null (protocolo/credencial/host
+// fora da allowlist). http so em host autorizado, ja elevado.
+function urlResolucaoAutorizada(valor) {
+  let u;
+  try { u = new URL(String(valor || '').trim()); } catch (e) { return null; }
+  if (u.username || u.password) return null;
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  u.hostname = u.hostname.toLowerCase().replace(/\.$/, '');
+  if (!hostResolucaoAutorizado(u.hostname)) return null;
+  u.protocol = 'https:';
+  return u;
+}
+function identidadeDaPagina(html) {
+  // Somente canonical/og:url da propria pagina; nunca o primeiro
+  // -i.<shop>.<item> do HTML (poderia ser produto semelhante).
+  const texto = String(html || '');
+  const m = texto.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
+    texto.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i) ||
+    texto.match(/property=["']og:url["'][^>]*content=["']([^"']+)["']/i) ||
+    texto.match(/content=["']([^"']+)["'][^>]*property=["']og:url["']/i);
+  return m ? identidadeShopeeDaUrl(m[1].replace(/&amp;/g, '&')) : null;
+}
+// Resolve link Shopee/ML colado ate a identidade exata shop/item.
+// Link curto gerado pela propria conta (registro de titularidade do
+// servidor) resolve pelo registro, sem depender da cadeia de
+// redirects; link de outra conta nunca ganha titularidade aqui —
+// resolve como link publico e o garimpo da conta gera o proprio.
+async function resolverLinkMarketplace(urlBruta, opcoes) {
+  const op = opcoes || {};
+  const inicial = urlResolucaoAutorizada(urlBruta);
+  if (!inicial) {
+    throw erroCodigo('dominio_nao_permitido',
+      'Link não é da Shopee nem do Mercado Livre.', { status: 400 });
+  }
+  const url = inicial.href;
+  const usuario = String(op.usuario || '').trim().toLowerCase();
+  if (usuario) {
+    let reg = null;
+    try {
+      reg = typeof op.buscarRegistro === 'function'
+        ? await op.buscarRegistro(url)
+        : await registroOperacional.buscarLink(url, op);
+    } catch (e) { reg = null; /* registro fora nao bloqueia resolver */ }
+    if (reg && reg.usuario === usuario && reg.marketplace === 'shopee' &&
+        /^\d+$/.test(String(reg.itemId || '')) &&
+        /^\d+$/.test(String(reg.shopId || ''))) {
+      return {
+        finalUrl: url, urlsVisitadas: [url],
+        shopId: String(reg.shopId), itemId: String(reg.itemId),
+        titularidadeComprovada: true, linkAfiliado: url,
+        fonteIdentidade: 'registro-titularidade-conta'
+      };
+    }
+  }
+  const identidadeInicial = identidadeShopeeDaUrl(url);
+  if (identidadeInicial) {
+    return {
+      finalUrl: url, urlsVisitadas: [url],
+      shopId: identidadeInicial.shopId, itemId: identidadeInicial.itemId,
+      titularidadeComprovada: false, linkAfiliado: null,
+      fonteIdentidade: 'url-colada'
+    };
+  }
+  const buscar = op.fetchFn || op.fetch ||
+    (typeof fetch !== 'undefined' ? fetch : null);
+  if (!buscar) {
+    throw erroCodigo('identidade_nao_comprovada',
+      'Não consegui comprovar o anúncio exato deste link. Nada foi preenchido com semelhante.',
+      { status: 422 });
+  }
+  const visitadas = [url];
+  let atual = url;
+  let html = '';
+  for (let salto = 0; salto <= 8; salto++) {
+    let resp;
+    try {
+      resp = await buscar(atual, {
+        redirect: 'manual',
+        signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout
+          ? AbortSignal.timeout(8000) : undefined,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36',
+          'Accept-Language': 'pt-BR,pt;q=0.9'
+        }
+      });
+    } catch (e) { break; /* identidade das URLs visitadas ainda vale */ }
+    const status = Number(resp && resp.status) || 200;
+    const destino = resp && resp.headers &&
+      typeof resp.headers.get === 'function'
+      ? resp.headers.get('location')
+      : (resp && resp.headers &&
+        (resp.headers.location || resp.headers.Location));
+    if (status >= 300 && status < 400 && destino) {
+      let proxBruta;
+      try { proxBruta = new URL(destino, atual); } catch (e) {
+        throw erroCodigo('dominio_nao_permitido',
+          'Redirecionamento inválido deste link; busca bloqueada.',
+          { status: 400 });
+      }
+      const prox = urlResolucaoAutorizada(proxBruta.href);
+      if (!prox) {
+        throw erroCodigo('dominio_nao_permitido',
+          'Redirecionamento para domínio não permitido (' +
+          proxBruta.hostname + ').', { status: 400 });
+      }
+      atual = prox.href;
+      visitadas.push(atual);
+      const identidade = identidadeShopeeDaUrl(atual);
+      if (identidade) {
+        return {
+          finalUrl: atual, urlsVisitadas: visitadas,
+          shopId: identidade.shopId, itemId: identidade.itemId,
+          titularidadeComprovada: false, linkAfiliado: null,
+          fonteIdentidade: 'redirecionamento'
+        };
+      }
+      continue;
+    }
+    if (status >= 200 && status < 300 && resp && resp.text) {
+      try { html = String(await resp.text()).slice(0, 400000); } catch (e) {}
+    }
+    break;
+  }
+  // Verify/captcha da Shopee carrega o destino em ?next=; so vale se
+  // o next tambem estiver na allowlist e trouxer a identidade.
+  for (let i = visitadas.length - 1; i >= 0; i--) {
+    const identidade = identidadeShopeeDaUrl(visitadas[i]);
+    if (identidade) {
+      return {
+        finalUrl: visitadas[i], urlsVisitadas: visitadas,
+        shopId: identidade.shopId, itemId: identidade.itemId,
+        titularidadeComprovada: false, linkAfiliado: null,
+        fonteIdentidade: 'redirecionamento'
+      };
+    }
+    try {
+      const next = new URL(visitadas[i]).searchParams.get('next');
+      if (next) {
+        const destino = urlResolucaoAutorizada(
+          new URL(next, visitadas[i]).href);
+        const idNext = destino && identidadeShopeeDaUrl(destino.href);
+        if (idNext) {
+          return {
+            finalUrl: destino.href, urlsVisitadas: visitadas,
+            shopId: idNext.shopId, itemId: idNext.itemId,
+            titularidadeComprovada: false, linkAfiliado: null,
+            fonteIdentidade: 'redirecionamento-next'
+          };
+        }
+      }
+    } catch (e) {}
+  }
+  const identidadePagina = identidadeDaPagina(html);
+  if (identidadePagina) {
+    return {
+      finalUrl: atual, urlsVisitadas: visitadas,
+      shopId: identidadePagina.shopId, itemId: identidadePagina.itemId,
+      titularidadeComprovada: false, linkAfiliado: null,
+      fonteIdentidade: 'canonical-pagina'
+    };
+  }
+  throw erroCodigo('identidade_nao_comprovada',
+    'Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.',
+    { status: 422 });
 }
 
 // Etapas formais da oferta.
@@ -408,6 +616,7 @@ function aprovarOferta(oferta, usuario) {
   o.etapaOferta = 'aprovada';
   o.aprovadoEm = new Date().toISOString();
   o.exigeNovaAprovacao = false;
+  delete o.motivoNovaAprovacao;
   return o;
 }
 function snapshotAprovado(oferta) {
@@ -491,7 +700,17 @@ async function autorizarEnvio(opcoes) {
   {
     const validos = (op.destinosValidos || []).map(String).filter(Boolean);
     const destino = op.destinoJid != null && op.destinoJid !== '' ? String(op.destinoJid) : '';
-    if (op.simulacao !== true || destino) {
+    // Destino simulado explicito: somente simulacao em homologacao
+    // (HOMOLOGACAO=1 no servidor), sem grupo real/WhatsApp. As demais
+    // validacoes (aprovacao, titularidade, reconfirmacao, payload)
+    // sao exatamente as do envio real. Producao e envio real exigem
+    // destino real @g.us validado.
+    const ambiente = require('./ambienteHomologacao');
+    const destinoSimuladoOk = op.simulacao === true &&
+      ambiente.ehHomologacao(op.env) &&
+      ambiente.ehDestinoSimulacao(destino) &&
+      validos.includes(destino);
+    if (!destinoSimuladoOk && (op.simulacao !== true || destino)) {
       if (!destino || !/@g\.us$/.test(destino) || !validos.length || !validos.includes(destino)) {
         return { ok: false, codigo: 'destino_invalido', motivo: 'Destino nao identificado ou fora dos grupos validados pelo servidor para esta conta; envio bloqueado.' };
       }
@@ -599,10 +818,14 @@ module.exports = {
   linkMlValido,
   urlMarketplaceAutorizada,
   buscarPaginaMlSegura,
+  cookieHeaderMl,
   registrarLinkGeradoServidor,
   canonicalizarJson,
   snapshotsIguais,
   identidadeShopeeDaUrl,
+  hostResolucaoAutorizado,
+  urlResolucaoAutorizada,
+  resolverLinkMarketplace,
   titularidadeLinkComprovada,
   titularidadeLinkDuravel,
   formatarOferta,

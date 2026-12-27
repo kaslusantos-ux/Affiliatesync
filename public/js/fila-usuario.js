@@ -13,6 +13,7 @@
   var promessaInicio = null;
   var cadeiaSalvar = Promise.resolve();
   var aplicarAtual = null;
+  var opcoesInicio = null;
   var lerLocalAtual = function () { return []; };
   var sincronizando = false;
   var intervalo = null;
@@ -165,9 +166,14 @@
     var executar = function () {
       if (sessao !== sessaoLocal) return null;
       if (!pronto) {
-        return (promessaInicio || Promise.resolve(null)).then(function () {
-          return sessao === sessaoLocal && pronto
-            ? executarSalvar(filaLimpa, sessao) : null;
+        // Retry apos falha inicial (ex.: tabela ausente 404 e migration
+        // aplicada depois): reinicia a sincronizacao e tenta o mesmo
+        // PUT idempotente, sem duplicar e sem exigir recarregar a tela.
+        var reiniciar = opcoesInicio
+          ? iniciar(opcoesInicio)
+          : (promessaInicio || Promise.resolve(null));
+        return reiniciar.then(function () {
+          return pronto ? executarSalvar(filaLimpa, sessaoLocal) : null;
         });
       }
       return executarSalvar(filaLimpa, sessao);
@@ -224,6 +230,7 @@
     promessaInicio = null;
     cadeiaSalvar = Promise.resolve();
     aplicarAtual = null;
+    opcoesInicio = null;
     lerLocalAtual = function () { return []; };
     sincronizando = false;
     clearTimeout(temporizador);
@@ -241,12 +248,17 @@
       if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;
       return promessaInicio || Promise.resolve(null);
     }
-    encerrarSessaoLocal();
+    // Retry da mesma conta apos falha inicial nao encerra a sessao
+    // local (preserva fila/opcoes); troca de conta encerra tudo.
+    var retryMesmaConta = !pronto && esperado &&
+      usuarioEsperado === esperado && opcoesInicio;
+    if (!retryMesmaConta) encerrarSessaoLocal();
     var sessao = sessaoLocal;
     usuarioEsperado = esperado;
+    opcoesInicio = opcoes;
     aplicarAtual = opcoes.aplicar || null;
     if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;
-    intervalo = setInterval(sincronizarTempoReal, 5000);
+    if (!intervalo) intervalo = setInterval(sincronizarTempoReal, 5000);
     var local = [];
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
     promessaInicio = pedir('GET').then(function (r) {

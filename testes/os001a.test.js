@@ -102,7 +102,11 @@ test('11 operador sem autorizacao: backup admin e identidade da sessao', async (
   const server = fs.readFileSync('server.js', 'utf8');
   assert.match(server, /\/api\/backup\/semanal', exigirAdmin/);
   assert.doesNotMatch(server, /x-usuario-id/);
-  assert.match(server, /dominioOk/);
+  // Allowlist de resolucao de link centralizada em envioSeguro
+  // (hop a hop), nao mais regex solta na rota.
+  assert.match(server, /resolverLinkMarketplace/);
+  assert.match(fs.readFileSync('envioSeguro.js', 'utf8'),
+    /hostResolucaoAutorizado/);
   const idx = fs.readFileSync('public/index.html', 'utf8');
   assert.doesNotMatch(idx, /pr18-previa|pr20-envio/);
   await comServidorSimulado(async ({ base, admin, operador }) => {

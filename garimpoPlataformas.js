@@ -62,10 +62,19 @@ function norm(p, plat) {
   const precoCentavosNorm = motor.parseCentavos(
     p.preco != null ? p.preco : p.price);
   const preco = precoCentavosNorm != null ? precoCentavosNorm / 100 : 0;
-  const originalCentavosNorm = motor.parseCentavos(
-    p.precoOriginal != null ? p.precoOriginal
-      : p.precoAntigo != null ? p.precoAntigo
-      : p.original_price != null ? p.original_price : p.precoDe);
+  // Campo *Centavos e sempre centavos (329900 = R$ 3.299,00);
+  // campo sem sufixo e reais/texto pt-BR/objeto do marketplace.
+  const originalCentavosExplicito =
+    Number.isInteger(p.precoOriginalCentavos) && p.precoOriginalCentavos > 0
+      ? p.precoOriginalCentavos
+      : (Number.isInteger(p.precoAntigoCentavos) && p.precoAntigoCentavos > 0
+        ? p.precoAntigoCentavos : null);
+  const originalCentavosNorm = originalCentavosExplicito != null
+    ? originalCentavosExplicito
+    : motor.parseCentavos(
+      p.precoOriginal != null ? p.precoOriginal
+        : p.precoAntigo != null ? p.precoAntigo
+        : p.original_price != null ? p.original_price : p.precoDe);
   const original = originalCentavosNorm != null ? originalCentavosNorm / 100 : 0;
   // Link de afiliado comprovado manda; na Shopee offerLink e o
   // link da conta e productLink e apenas a pagina do anuncio.
@@ -93,9 +102,18 @@ function norm(p, plat) {
     titulo: nome,
     price: preco,
     preco,
-    precoOriginal: original > preco ? original : null,
-    precoAntigo: original > preco ? original : null,
-    fonteDe: p.fonteDe || p.precoOriginalFonte || null,
+    // De afirmado com fonte, mesmo menor que o Por, chega ao motor
+    // para bloquear visivel (unidade inconsistente); sem fonte ou
+    // igual ao Por, nao e desconto e nao e exibido.
+    precoOriginal: original > 0 && original !== preco &&
+      (original > preco || p.fonteDe || p.precoOriginalFonte)
+      ? original : null,
+    precoAntigo: original > 0 && original !== preco &&
+      (original > preco || p.fonteDe || p.precoOriginalFonte)
+      ? original : null,
+    fonteDe: p.fonteDe || p.precoOriginalFonte ||
+      (plat === 'mercadolivre' && /^MLB\d{6,}$/i.test(String(p.itemId || '')) &&
+        original > preco ? 'hub-ml-item-exato' : null),
     deVariacaoId: p.deVariacaoId || null,
     // Percentual so com fonte/semantica comprovada; nunca da taxa crua.
     priceDiscountRate: (p.percentualOff && p.fontePercentual) ? Number(p.percentualOff) : 0,
@@ -106,7 +124,13 @@ function norm(p, plat) {
     offerLink: p.offerLink || null,
     urlOriginal: p.urlOriginal || p.permalink || p.productLink || null,
     catalogoId: p.catalogoId || null,
-    titularidadeComprovada: p.titularidadeComprovada === true,
+    titularidadeComprovada: p.titularidadeComprovada === true ? true
+      : (p.titularidadeComprovada === false ? false : null),
+    motivoTitularidade: p.motivoTitularidade || null,
+    condicaoIndeterminada: p.condicaoIndeterminada === true,
+    enriquecimentoErro: p.enriquecimentoErro || null,
+    enriquecidoEm: p.enriquecidoEm || null,
+    fontePreco: p.fontePreco || null,
     erroLink: p.erroLink || null,
     link,
     linkAfiliado: link,
@@ -136,6 +160,20 @@ function norm(p, plat) {
     mensagemPreview: '',
     mensagemPronta: ''
   };
+  if (plat === 'mercadolivre' && r.catalogoId &&
+      String(r.itemId || '').toUpperCase() === String(r.catalogoId).toUpperCase()) {
+    const fonteIds = [p.urlOriginal, p.permalink, p.url, p.link, link]
+      .filter(Boolean).join(' ');
+    let decodificado = fonteIds;
+    try { decodificado = decodeURIComponent(fonteIds); } catch (e) {}
+    const mItem = decodificado.match(/pdp_filters=[^&#\s]*item_id[:=](MLB\d{6,})/i) ||
+      decodificado.match(/[?&#]wid=(MLB\d{6,})/i) ||
+      decodificado.match(/[?&#]item_id=(MLB\d{6,})/i);
+    if (mItem && mItem[1].toUpperCase() !== String(r.catalogoId).toUpperCase()) {
+      r.itemId = mItem[1].toUpperCase();
+      if (String(r.id || '').toUpperCase() === String(r.catalogoId).toUpperCase()) r.id = r.itemId;
+    }
+  }
   aplicarFaixa(r);
   if (r.priceMin != null && r.priceMax != null && r.priceMin > r.priceMax) {
     r.preco = 0; r.price = 0; r.faixaPreco = false; r.tipoPreco = 'por';
@@ -157,27 +195,54 @@ function norm(p, plat) {
     // (nao e dominio fora do ML).
     motivos.push('link de afiliado da conta não gerado');
   }
+  if (plat === 'mercadolivre' && p.titularidadeComprovada === false) {
+    motivos.push(p.motivoTitularidade ||
+      'titularidade do link não comprovada nesta conta; gere o link pelo garimpo da sua conta');
+  }
   r.selecionavel = motivos.length === 0;
   r.motivoBloqueio = motivos.length ? ('Não selecionável: ' + motivos.join(', ') + '.') : null;
-  if (r.preco > 0 && r.linkAfiliado && r.titulo) {
+  if (r.preco > 0 && r.titulo) {
     try {
       const oferta = Object.assign({}, r, { marketplace: plat });
       formato.aplicarFormatoOferta(oferta);
-      if (oferta.mensagemProposta) {
-        r.mensagemPronta = oferta.mensagemProposta;
-        r.mensagemPreview = oferta.mensagemProposta;
-        r.msg = oferta.mensagemProposta;
-        r.mensagemProposta = oferta.mensagemProposta;
+      if (oferta.precoSnapshot) {
+        // Sem link ainda nao ha mensagem aprovavel, mas preco/De do
+        // card ja nascem do snapshot (bloqueio de link visivel).
+        if (r.linkAfiliado && oferta.mensagemProposta) {
+          r.mensagemPronta = oferta.mensagemProposta;
+          r.mensagemPreview = oferta.mensagemProposta;
+          r.msg = oferta.mensagemProposta;
+          r.mensagemProposta = oferta.mensagemProposta;
+        }
         r.precoSnapshot = oferta.precoSnapshot;
         const snap = oferta.precoSnapshot || {};
-        r.rotuloPreco = snap.precoCentavos != null
-          ? ((snap.tipoPreco === 'a_partir_de' ? 'A partir de ' : 'Por ') +
-            motor.formatarCentavos(snap.precoCentavos) +
-            (snap.percentualOff ? ' (' + snap.percentualOff + '% OFF)' : '') +
-            (snap.condicaoPagamento ? ' no ' + snap.condicaoPagamento.rotulo : ''))
+        // Contrato HTTP explicito: *Centavos = centavos do snapshot;
+        // reais derivados do snapshot, nunca do campo cru divergente.
+        r.precoCentavos = snap.precoCentavos;
+        r.precoOriginalCentavos = snap.precoOriginalCentavos;
+        if (snap.precoCentavos != null) {
+          r.preco = snap.precoCentavos / 100;
+          r.price = r.preco;
+        }
+        r.precoOriginal = snap.precoOriginalCentavos != null
+          ? snap.precoOriginalCentavos / 100 : null;
+        r.precoAntigo = r.precoOriginal;
+        const rotulos = motor.rotulosSnapshot(snap);
+        r.rotuloPreco = rotulos.rotuloPreco;
+        r.rotuloDe = rotulos.rotuloDe;
+        r.rotuloAlternativo = rotulos.rotuloAlternativo;
+        // Condicao exibida = condicao do snapshot aprovado (fonte
+        // estruturada preservada), nunca campo cru divergente.
+        r.condicaoPagamento = snap.condicaoPagamento || null;
+        r.precoAlternativo = snap.precoAlternativoCentavos != null
+          ? snap.precoAlternativoCentavos / 100 : null;
+        r.parcelas = snap.condicaoPagamento && snap.condicaoPagamento.parcelas
+          ? { quantidade: snap.condicaoPagamento.parcelas.quantidade,
+              valor: snap.condicaoPagamento.parcelas.valorCentavos / 100,
+              valorCentavos: snap.condicaoPagamento.parcelas.valorCentavos,
+              semJuros: snap.condicaoPagamento.parcelas.semJuros === true }
           : null;
-        r.rotuloDe = snap.precoOriginalCentavos != null
-          ? 'De ' + motor.formatarCentavos(snap.precoOriginalCentavos) : null;
+        r.erroPreco = snap.erroPreco || null;
         r.dadosComerciais = {
           precoCentavos: snap.precoCentavos,
           precoOriginalCentavos: snap.precoOriginalCentavos,
@@ -186,9 +251,28 @@ function norm(p, plat) {
           faixaCentavos: snap.faixaCentavos || null,
           precoAlternativoCentavos: snap.precoAlternativoCentavos || null,
           condicaoPagamento: snap.condicaoPagamento || null,
+          erroPreco: snap.erroPreco || null,
+          condicaoIndeterminada: r.condicaoIndeterminada === true,
+          enriquecimentoErro: r.enriquecimentoErro || null,
+          titularidadeComprovada: r.titularidadeComprovada,
+          motivoTitularidade: r.motivoTitularidade || null,
           rotuloPreco: r.rotuloPreco, rotuloDe: r.rotuloDe,
+          rotuloAlternativo: r.rotuloAlternativo,
           mensagem: r.mensagemPronta
         };
+        if (snap.erroPreco) {
+          // Bloqueio NUNCA oculto: card/fila mostram o mesmo motivo
+          // que a aprovacao vai recusar, sem previa aprovavel falsa.
+          const motivoErro = snap.erroPreco === 'de_menor_que_por'
+            ? 'De menor que o Por (unidade/fonte inconsistente); faça nova leitura do anúncio'
+            : 'preço condicionado sem condição comprovada na página do anúncio; ' +
+              'confirme Pix/parcelas na leitura do anúncio antes de aprovar';
+          if (!r.motivoBloqueio || !r.motivoBloqueio.includes(motivoErro)) {
+            r.motivoBloqueio = 'Não selecionável: ' + motivoErro + '.' +
+              (r.motivoBloqueio ? ' ' + r.motivoBloqueio : '');
+          }
+          r.selecionavel = false;
+        }
         r.tipoPreco = snap.tipoPreco || r.tipoPreco;
         r.percentualOrigem = snap.percentualOrigem || null;
       }
@@ -286,4 +370,37 @@ function registrarRotas(app, opcoes) {
   });
 }
 
-module.exports = { buscar, buscarAmazon, norm, registrarRotas, urlLinkMlValida, __aplicarFaixaPr30: aplicarFaixa };
+// Mensagem proposta Shopee composta no servidor ja com o link curto
+// exato gerado/registrado para a conta (encurtar). Sem titulo/preco
+// comprovado ou sem o link exato na mensagem, devolve {} — nunca
+// mensagem incompleta nem com link anterior do garimpo.
+function propostaComLinkShopee(ofertaCliente, shortLink, origem, identidade) {
+  const o = ofertaCliente && typeof ofertaCliente === 'object'
+    ? ofertaCliente : {};
+  if (!shortLink || !identidade) return {};
+  try {
+    const normalizado = norm({
+      productName: o.titulo || o.productName || '',
+      price: o.preco != null ? o.preco : o.price,
+      priceMin: o.priceMin, priceMax: o.priceMax,
+      imageUrl: o.imagem || o.imageUrl || '',
+      itemId: identidade.itemId, shopId: identidade.shopId,
+      variacaoId: o.variacaoId || o.modelId || null,
+      offerLink: shortLink,
+      productLink: origem || null
+    }, 'shopee');
+    if (!normalizado.mensagemPronta ||
+        !normalizado.mensagemPronta.includes(shortLink) ||
+        !normalizado.precoSnapshot ||
+        normalizado.precoSnapshot.linkAfiliado !== shortLink) return {};
+    return {
+      mensagemProposta: normalizado.mensagemPronta,
+      mensagemPronta: normalizado.mensagemPronta,
+      precoSnapshot: normalizado.precoSnapshot,
+      rotuloPreco: normalizado.rotuloPreco,
+      dadosComerciais: normalizado.dadosComerciais
+    };
+  } catch (e) { return {}; }
+}
+
+module.exports = { buscar, buscarAmazon, norm, registrarRotas, urlLinkMlValida, propostaComLinkShopee, __aplicarFaixaPr30: aplicarFaixa };

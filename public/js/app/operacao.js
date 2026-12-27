@@ -76,7 +76,7 @@
     return p.mensagemAprovada || p.mensagemPronta || p.mensagemProposta ||
       p.mensagemPreview || (p.dadosComerciais && p.dadosComerciais.mensagem) || '';
   }
-  function produtoParaFila(p, linkFinal, cupom) {
+  function produtoParaFila(p, linkFinal, cupom, servidor) {
     var produto = Object.assign({}, p, {
       titulo: A.tituloProduto(p),
       productName: A.tituloProduto(p),
@@ -86,6 +86,11 @@
       link: linkFinal || A.linkProduto(p),
       imagem: A.imagemProduto(p), imageUrl: A.imagemProduto(p)
     });
+    if (produto.marketplace === 'shopee' && linkFinal) {
+      // offerLink antigo do garimpo nao pode sobreviver ao link curto
+      // registrado: nenhum caminho pode exibir/usar o codigo anterior.
+      produto.offerLink = linkFinal;
+    }
     if (produto.precoSnapshot && linkFinal &&
         produto.precoSnapshot.linkAfiliado !== linkFinal) {
       produto.precoSnapshot = Object.assign({}, produto.precoSnapshot,
@@ -97,6 +102,29 @@
         produto.dadosComerciais = Object.assign({}, produto.dadosComerciais);
         delete produto.dadosComerciais.mensagem;
       }
+    }
+    // Mensagem completa composta pelo servidor ja com o link exato
+    // (encurtar): e ela que a fila exibe. Sem ela, mensagem com link
+    // anterior continua apagada (nunca previa com link errado) e a
+    // mensagem final vem da previa registrada no servidor.
+    var mensagemServidor = servidor &&
+      (servidor.mensagemProposta || servidor.mensagemPronta);
+    if (mensagemServidor && linkFinal &&
+        mensagemServidor.indexOf(linkFinal) >= 0) {
+      produto.mensagemPronta = mensagemServidor;
+      produto.mensagemProposta = mensagemServidor;
+      produto.mensagemPreview = mensagemServidor;
+      if (servidor.precoSnapshot &&
+          servidor.precoSnapshot.linkAfiliado === linkFinal) {
+        produto.precoSnapshot = servidor.precoSnapshot;
+      }
+      if (servidor.dadosComerciais) {
+        produto.dadosComerciais = servidor.dadosComerciais;
+      } else if (produto.dadosComerciais) {
+        produto.dadosComerciais = Object.assign({}, produto.dadosComerciais,
+          { mensagem: mensagemServidor });
+      }
+      if (servidor.rotuloPreco) produto.rotuloPreco = servidor.rotuloPreco;
     }
     if (cupom) {
       produto.cupom = typeof cupom === 'object' ? cupom.codigo : cupom;
@@ -127,6 +155,7 @@
       var p = produtos[i];
       if (jaNaFila(p)) { puladas++; continue; }
       var linkFinal = A.linkProduto(p);
+      var servidor = null;
       if (p.selecionavel === false || !A.tituloProduto(p) || !linkFinal ||
           !A.precoInfo(p).por || !A.imagemProduto(p)) {
         falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
@@ -137,10 +166,17 @@
         try {
           var origem = p.productLink || p.offerLink || linkFinal;
           var r = await A.api('/api/shopee/encurtar', 'POST', {
-            originUrl: origem, itemId: p.itemId || null, shopId: p.shopId || null
+            originUrl: origem, itemId: p.itemId || null, shopId: p.shopId || null,
+            oferta: {
+              titulo: A.tituloProduto(p), preco: p.preco != null ? p.preco : p.price,
+              priceMin: p.priceMin, priceMax: p.priceMax,
+              imagem: A.imagemProduto(p),
+              variacaoId: p.variacaoId || p.modelId || null
+            }
           });
           if (!r.shortLink) throw new Error('link curto não retornado');
           linkFinal = r.shortLink;
+          servidor = r;
         } catch (e) {
           falhas.push(A.tituloProduto(p) + ': ' + e.message);
           continue;
@@ -151,7 +187,7 @@
         avisos.push('Cupom selecionado não aplicado a ' +
           A.tituloProduto(p) + ' (marketplace ou validade divergente).');
       }
-      E.fila.push(produtoParaFila(p, linkFinal, cupomProduto));
+      E.fila.push(produtoParaFila(p, linkFinal, cupomProduto, servidor));
       adicionadas++;
     }
     if (adicionadas) {
@@ -390,7 +426,10 @@
         (item.selecionada ? ' checked' : '') + ' aria-label="Selecionar oferta salva">' +
         A.thumb(p, true) + '<div class="info"><span class="tiny">' +
         esc(A.nomeMarketplace(A.marketplaceProduto(p))) + '</span><h3>' +
-        esc(A.tituloProduto(p)) + '</h3><span class="price">' +
+        esc(A.tituloProduto(p)) + '</h3>' +
+        (A.precoInfo(p).rotuloDe
+          ? '<span class="strike">' + esc(A.precoInfo(p).rotuloDe) + '</span> ' : '') +
+        '<span class="price">' +
         esc(A.precoInfo(p).rotulo || 'Preço não confirmado') + '</span>' +
         A.statusHtml(A.precisaNovaAprovacao(item) ? 'Precisa de nova aprovação' :
           A.aprovada(item) ? 'Aprovada' : 'Aguardando aprovação',
@@ -474,8 +513,13 @@
     A.render();
   }
   function extrairLinkCompartilhado(entrada) {
-    var m = String(entrada || '').match(/https?:\/\/[^\s]+/);
-    return m ? m[0].replace(/[),.]+$/, '') : '';
+    var texto = String(entrada || '');
+    var m = texto.match(/https?:\/\/[^\s]+/);
+    if (m) return m[0].replace(/[),.]+$/, '');
+    // Link curto colado sem https (ex.: s.shopee.com.br/4LDXy5I5u5,
+    // shp.ee/..., meli.la/...) tambem e o link exato da conta.
+    var curto = texto.match(/(?:^|\s)((?:[a-z0-9-]+\.)?(?:shopee\.com\.br|shp\.ee|meli\.la)\/[^\s]+)/i);
+    return curto ? 'https://' + curto[1].replace(/[),.]+$/, '') : '';
   }
   async function produtoPorLink(entrada) {
     var url = extrairLinkCompartilhado(entrada);
@@ -491,7 +535,7 @@
       }
       return listaMl[0];
     }
-    if (['shopee.com.br', 'www.shopee.com.br', 's.shopee.com.br', 'shp.ee'].indexOf(host.toLowerCase()) >= 0) {
+    if (/(^|\.)(shopee\.com(\.br)?|shp\.ee)$/.test(host.toLowerCase())) {
       var resolvido = await A.api('/api/resolver-link', 'POST', { url: url });
       if (!resolvido.itemId) {
         throw new Error('Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.');
@@ -591,8 +635,12 @@
     var p = A.itemProduto(item);
     var oferta = Object.assign({}, p, {
       titulo: A.tituloProduto(p), marketplace: A.marketplaceProduto(p),
-      linkAfiliado: A.linkProduto(p), imagem: A.imagemProduto(p)
+      linkAfiliado: A.linkProduto(p), link: A.linkProduto(p),
+      imagem: A.imagemProduto(p)
     });
+    if (oferta.marketplace === 'shopee' && oferta.linkAfiliado) {
+      oferta.offerLink = oferta.linkAfiliado;
+    }
     if (item.cupom && !oferta.cupom) oferta.cupom = item.cupom;
     delete oferta.aprovacaoId;
     delete oferta.mensagemAprovada;
@@ -618,7 +666,8 @@
         });
         previas.push({
           indice: sel[i].indice, previaId: r.previaId,
-          mensagemFinal: r.mensagemFinal, titulo: A.tituloProduto(A.itemProduto(sel[i].item))
+          mensagemFinal: r.mensagemFinal, linkAfiliado: r.linkAfiliado || null,
+          titulo: A.tituloProduto(A.itemProduto(sel[i].item))
         });
       }
       E.previas = previas;
@@ -653,6 +702,10 @@
         var oferta = r.oferta;
         var item = E.fila[sel[i].indice];
         item.p = Object.assign({}, A.itemProduto(item), oferta);
+        // Aprovacao nova limpa exigencia obsoleta tambem no produto
+        // aninhado; senao o resumo contava 0 aprovadas.
+        delete item.p.exigeNovaAprovacao;
+        delete item.p.motivoNovaAprovacao;
         item.oferta = item.p;
         item.aprovacaoId = oferta.aprovacaoId;
         item.aprovacaoVersao = oferta.aprovacaoVersao;
@@ -711,6 +764,9 @@
         ? 'Configurado anteriormente: ' + esc(configurado) +
           '. Marque o grupo para confirmar o destino desta operação. '
         : '') +
+      (E.homologacao && !E.destino
+        ? 'Homologação: a simulação usa destino simulado, sem grupo real nem WhatsApp. '
+        : '') +
       'Um único destino por lote. Multi-grupo continua indisponível até as proteções serem aprovadas.</p></div>';
   }
   function seletorModelo() {
@@ -745,10 +801,16 @@
       (item.selecionada ? ' checked' : '') + ' aria-label="Selecionar oferta">' +
       A.thumb(p, true) + '<div class="info"><span class="tiny">' +
       esc(A.nomeMarketplace(A.marketplaceProduto(p))) + '</span><h3>' +
-      esc(A.tituloProduto(p)) + '</h3><span class="price">' +
+      esc(A.tituloProduto(p)) + '</h3>' +
+      (A.precoInfo(p).rotuloDe
+        ? '<span class="strike">' + esc(A.precoInfo(p).rotuloDe) + '</span> ' : '') +
+      '<span class="price">' +
       esc(A.precoInfo(p).rotulo || 'Preço não confirmado') + '</span>' +
+      (A.precoInfo(p).rotuloAlternativo
+        ? '<span class="tiny">' + esc(A.precoInfo(p).rotuloAlternativo) + '</span>' : '') +
       A.statusHtml(estado[0], estado[1]) +
-      (item.motivo ? '<span class="tiny">' + esc(item.motivo) + '</span>' : '') +
+      ((item.motivo || p.motivoBloqueio)
+        ? '<span class="tiny">' + esc(item.motivo || p.motivoBloqueio) + '</span>' : '') +
       '</div><button type="button" class="btn plain" data-action="fila-menu" data-indice="' +
       indice + '" aria-label="Ações da oferta">⋯</button>' +
       '<div class="actions">' +
@@ -985,8 +1047,14 @@
       (E.labStatus ? '<p role="status" style="margin-top:14px">' + esc(E.labStatus) + '</p>' : '') +
       '<div style="margin-top:16px">' + resultadoLabHtml() + '</div></section>';
   }
+  function destinoSimulacao() {
+    if (E.destino) return E.destino.jid;
+    // Homologacao: destino simulado explicito, sem grupo oficial.
+    if (E.homologacao) return 'homologacao-simulacao';
+    return null;
+  }
   async function simularIndividual(indice) {
-    if (!E.destino) {
+    if (!destinoSimulacao()) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular.');
     }
     var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
@@ -1000,14 +1068,15 @@
     }
   }
   async function simularFila() {
-    if (!E.destino) {
+    var destino = destinoSimulacao();
+    if (!destino) {
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular a fila.');
     }
     await A.salvarFilaAgora();
     E.labStatus = 'Simulando a fila selecionada com reconfirmação operacional…';
     A.render();
     var r = await A.api('/api/homologacao/simular-fila', 'POST', {
-      grupoJid: E.destino.jid
+      destinoJid: destino, grupoJid: destino
     });
     E.labResultado = r;
     E.labStatus = r.mensagem || 'Simulação concluída.';
@@ -1386,6 +1455,8 @@
   });
   window.AffiliateSyncOperacao = {
     cuponsLocais: cuponsLocais, mensagemProposta: mensagemProposta,
+    produtoParaFila: produtoParaFila, adicionarProdutos: adicionarProdutos,
+    ofertaParaServidor: ofertaParaServidor,
     produtoPorLink: produtoPorLink, extrairLinkCompartilhado: extrairLinkCompartilhado, revisarSelecionadas: revisarSelecionadas,
     aprovarSelecionadas: aprovarSelecionadas, selecionadas: selecionadas,
     abrirGerador: abrirGerador, cardProduto: cardProduto

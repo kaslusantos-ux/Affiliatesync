@@ -5,8 +5,13 @@
 // nunca le nem apaga a fila alheia. Item com envio confirmado (estado
 // "enviada") sai da fila; pendente/erro/duvidosa/nao selecionada fica.
 // Persistencia: tabela fila_aprovadas no Supabase (migracao aditiva em
-// supabase/migrations/20261218_fila_por_usuario.sql). Sem tabela/sem
-// configuracao, cai para memoria do processo sem quebrar o painel.
+// supabase/migrations/20261227_fila_aprovadas_homologacao.sql, somente
+// essa tabela). Supabase configurado mas tabela ausente/indisponivel
+// FALHA EXPLICITO (sem sucesso falso nem fallback silencioso para
+// memoria): a fila local/aprovacao registrada ficam preservadas e o
+// retry do mesmo PUT e idempotente (upsert usuario,id), sem duplicar.
+// Memoria so quando nao ha Supabase configurado (dev/teste), sempre
+// sinalizada duravel:false.
 
 const crypto = require('crypto');
 
@@ -109,6 +114,26 @@ function pertenceAoUsuario(item, usuario) {
 }
 
 
+// Resumo que reflete exatamente a fila do servidor (mesma regra da UI:
+// aprovada = aprovacaoId + snapshot + mensagem, sem exigencia pendente
+// em item nem no produto aninhado).
+function resumoFila(itens) {
+  const fila = Array.isArray(itens) ? itens : [];
+  let selecionadas = 0, aprovadas = 0, precisamNovaAprovacao = 0;
+  for (const item of fila) {
+    if (!item || typeof item !== 'object') continue;
+    const p = produtoDoItem(item);
+    if (item.selecionada === true && estadoDoItem(item) !== 'enviada') selecionadas++;
+    const exige = Boolean(item.exigeNovaAprovacao || item.motivoNovaAprovacao ||
+      p.exigeNovaAprovacao || p.motivoNovaAprovacao);
+    if (exige) precisamNovaAprovacao++;
+    else if (aprovacaoDoItem(item) &&
+        (item.precoSnapshot || p.precoSnapshot) &&
+        (item.mensagemAprovada || p.mensagemAprovada)) aprovadas++;
+  }
+  return { total: fila.length, selecionadas, aprovadas, precisamNovaAprovacao };
+}
+
 function snapshotsIguaisFila(a, b) {
   try { return require('./envioSeguro').snapshotsIguais(a, b); }
   catch (e) { return JSON.stringify(a) === JSON.stringify(b); }
@@ -134,14 +159,42 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
     const mensagem = item.mensagemAprovada || p.mensagemAprovada || null;
     if (aprovacaoId || mensagem || (snapshot && item.etapaOferta === 'aprovada')) {
       let comprovada = false;
-      if (aprovacaoId && snapshot && mensagem) {
+      let registroAprovacao = null;
+      if (aprovacaoId) {
         try {
           const reg = await registro.buscarAprovacao(aprovacaoId, opcoes);
+          // Item e produto aninhado podem divergir entre si (ex.: item
+          // com snapshot antigo, p com o aprovado). So comprova se
+          // ALGUM par apresentado conferir EXATAMENTE com o registro
+          // do servidor (usuario+mensagem+snapshot); fabricado sem
+          // registro identico continua apagado abaixo.
+          const snapshots = [item.precoSnapshot, p.precoSnapshot].filter(Boolean);
+          const mensagens = [item.mensagemAprovada, p.mensagemAprovada].filter(Boolean);
           comprovada = Boolean(reg && reg.usuario === usuario &&
-            reg.mensagem === mensagem && snapshotsIguaisFila(reg.snapshot, snapshot));
+            mensagens.some((m) => m === reg.mensagem) &&
+            snapshots.some((snap) => snapshotsIguaisFila(reg.snapshot, snap)));
+          if (comprovada) registroAprovacao = reg;
         } catch (e) { comprovada = false; }
       }
-      if (!comprovada) {
+      if (comprovada) {
+        // Registro do servidor e a fonte: normaliza item e produto
+        // para o snapshot/mensagem aprovados e limpa exigencia
+        // obsoleta (ex.: enriquecimento_apos_aprovacao marcado num
+        // salvamento anterior sem enriquecer). Sem isso a aprovacao
+        // registrada sumia do resumo (0 aprovadas).
+        for (const alvo of alvos) {
+          alvo.aprovacaoId = aprovacaoId;
+          alvo.precoSnapshot = JSON.parse(JSON.stringify(registroAprovacao.snapshot));
+          alvo.mensagemAprovada = registroAprovacao.mensagem;
+          if (registroAprovacao.aprovadoEm) alvo.aprovadoEm = registroAprovacao.aprovadoEm;
+          alvo.aprovadoPor = usuario;
+          alvo.etapaOferta = 'aprovada';
+          delete alvo.exigeNovaAprovacao;
+          delete alvo.motivoNovaAprovacao;
+        }
+        item.msg = registroAprovacao.mensagem;
+        item.mensagem = registroAprovacao.mensagem;
+      } else {
         for (const alvo of alvos) {
           delete alvo.aprovacaoId;
           delete alvo.mensagemAprovada;
@@ -180,9 +233,31 @@ function criarRepositorioMemoria() {
 
 function configuracaoSupabase(opcoes) {
   const env = (opcoes && opcoes.env) || process.env;
-  const url = String(env.SUPABASE_URL || '').replace(/\/$/, '');
-  const chave = String(env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_KEY || '');
+  // Normaliza sufixo /rest/v1 (senao /rest/v1/rest/v1/... = 404) e usa
+  // somente service_role: a tabela tem RLS sem policy publica.
+  const url = require('./supabaseUrl').normalizarUrlSupabase(env.SUPABASE_URL);
+  const chave = String(env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
   return url && chave ? { url, chave } : null;
+}
+
+function erroPersistenciaFila(erro) {
+  const httpStatus = Number(erro && erro.httpStatus) || 0;
+  const tabelaAusente = httpStatus === 404;
+  const e = new Error(tabelaAusente
+    ? 'A fila não foi salva: a tabela fila_aprovadas não existe neste ambiente. ' +
+      'Aplique supabase/migrations/20261227_fila_aprovadas_homologacao.sql somente ' +
+      'no Supabase de homologação e toque em “Salvar fila novamente”. ' +
+      'As ofertas e a aprovação registrada continuam preservadas, sem duplicar.'
+    : 'A fila não foi salva no servidor agora' +
+      (httpStatus ? ' (HTTP ' + httpStatus + ')' : '') +
+      '. As ofertas e a aprovação registrada continuam preservadas neste ' +
+      'aparelho, sem duplicar; toque em “Salvar fila novamente”.');
+  e.codigo = tabelaAusente ? 'fila_tabela_ausente' : 'fila_persistencia_indisponivel';
+  e.status = 503;
+  e.httpStatus = httpStatus || null;
+  e.duravel = false;
+  e.fonte = 'supabase';
+  return e;
 }
 
 function criarRepositorioSupabase(opcoes) {
@@ -200,7 +275,11 @@ function criarRepositorioSupabase(opcoes) {
     const resposta = await buscar(url, Object.assign({}, init, {
       headers: Object.assign({}, cabecalhos, (init && init.headers) || {})
     }));
-    if (!resposta.ok) throw new Error('fila_aprovadas HTTP ' + resposta.status);
+    if (!resposta.ok) {
+      const erro = new Error('fila_aprovadas HTTP ' + resposta.status);
+      erro.httpStatus = resposta.status;
+      throw erro;
+    }
     return resposta;
   }
   return {
@@ -248,7 +327,9 @@ function criarServicoFila(opcoes) {
     try {
       return { valor: await operacao(supabase), fonte: 'supabase' };
     } catch (erro) {
-      return { valor: await operacao(memoria), fonte: 'memoria', aviso: String(erro.message || erro) };
+      // Sem sucesso falso: nao grava em memoria fingindo persistencia
+      // nem devolve fila velha/vazia como se fosse a do servidor.
+      throw erroPersistenciaFila(erro);
     }
   }
   const servico = {
@@ -256,12 +337,17 @@ function criarServicoFila(opcoes) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       const r = await comFallback((repo) => repo.carregar(usuario));
+      const duravel = r.fonte !== 'memoria';
       return {
+        ok: duravel,
         usuario,
         fila: r.valor.fila,
+        resumo: resumoFila(r.valor.fila),
         atualizadoEm: r.valor.atualizadoEm || null,
         fonte: r.fonte,
-        aviso: r.aviso || null
+        duravel,
+        persistida: duravel,
+        aviso: r.aviso || (duravel ? null : 'memoria_nao_duravel')
       };
     },
     async salvarFila(usuarioBruto, itens, opcoesSalvar) {
@@ -290,13 +376,16 @@ function criarServicoFila(opcoes) {
       await memoria.salvar(usuario, r.valor.fila);
       const duravel = r.fonte !== 'memoria';
       return {
+        ok: duravel,
         usuario,
         fila: r.valor.fila,
+        resumo: resumoFila(r.valor.fila),
         idsConfirmados: r.valor.fila.map((i) => i.idFila || idDoItem(i)),
         descartados: relatorio.descartados,
         limiteAtingido: relatorio.limiteAtingido,
         limiteItens: LIMITE_ITENS,
         duravel,
+        persistida: duravel,
         atualizadoEm: r.valor.atualizadoEm || null,
         fonte: r.fonte,
         aviso: r.aviso || (duravel ? null : 'memoria_nao_duravel')
@@ -307,11 +396,16 @@ function criarServicoFila(opcoes) {
       const reconciliada = reconciliarResultados(atual.fila, resultados);
       const salva = await servico.salvarFila(atual.usuario, reconciliada.fila);
       return {
+        ok: salva.duravel,
         usuario: atual.usuario,
         fila: salva.fila,
+        resumo: resumoFila(salva.fila),
         atualizadoEm: salva.atualizadoEm,
         removidas: reconciliada.removidas.map(tituloDoItem),
-        fonte: salva.fonte
+        fonte: salva.fonte,
+        duravel: salva.duravel,
+        persistida: salva.duravel,
+        aviso: salva.aviso || null
       };
     }
   };
@@ -329,6 +423,8 @@ module.exports = {
   idDoItem,
   limparFila,
   limparFilaComRelatorio,
+  resumoFila,
+  erroPersistenciaFila,
   sanearAprovacoes,
   reconciliarResultados,
   pertenceAoUsuario,

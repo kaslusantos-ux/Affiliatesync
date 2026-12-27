@@ -109,7 +109,8 @@ test('laboratorio homologacao: tela propria, sem flutuante, so homologacao', () 
   assert.match(painelJs, /paginaLaboratorio/);
   assert.match(painelJs, /E\.homologacao/);
   assert.match(painelJs, /WhatsApp oficial não conectado aqui/);
-  assert.doesNotMatch(painelJs, /homologacao-simulacao/);
+  // RO fila: destino simulado explicito, somente com E.homologacao.
+  assert.match(painelJs, /E\.homologacao\) return 'homologacao-simulacao'/);
 });
 
 test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => {

@@ -168,7 +168,7 @@ function paginaAcesso(titulo, subtitulo, conteudo) {
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 <meta name="theme-color" content="#7C3AED">
 <title>AffiliateSync — ${titulo}</title>
-<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-5">
+<link rel="stylesheet" href="/css/prototipo.css?v=os001d-integral-6">
 </head>
 <body>
 <main class="login-wrap">
@@ -341,22 +341,28 @@ app.get('/api/teste-shopee', (req, res) => res.status(403).json({ ok: false, cod
 // --- Homologacao (OS-001A): simulacao, envio real bloqueado ---
 app.get('/api/homologacao/status', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); const h = ambienteHomologacao.ehHomologacao(); res.json({ ok: true, homologacao: h, envioRealBloqueado: h, whatsapp: h ? 'desconectado-de-proposito' : 'normal' }); });
 app.get('/api/homologacao/ofertas-simuladas', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); res.json({ ok: true, simulacao: true, ofertas: ambienteHomologacao.ofertasSimuladas() }); });
-app.post('/api/homologacao/carregar-simuladas', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const existentes = new Set((atual.fila || []).map((i) => String((i.p || i.oferta || i).id || ''))); const simuladasPorId = new Map(ambienteHomologacao.ofertasSimuladas().map((o) => [o.id, o])); const filaReparada = (atual.fila || []).map((i) => { const sim = simuladasPorId.get(String((i.p || i.oferta || i).id || '')); return sim && !i.msg ? Object.assign({}, i, { msg: sim.mensagemPronta, mensagem: sim.mensagemPronta, p: Object.assign({}, i.p || sim, { msg: sim.mensagemPronta, mensagem: sim.mensagemPronta, mensagemPronta: sim.mensagemPronta }) }) : i; }); const novas = ambienteHomologacao.ofertasSimuladas().filter((o) => !existentes.has(o.id)).map((o) => ({ p: o, oferta: o, titulo: o.titulo, msg: o.mensagemPronta, mensagem: o.mensagemPronta, estado: 'pendente', selecionada: true, simuladaHomologacao: true, aprovadoEm: new Date().toISOString() })); const salva = await filaUsuario.salvarFila(usuario, filaReparada.concat(novas)); console.log('[homologacao] ofertas_simuladas_carregadas=' + novas.length); res.json({ ok: true, simulacao: true, adicionadas: novas.length, fila: salva.fila }); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel carregar as ofertas simuladas.' }); } });
+app.post('/api/homologacao/carregar-simuladas', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const existentes = new Set((atual.fila || []).map((i) => String((i.p || i.oferta || i).id || ''))); const simuladasPorId = new Map(ambienteHomologacao.ofertasSimuladas().map((o) => [o.id, o])); const filaReparada = (atual.fila || []).map((i) => { const sim = simuladasPorId.get(String((i.p || i.oferta || i).id || '')); return sim && !i.msg ? Object.assign({}, i, { msg: sim.mensagemPronta, mensagem: sim.mensagemPronta, p: Object.assign({}, i.p || sim, { msg: sim.mensagemPronta, mensagem: sim.mensagemPronta, mensagemPronta: sim.mensagemPronta }) }) : i; }); const novas = ambienteHomologacao.ofertasSimuladas().filter((o) => !existentes.has(o.id)).map((o) => ({ p: o, oferta: o, titulo: o.titulo, msg: o.mensagemPronta, mensagem: o.mensagemPronta, estado: 'pendente', selecionada: true, simuladaHomologacao: true, aprovadoEm: new Date().toISOString() })); const salva = await filaUsuario.salvarFila(usuario, filaReparada.concat(novas)); console.log('[homologacao] ofertas_simuladas_carregadas=' + novas.length); res.json({ ok: salva.duravel, simulacao: true, adicionadas: novas.length, fila: salva.fila, resumo: salva.resumo, fonte: salva.fonte, duravel: salva.duravel, aviso: salva.aviso }); } catch (e) { res.status(e.status || 500).json({ ok: false, codigo: e.codigo || undefined, duravel: e.duravel, erro: e.codigo ? e.message : 'Nao foi possivel carregar as ofertas simuladas.' }); } });
 
 app.post('/api/homologacao/simular-lote', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Simulacao de lote existe somente em homologacao.' }); try { res.json(await ambienteHomologacao.simularLote(loginAtual(req))); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel simular o lote.' }); } });
 app.post('/api/homologacao/simular-fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Simulacao da fila existe somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const ofertas = (atual.fila || []).filter((i) => i.selecionada === true && i.estado !== 'enviada'); const verificarOperacional = async (oferta) => verificarOfertaOperacional(Object.assign({}, oferta, { _usuario: usuario }));
-    const destinoPedido = destinoDoCorpo(req.body || {});
+    // Homologacao sem grupo real: destino simulado explicito (sem
+    // WhatsApp), mesmas validacoes do envio real. Grupo real pedido
+    // continua exigindo estar nos destinos validados da conta.
+    const destinoPedido = destinoDoCorpo(req.body || {}) ||
+      ambienteHomologacao.DESTINO_SIMULACAO;
     const destinosValidos = ehAdmin(req)
       ? whatsappAuto.destinosAutorizados()
       : require('./whatsappUsuario').destinosAutorizadosUsuario(usuario);
-    if (destinoPedido && !destinosValidos.includes(destinoPedido)) {
+    if (ambienteHomologacao.ehDestinoSimulacao(destinoPedido)) {
+      if (!destinosValidos.includes(destinoPedido)) destinosValidos.push(destinoPedido);
+    } else if (!destinosValidos.includes(destinoPedido)) {
       return res.status(403).json({ ok: false, codigo: 'destino_invalido', erro: 'Destino fora dos grupos desta conta; simulacao bloqueada.' });
     }
     res.json(await ambienteHomologacao.simularFilaSelecionada(usuario, ofertas, verificarOperacional, {
       destinoJid: destinoPedido,
       destinosValidos,
       comprovarLink: (link, u, m) => require('./envioSeguro').titularidadeLinkComprovada(link, u, m)
-    })); } catch (e) { res.status(500).json({ ok: false, erro: 'Nao foi possivel simular a fila selecionada.' }); } });
+    })); } catch (e) { res.status(e.status || 500).json({ ok: false, codigo: e.codigo || undefined, duravel: e.duravel, erro: e.codigo ? e.message : 'Nao foi possivel simular a fila selecionada.' }); } });
 
 // --- Envio automatico em lote no WhatsApp (nao oficial, desligado por padrao) ---
 app.get('/api/whatsapp-auto/status', async (req, res) => {
@@ -389,8 +395,8 @@ app.get('/api/whatsapp-auto/grupos', exigirAdmin, async (req, res) => {
   try { res.json({ grupos: await whatsappAuto.listarGrupos() }); }
   catch (e) { res.status(400).json({ erro: e.message }); }
 });
-app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Sessao invalida.' }); try { const usuario = loginAtual(req); const st = whatsappAuto.status(); const filaDados = await filaUsuario.carregarFila(usuario); const itens = await loteEstado.listarItensUsuario(usuario); const adminLote = ehAdmin(req); const resumo = loteAtual.resumirLoteAtual({ usuario, destino: adminLote ? (st.grupoNome || null) : null, conectado: adminLote ? st.conectado : false, processando: adminLote ? st.processando : false, intervaloSegundos: adminLote ? st.intervaloSegundos : 0, limiteDiario: adminLote ? st.limiteDiario : 0, contadorDiario: adminLote ? st.contadorDiario : 0, enviadosHoje: adminLote ? st.enviadosHoje : 0, fila: filaDados.fila, itens }); return res.json(Object.assign({ ok: true }, resumo)); } catch (erro) { registrarErro('rota whatsapp-auto/lote-atual', erro); return res.status(500).json({ ok: false, codigo: 'lote_atual_indisponivel', erro: 'Não foi possível ler o lote atual agora. Tente atualizar em instantes.' }); } }); app.get('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); try { return res.json(await filaUsuario.carregarFila(loginAtual(req))); } catch (erro) { return res.status(500).json({ erro: String(erro.message || erro) }); } }); app.put('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); if (!req.body || !Array.isArray(req.body.fila)) return res.status(400).json({ erro: 'Envie { fila: [...] }.' }); try { const usuarioFila = loginAtual(req); try { const mlApi = require('./mercadolivreApi'); const credMl = await require('./credenciaisUsuario').obterAsync(usuarioFila).catch(() => ({})); const alvos = new Map(); req.body.fila.forEach((item) => { const p = (item && (item.p || item.oferta)) || item; if (!p || item.selecionada !== true || p.enriquecidoEm || require('./ambienteHomologacao').ehOfertaSimulada(p)) return; if ((p.precoSnapshot && p.mensagemAprovada) || p.etapaOferta === 'aprovada' || (item.precoSnapshot && item.mensagemAprovada)) { p.exigeNovaAprovacao = true; p.motivoNovaAprovacao = 'enriquecimento_apos_aprovacao'; return; } const link = String(p.linkAfiliado || p.link || ''); if (!require('./envioSeguro').urlMlAutorizada(link)) return; const chave = String(p.itemId || p.id || link); if (!alvos.has(chave)) alvos.set(chave, []); alvos.get(chave).push(p); }); const chaves = Array.from(alvos.keys()); let indice = 0; const trabalhador = async () => { while (indice < chaves.length) { const chave = chaves[indice++]; const grupo = alvos.get(chave); try { const enriquecida = await mlApi.enriquecerOfertaMl(grupo[0], { cookie: credMl.mlCookie || credMl.mlLinkbuilderCookie, etiqueta: credMl.mlEtiqueta || credMl.mlLinkbuilderEtiqueta, usuario: usuarioFila }); grupo.forEach((p) => Object.assign(p, enriquecida)); } catch (e) { grupo.forEach((p) => { p.condicaoIndeterminada = true; p.enriquecimentoErro = e.codigo || 'preco_nao_encontrado'; }); console.log('[ml-enriquecer] codigo=' + (e.codigo || 'erro') + ' usuario=' + usuarioFila); } } }; await Promise.all([trabalhador(), trabalhador(), trabalhador()]); } catch (e) { console.log('[ml-enriquecer] falhou sem bloquear salvamento'); } // Saneamento: salvar/selecionar NAO aprova; aprovacao explicita via /api/ofertas/aprovar.
-      return res.json(await filaUsuario.salvarFila(usuarioFila, req.body.fila, { baseAtualizadoEm: req.body.baseAtualizadoEm || null })); } catch (erro) { if (erro.codigo === 'FILA_DESATUALIZADA') return res.status(409).json({ erro: erro.message, atual: erro.atual }); return res.status(500).json({ erro: String(erro.message || erro) }); } }); // OS-001D fechamento: resolucao estrita do modelo pedido. Modelo
+app.get('/api/whatsapp-auto/lote-atual', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Sessao invalida.' }); try { const usuario = loginAtual(req); const st = whatsappAuto.status(); const filaDados = await filaUsuario.carregarFila(usuario); const itens = await loteEstado.listarItensUsuario(usuario); const adminLote = ehAdmin(req); const resumo = loteAtual.resumirLoteAtual({ usuario, destino: adminLote ? (st.grupoNome || null) : null, conectado: adminLote ? st.conectado : false, processando: adminLote ? st.processando : false, intervaloSegundos: adminLote ? st.intervaloSegundos : 0, limiteDiario: adminLote ? st.limiteDiario : 0, contadorDiario: adminLote ? st.contadorDiario : 0, enviadosHoje: adminLote ? st.enviadosHoje : 0, fila: filaDados.fila, itens }); return res.json(Object.assign({ ok: true }, resumo, { filaResumo: filaDados.resumo, filaFonte: filaDados.fonte, filaDuravel: filaDados.duravel, filaAviso: filaDados.aviso })); } catch (erro) { registrarErro('rota whatsapp-auto/lote-atual', erro); return res.status(erro.status || 500).json({ ok: false, codigo: erro.codigo || 'lote_atual_indisponivel', duravel: erro.duravel, erro: erro.codigo ? erro.message : 'Não foi possível ler o lote atual agora. Tente atualizar em instantes.' }); } }); app.get('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' }); try { return res.json(await filaUsuario.carregarFila(loginAtual(req))); } catch (erro) { return res.status(erro.status || 500).json({ ok: false, codigo: erro.codigo || undefined, duravel: erro.duravel === undefined ? false : erro.duravel, fonte: erro.fonte || undefined, erro: String(erro.message || erro) }); } }); app.put('/api/whatsapp-auto/fila', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); if (!req.body || !Array.isArray(req.body.fila)) return res.status(400).json({ erro: 'Envie { fila: [...] }.' }); try { const usuarioFila = loginAtual(req); try { const mlApi = require('./mercadolivreApi'); const credMl = await require('./credenciaisUsuario').obterAsync(usuarioFila).catch(() => ({})); const alvos = new Map(); req.body.fila.forEach((item) => { const p = (item && (item.p || item.oferta)) || item; if (!p || item.selecionada !== true || p.enriquecidoEm || require('./ambienteHomologacao').ehOfertaSimulada(p)) return; if ((p.precoSnapshot && p.mensagemAprovada) || p.etapaOferta === 'aprovada' || (item.precoSnapshot && item.mensagemAprovada)) { return; } /* Aprovada nao e enriquecida neste salvamento; marcar exigeNovaAprovacao aqui apagava a aprovacao registrada do resumo a cada PUT. */ const link = String(p.linkAfiliado || p.link || ''); if (!require('./envioSeguro').urlMlAutorizada(link)) return; const chave = String(p.itemId || p.id || link); if (!alvos.has(chave)) alvos.set(chave, []); alvos.get(chave).push({ item, p }); }); const chaves = Array.from(alvos.keys()); let indice = 0; const trabalhador = async () => { while (indice < chaves.length) { const chave = chaves[indice++]; const grupo = alvos.get(chave); try { const enriquecida = await mlApi.enriquecerOfertaMl(grupo[0].p, { cookie: credMl.mlCookie || credMl.mlLinkbuilderCookie, etiqueta: credMl.mlEtiqueta || credMl.mlLinkbuilderEtiqueta, usuario: usuarioFila }); grupo.forEach(({ item, p }) => { Object.assign(p, enriquecida); if (item && item !== p) { item.msg = enriquecida.mensagemProposta; item.mensagem = enriquecida.mensagemProposta; item.precoSnapshot = enriquecida.precoSnapshot; delete item.motivo; } }); } catch (e) { grupo.forEach(({ item, p }) => { p.condicaoIndeterminada = true; p.enriquecimentoErro = e.codigo || 'preco_nao_encontrado'; const motivoEnriq = 'Não selecionável: ' + String(e.message || 'não foi possível confirmar preço/condição (Pix/parcelas) na página do anúncio; oferta bloqueada até nova leitura.') ; p.motivoBloqueio = motivoEnriq; p.selecionavel = false; if (p.dadosComerciais) p.dadosComerciais = Object.assign({}, p.dadosComerciais, { condicaoIndeterminada: true, enriquecimentoErro: p.enriquecimentoErro, erroPreco: 'condicao_pagamento_indeterminada' }); if (item && item !== p) item.motivo = motivoEnriq; }); console.log('[ml-enriquecer] codigo=' + (e.codigo || 'erro') + ' usuario=' + usuarioFila); } } }; await Promise.all([trabalhador(), trabalhador(), trabalhador()]); } catch (e) { console.log('[ml-enriquecer] falhou sem bloquear salvamento'); } // Saneamento: salvar/selecionar NAO aprova; aprovacao explicita via /api/ofertas/aprovar.
+      return res.json(await filaUsuario.salvarFila(usuarioFila, req.body.fila, { baseAtualizadoEm: req.body.baseAtualizadoEm || null })); } catch (erro) { if (erro.codigo === 'FILA_DESATUALIZADA') return res.status(409).json({ ok: false, codigo: erro.codigo, erro: erro.message, atual: erro.atual }); return res.status(erro.status || 500).json({ ok: false, codigo: erro.codigo || undefined, duravel: erro.duravel === undefined ? false : erro.duravel, persistida: false, fonte: erro.fonte || undefined, erro: String(erro.message || erro) }); } }); // OS-001D fechamento: resolucao estrita do modelo pedido. Modelo
 // selecionado indisponivel/inexistente ou falha ao carregar o padrao
 // BLOQUEIA; nunca ha fallback silencioso para outro modelo/sem modelo.
 async function ofertaComModeloResolvido(usuario, corpo) {
@@ -522,44 +528,18 @@ app.get('/api/backup/semanal', exigirAdmin, async (req, res) => { try { const u=
 const despertadorLote=despertador.criarDespertador({ obterAgendamento: async () => { const st=whatsappAuto.status(); return (st.config&&st.config.agendamento)||{}; }, ping: async () => { const base=process.env.RENDER_EXTERNAL_URL; if (base) await fetch(base.replace(/\/$/,'')+'/health').catch(()=>{}); }, registrar: async (e) => { try { await require('./supabaseHistorico').registrar(e); } catch (err) {} }, rodarLote: async () => { const st=whatsappAuto.status(); const pendentes=((st.estadoLote&&st.estadoLote.itens)||[]).filter(i=>i.status==='pendente').map(i=>i.oferta||i); await whatsappAuto.enviarLote(pendentes,{simulacao:true,agendado:true}); } });
 setInterval(() => { despertadorLote.tick().catch(()=>{}); }, 60000);
 app.post('/api/resolver-link', async (req, res) => {
+  if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' });
   try {
-    const url = String((req.body && req.body.url) || '');
-    const u = new URL(url);
-    const dominioOk = (h) => /(^|\.)(shopee\.com\.br|shp\.ee|mercadolivre\.com\.br|mercadolibre\.com|meli\.la|mlstatic\.com)$/i.test(String(h||'')) && !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|\[?::1)/i.test(String(h||''));
-    if (u.protocol !== 'https:' || !dominioOk(u.hostname)) return res.status(400).json({ erro: 'Link não é da Shopee nem do Mercado Livre.' });
-    let finalUrl = url, html = '';
-    const urlsVisitadas = [url];
-    try {
-      let urlAtual = url;
-      for (let salto = 0; salto < 8; salto++) {
-        const r = await fetch(urlAtual, { redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36', 'Accept-Language': 'pt-BR,pt;q=0.9' } });
-        const destino = r.headers.get('location');
-        if (r.status >= 300 && r.status < 400 && destino) {
-          const prox = new URL(destino, urlAtual);
-          if (prox.protocol !== 'https:' || !dominioOk(prox.hostname)) return res.status(400).json({ erro: 'Redirecionamento para domínio não permitido.' });
-          urlAtual = prox.href;
-          urlsVisitadas.push(urlAtual);
-          finalUrl = urlAtual;
-          continue;
-        }
-        finalUrl = urlAtual;
-        html = (await r.text()).slice(0, 400000);
-        break;
-      }
-    } catch (e) {}
-        let proximoLink = '';
-    try { proximoLink = new URL(finalUrl).searchParams.get('next') || ''; if (proximoLink && finalUrl.indexOf('/verify/') >= 0) { try { const pn = new URL(proximoLink, finalUrl); if (pn.protocol === 'https:' && dominioOk(pn.hostname)) finalUrl = pn.href; } catch (e) {} } } catch (e) {}
-    const textoBase = urlsVisitadas.join(' ') + ' ' + finalUrl + ' ' + proximoLink + ' ' + html;
-    let textoDecodificado = textoBase;
-    try { textoDecodificado = decodeURIComponent(textoBase); } catch (e) {}
-    const texto = textoBase + ' ' + textoDecodificado;
-        const m = texto.match(/-i\.(\d+)\.(\d+)/) || texto.match(/\/(?:product|opaanlp)\/(\d+)\/(\d+)/) || texto.match(/shopid[=:](\d+)[^0-9]+itemid[=:](\d+)/i);
-    const shopId = m ? m[1] : (new URL(finalUrl).searchParams.get('shopid') || '');
-    const itemId = m ? m[2] : (new URL(finalUrl).searchParams.get('itemid') || '');
-    const og = (prop) => { const mm = html.match(new RegExp('property=["\']og:' + prop + '["\'][^>]*content=["\']([^"\']+)', 'i')) || html.match(new RegExp('content=["\']([^"\']+)["\'][^>]*property=["\']og:' + prop, 'i')); return mm ? mm[1] : ''; };
-    const precoMeta = (html.match(/property=["']product:price:amount["'][^>]*content=["']([\d.,]+)/i) || [])[1] || '';
-    res.json({ finalUrl, shopId, itemId, titulo: /opaanlp/i.test(og('title')) ? '' : og('title'), imagem: og('image'), preco: precoMeta });
-  } catch (e) { res.status(400).json({ erro: 'Não foi possível resolver este link.' }); }
+    // Allowlist hop a hop + identidade exata + titularidade da conta
+    // no modulo central; dominio arbitrario bloqueado sem requisicao,
+    // sem identidade comprovada bloqueia sem produto semelhante.
+    const resolvido = await require('./envioSeguro').resolverLinkMarketplace(
+      String((req.body && req.body.url) || ''), { usuario: loginAtual(req) });
+    return res.json(Object.assign({}, resolvido, { titulo: '', imagem: '', preco: '' }));
+  } catch (e) {
+    return res.status(e.status || 400).json({
+      ok: false, codigo: e.codigo || 'resolucao_falhou', erro: e.message });
+  }
 });
 app.get("/minha-shopee", (req, res) => { if (!sessaoValida(req)) return res.redirect("/login"); return res.redirect("/#config/integracoes"); });
 app.get("/api/minha-shopee/status", async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: "Faca login." }); try { const login = loginAtual(req); const status = await shopeeConta.statusDaConta(login); res.json({ conectado: status.conectado, fallbackAdmin: login === "lucas-barbara" && !status.conectado }); } catch (erro) { return responderErroShopee(res, erro); } });
@@ -654,7 +634,12 @@ app.get('/api/shopee/lojas', async (req, res) => {
 app.post('/api/shopee/encurtar', async (req, res) => {
   if (!sessaoValida(req)) return res.status(401).json({ erro: 'nao_autenticado' });
   const { originUrl, subIds } = req.body || {};
-  if (originUrl && !require('./envioSeguro').urlShopeeAutorizada(originUrl)) return res.status(400).json({ erro: 'originUrl fora do dominio autorizado da Shopee.' });
+  const origemNormalizada = originUrl
+    ? require('./envioSeguro').urlResolucaoAutorizada(originUrl) : null;
+  if (originUrl && (!origemNormalizada ||
+      !/(^|\.)(shopee\.com(\.br)?|shp\.ee)$/.test(origemNormalizada.hostname))) {
+    return res.status(400).json({ erro: 'originUrl fora do dominio autorizado da Shopee.' });
+  }
   if (!originUrl) {
     return res.status(400).json({ erro: 'originUrl é obrigatório.' });
   }
@@ -662,7 +647,20 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   try {
     // Identidade comprovada pelo servidor a partir da URL de origem;
     // itemId/shopId do cliente sao apenas conferencia, nunca a prova.
-    const identidade = require('./envioSeguro').identidadeShopeeDaUrl(originUrl);
+    // Origem curta (s.shopee/shp.ee) sem identidade na URL resolve
+    // pelo registro da conta/redirects allowlist, nunca por semelhante.
+    let originUrl = origemNormalizada.href;
+    let identidade = require('./envioSeguro').identidadeShopeeDaUrl(originUrl);
+    if (!identidade) {
+      try {
+        const resolvido = await require('./envioSeguro')
+          .resolverLinkMarketplace(originUrl, { usuario: loginAtual(req) });
+        identidade = { shopId: resolvido.shopId, itemId: resolvido.itemId };
+        if (require('./envioSeguro').identidadeShopeeDaUrl(resolvido.finalUrl)) {
+          originUrl = resolvido.finalUrl;
+        }
+      } catch (e) { identidade = null; }
+    }
     if (!identidade) return res.status(400).json({ erro: 'identidade_nao_comprovada', mensagem: 'Nao foi possivel comprovar o anuncio Shopee pela URL de origem; link nao gerado sem registro de titularidade.' });
     const itemCliente = req.body && (req.body.itemId || req.body.item_id);
     const shopCliente = req.body && (req.body.shopId || req.body.shop_id);
@@ -675,7 +673,16 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     }
     const registroLink = await require('./envioSeguro').registrarLinkGeradoServidor({ link: resultado.dados.shortLink, usuario: loginAtual(req), marketplace: 'shopee', itemId: identidade.itemId, shopId: identidade.shopId, variacao: (req.body && (req.body.variacaoId || req.body.modelId)) || null, fonte: 'generateShortLink-conta-autenticada' });
     if (!registroLink) return res.status(500).json({ erro: 'registro_titularidade_falhou', mensagem: 'Link gerado mas titularidade nao registrada; nao use este link, tente novamente.' });
-    return res.status(resultado.httpStatus).json(Object.assign({}, resultado.dados, { itemId: identidade.itemId, shopId: identidade.shopId, titularidadeRegistrada: true }));
+    // Mensagem proposta completa composta NO SERVIDOR (motor central)
+    // ja com o link curto exato recem-gerado/registrado: a fila nunca
+    // fica com previa vazia nem com o link anterior do garimpo, e o
+    // frontend nao reconstroi a mensagem paralelamente. Titulo/preco/
+    // faixa sao os do garimpo da conta (conferidos pela identidade);
+    // previa final/aprovacao recompoem e conferem no servidor.
+    const proposta = garimpoPlataformas.propostaComLinkShopee(
+      req.body && req.body.oferta, resultado.dados.shortLink,
+      originUrl, identidade);
+    return res.status(resultado.httpStatus).json(Object.assign({}, resultado.dados, proposta, { linkAfiliado: resultado.dados.shortLink, itemId: identidade.itemId, shopId: identidade.shopId, titularidadeRegistrada: true }));
   } catch (erro) {
     return responderErroShopee(res, erro); //, detalhes: erro.message });
   }

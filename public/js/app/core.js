@@ -86,19 +86,48 @@
     var pct = snap.percentualOff != null ? Number(snap.percentualOff)
       : dados.percentualOff != null ? Number(dados.percentualOff) : null;
     if (!isFinite(pct) || pct <= 0) pct = null;
-    var cond = snap.condicaoPagamento || null;
+    var cond = snap.condicaoPagamento || dados.condicaoPagamento || null;
+    var alternativo = centavosInteiros(snap.precoAlternativoCentavos);
+    if (alternativo == null) alternativo = centavosInteiros(dados.precoAlternativoCentavos);
+    if (alternativo == null && cond) {
+      alternativo = centavosInteiros(cond.precoAlternativoCentavos);
+    }
+    var tipoPreco = snap.tipoPreco || dados.tipoPreco || 'por';
+    var parcelas = cond && cond.parcelas ? cond.parcelas : null;
+    /* Unica fonte de verdade: rotulos nascem dos centavos do
+       snapshot/dadosComerciais. String rotuloDe/rotuloPreco velha
+       ou divergente (ex.: "De R$ 32,99" com De real de 329900
+       centavos) nunca vence o snapshot no card. */
+    var rotulo = por != null
+      ? ((tipoPreco === 'a_partir_de' ? 'A partir de ' : 'Por ') +
+        moedaCentavos(por) + (pct ? ' (' + pct + '% OFF)' : '') +
+        (cond ? ' no ' + (cond.rotulo || (cond.tipo === 'pix' ? 'Pix' : cond.tipo)) : ''))
+      : (p.rotuloPreco || dados.rotuloPreco || '');
+    var rotuloAlternativo = '';
+    if (cond && alternativo != null && alternativo !== por) {
+      rotuloAlternativo = 'Ou ' + moedaCentavos(alternativo);
+      if (parcelas && parcelas.quantidade) {
+        rotuloAlternativo += ' em ' + parcelas.quantidade + 'x' +
+          (parcelas.semJuros ? ' sem juros' : '');
+      } else {
+        rotuloAlternativo += ' nos demais meios de pagamento';
+      }
+    }
     return {
       por: por, de: de, porCentavos: por, deCentavos: de,
       faixaCentavos: faixa,
-      tipoPreco: snap.tipoPreco || dados.tipoPreco || 'por',
-      alternativoCentavos: centavosInteiros(snap.precoAlternativoCentavos),
-      parcelas: cond && cond.parcelas ? cond.parcelas : null,
+      tipoPreco: tipoPreco,
+      alternativoCentavos: alternativo,
+      parcelas: parcelas,
       condicaoPagamento: cond,
+      erroPreco: snap.erroPreco || dados.erroPreco || p.erroPreco || null,
+      motivoBloqueio: p.motivoBloqueio || p.motivoTitularidade || '',
       pct: pct, percentual: pct, faixa: Boolean(faixa),
       pix: Boolean(cond && cond.tipo === 'pix'),
-      rotulo: p.rotuloPreco || dados.rotuloPreco || '',
-      rotuloDe: p.rotuloDe || dados.rotuloDe ||
-        (de != null ? 'De ' + moedaCentavos(de) : '')
+      rotulo: rotulo,
+      rotuloAlternativo: rotuloAlternativo,
+      rotuloDe: (de != null && por != null && de > por)
+        ? 'De ' + moedaCentavos(de) : ''
     };
   }
   function tituloProduto(p) {

@@ -11,6 +11,14 @@ function ehHomologacao(env) {
   return String((env || process.env).HOMOLOGACAO || '') === '1';
 }
 
+// Destino explicito da simulacao em homologacao: nao e grupo real, nao
+// usa WhatsApp e so e aceito com HOMOLOGACAO=1 + simulacao (ver
+// envioSeguro.autorizarEnvio). Producao exige destino real @g.us.
+const DESTINO_SIMULACAO = 'homologacao-simulacao';
+function ehDestinoSimulacao(destino) {
+  return String(destino || '') === DESTINO_SIMULACAO;
+}
+
 function erroEnvioRealBloqueado(rota) {
   const erro = new Error('Homologação: envio real bloqueado. Use a simulação; nada foi enviado ao WhatsApp.');
   erro.codigo = 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO';
@@ -129,6 +137,19 @@ async function simularLote(usuario) {
 // operacional (reconfirmacao estruturada + formatador central/motor de
 // precos), sem transporte real. Nao confirmada pula sem parar o lote.
 async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulacao) {
+  opcoesSimulacao = Object.assign({}, opcoesSimulacao || {});
+  // Sem destino real escolhido, a simulacao usa o destino simulado
+  // explicito (nunca inventa grupo); fora de homologacao ele e
+  // recusado em autorizarEnvio, igual a qualquer destino invalido.
+  if (!opcoesSimulacao.destinoJid && ehHomologacao(opcoesSimulacao.env)) {
+    opcoesSimulacao.destinoJid = DESTINO_SIMULACAO;
+  }
+  if (ehDestinoSimulacao(opcoesSimulacao.destinoJid)) {
+    const validos = (opcoesSimulacao.destinosValidos || []).map(String);
+    if (!validos.includes(DESTINO_SIMULACAO)) {
+      opcoesSimulacao.destinosValidos = validos.concat(DESTINO_SIMULACAO);
+    }
+  }
   const loteEstado = require('./loteEstado');
   const ofertaFormato = require('./ofertaFormato');
   // Exatamente as selecionadas pelo usuario autenticado: sem campo
@@ -136,7 +157,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
   const selecionadasEntrada = (Array.isArray(ofertas) ? ofertas : [])
     .filter((o) => o && o.selecionada === true && o.estado !== 'enviada');
   if (!selecionadasEntrada.length) {
-    return { ok: true, simulacao: true, filaSelecionada: true, selecionadas: 0, produtos: [],
+    return { ok: true, simulacao: true, filaSelecionada: true,
+      destinoJid: opcoesSimulacao.destinoJid, selecionadas: 0, produtos: [],
       simuladas: 0, puladas: 0, resultados: [],
       mensagem: 'Nenhuma oferta selecionada para simular. Marque pelo menos uma oferta em Lotes; nenhuma oferta fictícia foi usada e nada foi enviado ao WhatsApp.' };
   }
@@ -205,8 +227,9 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       // explicita registrada, titularidade e reconfirmacao comparavel.
       const aut = await envioSeguro.autorizarEnvio({
         usuario, oferta: item.oferta, simulacao: true,
-        destinoJid: opcoesSimulacao && opcoesSimulacao.destinoJid,
-        destinosValidos: opcoesSimulacao && opcoesSimulacao.destinosValidos,
+        destinoJid: opcoesSimulacao.destinoJid,
+        destinosValidos: opcoesSimulacao.destinosValidos,
+        env: opcoesSimulacao.env,
         verificar: typeof verificar === 'function' ? verificar : null,
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
@@ -314,6 +337,8 @@ function classificarErroMarketplace(plataforma, erro) {
 }
 
 module.exports = {
+  DESTINO_SIMULACAO,
+  ehDestinoSimulacao,
   ehHomologacao,
   erroEnvioRealBloqueado,
   bloquearEnvioRealSeHomologacao,
