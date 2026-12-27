@@ -303,7 +303,7 @@
 
   function montarBackupFilaAparelho(entrada) {
     entrada = entrada || {};
-    var camposProduto = ['itemId', 'shopId', 'productName', 'titulo', 'nome',
+    var camposProduto = ['itemId', 'catalogoId', 'shopId', 'productName', 'titulo', 'nome',
       'price', 'priceMin', 'priceMax', 'preco', 'precoCentavos', 'precoAntigoCentavos',
       'imageUrl', 'imagem', 'offerLink', 'productLink', 'linkAfiliado', 'link',
       'shopName', 'loja', 'ratingStar', 'sales', 'marketplace', 'plataforma',

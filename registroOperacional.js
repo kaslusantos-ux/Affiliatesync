@@ -137,10 +137,15 @@ async function marcarPreviaAprovada(id, aprovacaoId, opcoes) {
 // --- Titularidade de links ---
 function conflitoLink(existente, novo) {
   if (!existente) return null;
+  const idsExistente = [existente.itemId, existente.catalogoId]
+    .filter((v) => v != null && v !== '').map((v) => String(v).toUpperCase());
+  const idsNovo = [novo.itemId, novo.catalogoId]
+    .filter((v) => v != null && v !== '').map((v) => String(v).toUpperCase());
+  if (idsExistente.length && idsNovo.length &&
+      !idsExistente.some((id) => idsNovo.includes(id))) return 'itemId';
   const campos = [
     ['usuario', existente.usuario, novo.usuario],
     ['marketplace', existente.marketplace, novo.marketplace],
-    ['itemId', existente.itemId, novo.itemId],
     ['shopId', existente.shopId, novo.shopId],
     ['variacao', existente.variacao, novo.variacao]
   ];

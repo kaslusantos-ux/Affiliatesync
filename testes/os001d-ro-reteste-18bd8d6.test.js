@@ -47,5 +47,40 @@ test('reconfirmacao Hub exato e UI contratos',()=>{
  const css=ler('public/css/prototipo.css');
  assert.ok(css.includes('.price,.queue-card .price{white-space:nowrap}'));
  assert.ok(css.includes('.tabs{overflow-x:visible}'));
- assert.ok(ler('public/index.html').includes('os001d-integral-11'));
+ assert.ok(ler('public/index.html').includes('os001d-integral-12'));
+});
+
+test('links exatos: verificacao go, registro par, Shopee deep/next', async () => {
+  const ml = require('../mercadolivreApi');
+  const destino = 'https://www.mercadolivre.com.br/gz/account-verification?go=' +
+    encodeURIComponent('/p/MLB15458887?pdp_filters=item_id:MLB3855497273');
+  const info = await ml.__redirectSeguroMlParaTeste('https://meli.la/23SSafv', {},
+    async () => ({ status: 302, headers: { get: () => destino } }));
+  assert.equal(info.catalogoId, 'MLB15458887');
+  assert.equal(info.itemId, 'MLB3855497273');
+
+  const registro = require('../registroOperacional');
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ro-links-'));
+  const op = { arquivo: path.join(tmp, 'r.json'), env: {} };
+  await registro.salvarLink({ link: 'https://meli.la/2KyBSeH', usuario: 'lucas-barbara',
+    marketplace: 'mercadolivre', itemId: 'MLB29736240' }, op);
+  const mesclado = await registro.salvarLink({ link: 'https://meli.la/2KyBSeH',
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre',
+    itemId: 'MLB5523722395', catalogoId: 'MLB29736240' }, op);
+  assert.ok(mesclado);
+  await assert.rejects(registro.salvarLink({ link: 'https://meli.la/2KyBSeH',
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre',
+    itemId: 'MLB9999999999', catalogoId: 'MLB88888888' }, op));
+
+  const envio = require('../envioSeguro');
+  const deep = await envio.resolverLinkMarketplace('https://s.shopee.com.br/4LDXy5I5u5', {
+    fetchFn: async () => ({ status: 302, headers: {
+      get: () => 'shopee://product?shopid=111&itemid=222' } }) });
+  assert.deepEqual([deep.shopId, deep.itemId], ['111', '222']);
+  const next = await envio.resolverLinkMarketplace('https://s.shopee.com.br/4LDXy5I5u5', {
+    fetchFn: async () => ({ status: 200, headers: { get: () => null },
+      text: async () => '<form><input name="next" value="' +
+        encodeURIComponent('https://shopee.com.br/product/333/444') + '"></form>' }) });
+  assert.deepEqual([next.shopId, next.itemId], ['333', '444']);
 });

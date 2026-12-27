@@ -63,6 +63,6 @@ test('hub titulo exato: sem mesmo MLB nao aceita nada', async () => {
   await assert.rejects(
     ml.produtoPorLinkMl('https://meli.la/2MPPX8X',
       { etiqueta: 'tag', cookie: 'ssid=x', buscarHub, fetch: fetchFake() }),
-    /Não consegui ler este produto do Mercado Livre/
+    /pediu verificação na página deste anúncio exato \(item MLB3545061637\)/
   );
 });

@@ -665,11 +665,15 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     // pelo registro da conta/redirects allowlist, nunca por semelhante.
     let originUrl = origemNormalizada.href;
     let identidade = require('./envioSeguro').identidadeShopeeDaUrl(originUrl);
+    let linkRegistradoConta = '';
     if (!identidade) {
       try {
         const resolvido = await require('./envioSeguro')
           .resolverLinkMarketplace(originUrl, { usuario: loginAtual(req) });
         identidade = { shopId: resolvido.shopId, itemId: resolvido.itemId };
+        if (resolvido.titularidadeComprovada && resolvido.linkAfiliado) {
+          linkRegistradoConta = resolvido.linkAfiliado;
+        }
         if (require('./envioSeguro').identidadeShopeeDaUrl(resolvido.finalUrl)) {
           originUrl = resolvido.finalUrl;
         }
@@ -683,7 +687,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     }
     // Link ja registrado para esta conta/anuncio e imutavel:
     // reutiliza o mesmo codigo (Gerador = fila = aprovacao = payload).
-    const linkExistente = String((req.body && (req.body.linkExistente ||
+    const linkExistente = linkRegistradoConta || String((req.body && (req.body.linkExistente ||
       (req.body.oferta && (req.body.oferta.offerLink || req.body.oferta.linkAfiliado)))) || '').trim();
     if (linkExistente && await require('./envioSeguro').titularidadeLinkDuravel(
         linkExistente, loginAtual(req), 'shopee',

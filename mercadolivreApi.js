@@ -69,7 +69,13 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   const mapa={}; const faltando=[];
   for(const u of urls){
     const c=cacheLinksMl[chaveCache(u)];
-    if(c&&c.expiraEm>agora&&typeof c.link==='string')mapa[u]=c.link;
+    if(c&&c.expiraEm>agora&&typeof c.link==='string'){
+      if(usuario){
+        try{await envioSeguro.registrarLinkGeradoServidor({link:c.link,usuario:usuario,marketplace:'mercadolivre',itemId:itemDaUrl(u),catalogoId:catalogoDaUrl(u),fonte:'createLink-conta-autenticada'});}
+        catch(e){delete cacheLinksMl[chaveCache(u)];continue;}
+      }
+      mapa[u]=c.link;
+    }
     else{faltando.push(u);delete cacheLinksMl[chaveCache(u)];}
   }
   if(!faltando.length)return Object.assign({},mapa);
@@ -113,12 +119,12 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         (/^MLBU?\d{6,}$/i.test(String(u.catalog_id||u.catalogId||u.product_id||''))?String(u.catalog_id||u.catalogId||u.product_id).toUpperCase():null);
       if(itemRetorno&&itemOrigem&&itemRetorno!==itemOrigem)continue;
       if(catalogoRetorno&&catalogoOrigem&&catalogoRetorno!==catalogoOrigem)continue;
-      mapa[origem]=curto;
-      cacheLinksMl[chaveCache(origem)]={link:curto,expiraEm:agora+TTL};
       if(usuario){
         try{await envioSeguro.registrarLinkGeradoServidor({link:curto,usuario:usuario,marketplace:'mercadolivre',itemId:itemOrigem,catalogoId:catalogoOrigem,fonte:'createLink-conta-autenticada'});}
-        catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));}
+        catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));continue;}
       }
+      mapa[origem]=curto;
+      cacheLinksMl[chaveCache(origem)]={link:curto,expiraEm:agora+TTL};
     }
     return Object.assign({},mapa);
   }catch(e){console.log('[garimpo-ml] linkbuilder falhou');return Object.assign({},mapa);}
@@ -1301,7 +1307,19 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
 
   function idsDoTexto(texto) {
     var s = String(texto || '');
-    try { s = decodeURIComponent(s); } catch (e) {}
+    for (var volta = 0; volta < 4; volta++) {
+      var antes = s;
+      try { s = decodeURIComponent(s); } catch (e) {}
+      var aninhado = s.match(/[?&#](?:go|redirect|url|target|destination)=([^&#\s]+)/i);
+      if (aninhado) {
+        var destino = aninhado[1];
+        try { destino = decodeURIComponent(destino); } catch (e) {}
+        if (/^\//.test(destino) || /mercadolivre\.com\.br|mercadolibre\.com|meli\.la/i.test(destino)) {
+          s = destino + ' ' + s;
+        }
+      }
+      if (s === antes) break;
+    }
     var catalogo = (s.match(/\/(?:p|up)\/(MLBU?\d{6,})/i) || [])[1] || '';
     catalogo = catalogo.toUpperCase();
     var mItem = s.match(/pdp_filters=[^&#\s]*item_id[:=](MLB\d{6,})/i) ||
@@ -1418,6 +1436,10 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           fonte: 'pagina-ml-exata', fontePreco: 'pagina-ml'
         };
       } catch (e) {
+        if (Number(e && e.httpStatus) === 401 || Number(e && e.httpStatus) === 403 ||
+            /verifica|captcha|account-verification/i.test(String(e && e.message || ''))) {
+          verificacaoPagina = true;
+        }
         console.log('[ml-pagina-exata] item=' + (info.itemId || '-') +
           ' catalogo=' + (info.catalogoId || '-') +
           ' tentativa=' + (i + 1) + ' achou=nao codigo=' +
@@ -1578,6 +1600,18 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             regenerado = mapa[alvos[i]];
           }
         } catch (e) { /* tenta proximo alvo; sem inventar link */ }
+      }
+    }
+    if (regenerado && fetchFn) {
+      var infoRegenerado = await redirectSeguro(regenerado, opcoes, fetchFn);
+      var itemEsperado = String(produto.itemId || '').toUpperCase();
+      var catalogoEsperado = String(produto.catalogoId || '').toUpperCase();
+      if ((infoRegenerado.itemId && itemEsperado &&
+            infoRegenerado.itemId !== itemEsperado &&
+            infoRegenerado.itemId !== catalogoEsperado) ||
+          (infoRegenerado.catalogoId && catalogoEsperado &&
+            infoRegenerado.catalogoId !== catalogoEsperado)) {
+        regenerado = '';
       }
     }
     if (regenerado) {

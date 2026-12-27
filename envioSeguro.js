@@ -147,6 +147,7 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
   const reg = {
     link, usuario, marketplace: d.marketplace || null,
     itemId: identidade,
+    catalogoId: d.catalogoId != null ? String(d.catalogoId) : null,
     shopId: d.shopId != null ? String(d.shopId) : null,
     vendedor: d.vendedor != null ? String(d.vendedor) : (d.loja != null ? String(d.loja) : null),
     variacao: d.variacao != null ? String(d.variacao) : (d.variacaoId != null ? String(d.variacaoId) : null),
@@ -355,6 +356,14 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
           'Redirecionamento inválido deste link; busca bloqueada.',
           { status: 400 });
       }
+      if (/^shopee:\/\//i.test(destino)) {
+        const idDeep = identidadeShopeeDaUrl(
+          'https://shopee.com.br/' + destino.replace(/^shopee:\/\//i, ''));
+        if (idDeep) return { finalUrl: atual, urlsVisitadas: visitadas,
+          shopId: idDeep.shopId, itemId: idDeep.itemId,
+          titularidadeComprovada: false, linkAfiliado: null,
+          fonteIdentidade: 'deep-link-shopee' };
+      }
       const prox = urlResolucaoAutorizada(proxBruta.href);
       if (!prox) {
         throw erroCodigo('dominio_nao_permitido',
@@ -411,7 +420,7 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
         }
         const params = new URL(atualUrl).searchParams;
         ['next', 'af_android_url', 'af_ios_url', 'af_dp', 'af_web_dp',
-         'deep_link', 'deep_link_value', 'link', 'url', 'target',
+         'deep_link', 'deep_link_value', 'link', 'url', 'target', 'go',
          'redirect', 'origin_link', 'fallback_url'].forEach((k) => {
           const v = params.get(k);
           if (!v) return;
@@ -457,6 +466,20 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       fonteIdentidade: 'estruturado-pagina'
     };
   }
+  const mNextPagina = String(html || '').match(
+    /(?:name=["']next["'][^>]*value=["']([^"']+)|[?&#]next=([^"'&\s]+))/i);
+  if (mNextPagina) {
+    try {
+      const destinoNext = urlResolucaoAutorizada(new URL(
+        decodeURIComponent((mNextPagina[1] || mNextPagina[2] || '')
+          .replace(/&amp;/g, '&')), atual).href);
+      const idNext = destinoNext && identidadeShopeeDaUrl(destinoNext.href);
+      if (idNext) return { finalUrl: destinoNext.href, urlsVisitadas: visitadas,
+        shopId: idNext.shopId, itemId: idNext.itemId,
+        titularidadeComprovada: false, linkAfiliado: null,
+        fonteIdentidade: 'next-pagina-verificacao' };
+    } catch (e) {}
+  }
   const identidadePagina = identidadeDaPagina(html);
   if (identidadePagina) {
     return {
@@ -496,7 +519,7 @@ async function exigirTitularidade(snap, oferta, opcoes) {
   let comprovada = false;
   try {
     comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario, snap.marketplace, {
-      itemId: snap.anuncioId, catalogoId: (oferta && oferta.catalogoId) || null,
+      itemId: snap.anuncioId, catalogoId: snap.catalogoId || (oferta && oferta.catalogoId) || null,
       shopId: snap.shopId, variacao: snap.variacaoId,
       vendedor: (oferta && (oferta.loja || oferta.vendedor)) || null
     }, opcoes);
@@ -793,7 +816,7 @@ async function autorizarEnvio(opcoes) {
     let comprovada = false;
     try {
       comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario, snap.marketplace, {
-        itemId: snap.anuncioId, catalogoId: (oferta && oferta.catalogoId) || null,
+        itemId: snap.anuncioId, catalogoId: snap.catalogoId || (oferta && oferta.catalogoId) || null,
       shopId: snap.shopId, variacao: snap.variacaoId,
         vendedor: oferta.loja || oferta.vendedor || null
       }, op);
