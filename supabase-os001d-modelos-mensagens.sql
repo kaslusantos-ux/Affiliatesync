@@ -59,9 +59,19 @@ begin
   if not found then
     raise exception 'modelo_nao_encontrado';
   end if;
-  update public.modelos_mensagens
-     set padrao = (id = p_id), versao = versao + 1, atualizado_em = now()
-   where usuario = p_usuario and padrao <> (id = p_id);
+  if not alvo.padrao then
+    -- Ordem obrigatoria sob a trava acima: primeiro quem perde deixa
+    -- de ser padrao, depois o alvo e marcado. Um unico UPDATE
+    -- alternando todas as linhas pode criar dois padrao=true durante
+    -- o processamento e violar o indice unico parcial (23505),
+    -- conforme a ordem fisica das linhas (ex.: troca B -> A).
+    update public.modelos_mensagens
+       set padrao = false, versao = versao + 1, atualizado_em = now()
+     where usuario = p_usuario and padrao and id <> p_id;
+    update public.modelos_mensagens
+       set padrao = true, versao = versao + 1, atualizado_em = now()
+     where usuario = p_usuario and id = p_id and not padrao;
+  end if;
   return query
   select * from public.modelos_mensagens
    where usuario = p_usuario and id = p_id;

@@ -502,6 +502,15 @@ test('concorrencia local e Supabase: troca de padrao invalida edicao antiga', as
   let lista = await modelos.listar('corrida', op);
   assert.equal(lista.find((m) => m.padrao).id, b.id);
   assert.equal(lista.find((m) => m.id === a.id).cabecalho, 'A');
+  // Ordem inversa local B -> A e repeticao idempotente.
+  const voltaLocal = await modelos.definirPadrao('corrida', a.id, op);
+  assert.equal(voltaLocal.padrao, true);
+  lista = await modelos.listar('corrida', op);
+  assert.equal(lista.filter((m) => m.padrao).length, 1);
+  assert.equal(lista.find((m) => m.id === b.id).padrao, false);
+  const versaoA = voltaLocal.versao;
+  const repeteLocal = await modelos.definirPadrao('corrida', a.id, op);
+  assert.equal(repeteLocal.versao, versaoA, 'ja padrao nao incrementa versao');
 
   // Supabase: RPC simulada com a semantica da migracao (trava + CAS de
   // versao/padrao + versao incrementada de quem muda de padrao).
@@ -519,11 +528,24 @@ test('concorrencia local e Supabase: troca de padrao invalida edicao antiga', as
   const fetchFalso = async (url, opcoes) => {
     const corpo = opcoes && opcoes.body ? JSON.parse(opcoes.body) : null;
     if (url.includes('/rpc/definir_modelo_padrao')) {
-      for (const linha of linhas.values()) {
-        const novo = linha.id === corpo.p_id;
-        if (linha.padrao !== novo) { linha.padrao = novo; linha.versao += 1; }
+      // Semantica corrigida da migracao sob indice unico parcial:
+      // primeiro limpa quem perde, depois marca o alvo. Se em algum
+      // passo houver dois padrao=true, simula o 23505 do banco real.
+      const alvo = linhas.get(corpo.p_id);
+      const conferirUnico = () => {
+        if (Array.from(linhas.values()).filter((l) => l.padrao).length > 1) {
+          throw new Error('23505 modelos_mensagens_um_padrao_por_usuario');
+        }
+      };
+      if (alvo && !alvo.padrao) {
+        for (const linha of linhas.values()) {
+          if (linha.id !== corpo.p_id && linha.padrao) {
+            linha.padrao = false; linha.versao += 1; conferirUnico();
+          }
+        }
+        alvo.padrao = true; alvo.versao += 1; conferirUnico();
       }
-      return responder(200, [linhas.get(corpo.p_id)]);
+      return responder(200, [alvo]);
     }
     if (url.includes('/rpc/atualizar_modelo_mensagem')) {
       const atual = linhas.get(corpo.p_id);
@@ -558,11 +580,39 @@ test('concorrencia local e Supabase: troca de padrao invalida edicao antiga', as
     cabecalho: 'Velho', padrao: true, padraoEsperado: true, versaoEsperada: 1
   }, opRpc), (e) => e.codigo === 'modelo_conflito_versao');
   assert.equal(linhas.get('mod_b').padrao, true, 'padrao nao revertido no Supabase');
+  // Ordem inversa B -> A: era a que falhava com 23505 no banco real
+  // quando um unico UPDATE alternava todas as linhas.
+  const deVolta = await modelos.definirPadrao('rpc', 'mod_a', opRpc);
+  assert.equal(deVolta.padrao, true);
+  assert.equal(deVolta.versao, 3, 'A perdeu (v2) e ganhou de volta (v3)');
+  assert.equal(linhas.get('mod_b').padrao, false);
+  assert.equal(linhas.get('mod_b').versao, 3, 'B ganhou (v2) e perdeu (v3)');
+  assert.equal(Array.from(linhas.values()).filter((l) => l.padrao).length, 1,
+    'exatamente um padrao apos B -> A');
+  // Alvo ja padrao: idempotente, nenhuma versao incrementa.
+  const deNovo = await modelos.definirPadrao('rpc', 'mod_a', opRpc);
+  assert.equal(deNovo.versao, 3);
+  assert.equal(linhas.get('mod_b').versao, 3);
   const migracao = fs.readFileSync(
     path.join(__dirname, '..', 'supabase-os001d-modelos-mensagens.sql'), 'utf8');
   assert.match(migracao, /p_padrao_esperado boolean/);
   assert.match(migracao, /padrao_final := coalesce\(p_padrao, atual\.padrao\)/);
   assert.match(migracao, /escolha_modelo jsonb/);
+  // Contrato SQL de definir_modelo_padrao: trava ordenada, limpa quem
+  // perde ANTES de marcar o alvo, sem UPDATE unico alternando todos.
+  const fnPadrao = migracao.slice(
+    migracao.indexOf('create function public.definir_modelo_padrao'),
+    migracao.indexOf('revoke all on function public.definir_modelo_padrao'));
+  assert.ok(!/set padrao = \(id = p_id\)/.test(fnPadrao),
+    'sem UPDATE unico alternando padrao (causa do 23505)');
+  const iTrava = fnPadrao.indexOf('order by id');
+  const iLimpa = fnPadrao.indexOf('set padrao = false');
+  const iMarca = fnPadrao.indexOf('set padrao = true');
+  assert.ok(iTrava >= 0 && iTrava < iLimpa && iLimpa < iMarca,
+    'trava ordenada -> limpa perdedor -> marca alvo');
+  assert.match(fnPadrao, /if not alvo\.padrao then/);
+  assert.match(migracao,
+    /grant execute on function public\.definir_modelo_padrao\(text, text\) to service_role/);
 });
 
 test('validacao central: bloqueia comercial/link disfarcado e preserva convite legitimo', async () => {
