@@ -1358,6 +1358,10 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       if (parte.itemId) info.itemId = parte.itemId;
       info.urlFinal = destino;
       if (destino === atual) break;
+      // Item/catalogo ja identificados no destino autorizado: nao
+      // baixar a pagina inteira so para confirmar redirect (latencia).
+      if ((info.itemId || info.catalogoId) &&
+          (/\/p\//i.test(destino) || /produto\.mercadolivre/i.test(destino))) break;
       atual = destino;
     }
     if (info.itemId === info.catalogoId) info.itemId = '';
@@ -1672,33 +1676,67 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         return null;
       })());
     }
-    // Deadline global: erro rapido seguro, nunca espera a tarefa lenta.
-    var resultados = await Promise.race([
-      Promise.allSettled(tarefas),
-      new Promise(function (resolve) {
-        setTimeout(function () { resolve(null); }, 30000);
-      })
-    ]);
-    if (!resultados) {
-      console.log('[ml-link-exato] deadline item=' + (info.itemId || '-') +
-        ' catalogo=' + (info.catalogoId || '-'));
-      return null;
-    }
-    resultados.forEach(function (r, i) {
-      console.log('[ml-link-exato] fonte=' + nomes[i] +
-        ' resultado=' + (r.status === 'fulfilled'
-          ? (r.value && Number(r.value.preco) > 0 ? 'achou' : 'vazio')
-          : 'erro:' + String((r.reason && (r.reason.codigo || r.reason.code)) ||
-              'sem-codigo').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48)) +
-        ' item=' + (info.itemId || '-') +
-        ' catalogo=' + (info.catalogoId || '-'));
+    // Primeiro sucesso comprovado vence: esperar TODAS as fontes
+    // descartava preco exato ja achado quando outra fonte travava
+    // ate o deadline (latencia >60s e erro sem preco). Log sanitizado
+    // por fonte com duracao, sem termo/cookie/etiqueta/segredo.
+    var inicioFontes = Date.now();
+    var resultados = await new Promise(function (resolve) {
+      var restantes = tarefas.length;
+      var coletados = new Array(tarefas.length);
+      var encerrado = false;
+      var timer = setTimeout(function () {
+        if (encerrado) return;
+        encerrado = true;
+        console.log('[ml-link-exato] deadline item=' + (info.itemId || '-') +
+          ' catalogo=' + (info.catalogoId || '-') +
+          ' ms=' + (Date.now() - inicioFontes));
+        resolve(null);
+      }, 20000);
+      if (!restantes) { clearTimeout(timer); resolve([]); return; }
+      tarefas.forEach(function (tarefa, i) {
+        Promise.resolve(tarefa).then(function (valor) {
+          coletados[i] = { status: 'fulfilled', value: valor };
+          console.log('[ml-link-exato] fonte=' + nomes[i] +
+            ' resultado=' + (valor && Number(valor.preco) > 0
+              ? 'achou' : 'vazio') +
+            ' ms=' + (Date.now() - inicioFontes) +
+            ' item=' + (info.itemId || '-') +
+            ' catalogo=' + (info.catalogoId || '-'));
+          if (!encerrado && valor && Number(valor.preco) > 0) {
+            encerrado = true;
+            clearTimeout(timer);
+            resolve(coletados);
+            return;
+          }
+        }, function (erro) {
+          coletados[i] = { status: 'rejected', reason: erro };
+          console.log('[ml-link-exato] fonte=' + nomes[i] +
+            ' resultado=erro:' +
+            String((erro && (erro.codigo || erro.code)) || 'sem-codigo')
+              .replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 48) +
+            ' ms=' + (Date.now() - inicioFontes) +
+            ' item=' + (info.itemId || '-') +
+            ' catalogo=' + (info.catalogoId || '-'));
+        }).then(function () {
+          restantes--;
+          if (!encerrado && restantes === 0) {
+            encerrado = true;
+            clearTimeout(timer);
+            resolve(coletados);
+          }
+        });
+      });
     });
+    if (!resultados) return null;
     for (var i = 0; i < resultados.length; i++) {
-      if (resultados[i].status === 'fulfilled' && resultados[i].value &&
-          Number(resultados[i].value.preco) > 0) return resultados[i].value;
+      if (resultados[i] && resultados[i].status === 'fulfilled' &&
+          resultados[i].value && Number(resultados[i].value.preco) > 0) {
+        return resultados[i].value;
+      }
     }
     var sessao = resultados.find(function (r) {
-      return r.status === 'rejected' && r.reason &&
+      return r && r.status === 'rejected' && r.reason &&
         /expirada ou bloqueada/i.test(String(r.reason.message || ''));
     });
     if (sessao) {
@@ -1709,7 +1747,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       throw erroSessao;
     }
     var verificacao = resultados.find(function (r) {
-      return r.status === 'rejected' && r.reason &&
+      return r && r.status === 'rejected' && r.reason &&
         r.reason.codigo === 'ML_VERIFICACAO_PAGINA';
     });
     if (verificacao) throw verificacao.reason;

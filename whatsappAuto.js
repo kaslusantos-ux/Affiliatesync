@@ -766,17 +766,20 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       oauthUsuario:usuarioOpcoes||o.usuario||o._usuario};
     var info={itemId:itemId,catalogoId:catalogoId};
     var termos=[itemId,catalogoId,snap.titulo||o.titulo||o.nome].filter(Boolean);
-    for(var i=0;i<termos.length;i++){
-      try{
-        var achados=await ml.buscarHubAfiliadosMl(termos[i],20,opcoesHub,fetch);
-        var candidato=ml.__candidatoHubTituloMlParaTeste(
-          achados,info,snap.titulo||o.titulo||o.nome||'');
-        if(candidato && Number(candidato.preco)>0){
-          candidato.linkAfiliado=link; candidato.link=link;
-          candidato.fontePreco='hub-ml-reconfirmacao';
-          return candidato;
-        }
-      }catch(e){ /* tenta proximo termo; pagina continua reserva */ }
+    // Termos Hub em paralelo (item/catalogo/titulo), ordem de
+    // preferencia preservada na escolha; identidade exata exigida.
+    var buscasHub=await Promise.allSettled(termos.map(function(termo){
+      return ml.buscarHubAfiliadosMl(termo,20,opcoesHub,fetch);
+    }));
+    for(var i=0;i<buscasHub.length;i++){
+      if(buscasHub[i].status!=='fulfilled')continue;
+      var candidato=ml.__candidatoHubTituloMlParaTeste(
+        buscasHub[i].value,info,snap.titulo||o.titulo||o.nome||'');
+      if(candidato && Number(candidato.preco)>0){
+        candidato.linkAfiliado=link; candidato.link=link;
+        candidato.fontePreco='hub-ml-reconfirmacao';
+        return candidato;
+      }
     }
     return null;
   }

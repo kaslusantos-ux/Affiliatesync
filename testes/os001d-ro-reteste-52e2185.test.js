@@ -65,8 +65,8 @@ test('historico exibicao: aliases, com/sem chave, aprovada x simulada, execucoes
     // simulada do mesmo item e evento legitimo distinto
     { em: t, tipo: 'simulacao', status: 'simulada', titulo: 'Kit Potes',
       usuario: 'lucas-barbara', aprovacaoId: 'a1', chaveEvento: 'simulacao:exec1' },
-    // segunda simulacao com execucao distinta tambem e legitima
-    { em: t, tipo: 'simulacao', status: 'simulada', titulo: 'Kit Potes',
+    // segunda simulacao legitima, fora da janela de duplicidade
+    { em: '2026-12-27T15:42:30.000Z', tipo: 'simulacao', status: 'simulada', titulo: 'Kit Potes',
       usuario: 'lucas-barbara', aprovacaoId: 'a1', chaveEvento: 'simulacao:exec2' },
     // duplicata so no local, sem chave, 30s depois da simulacao exec1
     { em: '2026-12-27T15:37:30.000Z', tipo: 'simulacao', status: 'simulada',
@@ -87,7 +87,7 @@ test('historico exibicao: aliases, com/sem chave, aprovada x simulada, execucoes
 test('mobile card: preco/meta na coluna larga e cache novo', () => {
   const css = ler('public/css/prototipo.css');
   assert.ok(css.includes('.product h3,.product .price-row,.product .meta{grid-column:2'));
-  assert.ok(ler('public/index.html').includes('os001d-integral-17'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-18'));
 });
 
 test('link ML exato usa OAuth exato ligado ao caminho central', async () => {

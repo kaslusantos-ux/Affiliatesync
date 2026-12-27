@@ -1091,6 +1091,13 @@
       throw new Error('Marque explicitamente o grupo de destino em Lotes antes de simular.');
     }
     var selecaoAnterior = E.fila.map(function (x) { return Boolean(x.selecionada); });
+    // Resultado/payload da simulacao individual moram no Laboratorio:
+    // navegar antes, com status visivel, nunca concluir em silencio
+    // na tela de Lotes.
+    A.ir('laboratorio');
+    E.labStatus = 'Simulando a oferta individual com reconfirmação operacional…';
+    E.labResultado = null;
+    A.render();
     try {
       E.fila.forEach(function (x, i) { x.selecionada = i === indice; });
       await simularFila();
@@ -1119,6 +1126,7 @@
     });
     E.labResultado = r;
     E.labStatus = r.mensagem || 'Simulação concluída.';
+    A.toast(E.labStatus);
     await A.atualizarOperacao();
     A.render();
   }
@@ -1519,11 +1527,16 @@
       abrirGerador(oferta, { link: '', status: 'Oferta simulada de homologação, sem link real.' });
     },
     'lab-simular-lote': async function () {
-      E.labStatus = 'Simulando lote completo…';
-      A.render();
-      E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', { execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) });
-      E.labStatus = E.labResultado.mensagem || 'Simulação concluída.';
-      A.render();
+      if (E.simulando) return;
+      E.simulando = true;
+      try {
+        E.labStatus = 'Simulando lote completo…';
+        A.render();
+        E.labResultado = await A.api('/api/homologacao/simular-lote', 'POST', { execucaoId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : String(Date.now()) });
+        E.labStatus = E.labResultado.mensagem || 'Simulação concluída.';
+        A.toast(E.labStatus);
+        A.render();
+      } finally { E.simulando = false; }
     },
     'lab-simular-fila': function () { return simularFila(); }
   });

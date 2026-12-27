@@ -227,6 +227,8 @@
   var acoes = {};
   var limpezasEstadoLocal = [];
   var toastTimer = null;
+  var ultimoToast = { texto: '', em: 0 };
+  var ultimaNotificacao = { texto: '', em: 0 };
   var modalAtual = null;
 
   function registrarPagina(nome, fn) { paginas[nome] = fn; }
@@ -239,6 +241,9 @@
     Object.assign(acoes, mapa);
   }
   function toast(texto) {
+    var agora = Date.now();
+    if (ultimoToast.texto === String(texto) && agora - ultimoToast.em < 5000) return;
+    ultimoToast = { texto: String(texto), em: agora };
     var el = document.getElementById('toast');
     if (!el) return;
     el.textContent = texto;
@@ -247,6 +252,10 @@
     toastTimer = setTimeout(function () { el.style.display = 'none'; }, 3200);
   }
   function notificar(texto) {
+    var agora = Date.now();
+    if (ultimaNotificacao.texto === String(texto) &&
+        agora - ultimaNotificacao.em < 5000) return;
+    ultimaNotificacao = { texto: String(texto), em: agora };
     estado.notificacoes.unshift({
       texto: String(texto), em: new Date().toISOString(), lida: false
     });

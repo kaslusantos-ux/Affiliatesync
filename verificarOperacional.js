@@ -34,6 +34,7 @@ function snapshotAtualShopee(oferta, resultado) {
   return motor.normalizarOferta(atual);
 }
 
+const cacheReconfirmacaoSimulacao = new Map();
 function criarVerificadorOperacional(deps) {
   const d = deps || {};
   const verificarShopee = d.verificarShopee;
@@ -49,6 +50,22 @@ function criarVerificadorOperacional(deps) {
         motivo: 'Usuario nao identificado; sem fallback de conta.' };
     }
     if (envioSeguro.urlMlAutorizada(link)) {
+      // Cache curto SOMENTE simulacao homologacao (individual -> lote
+      // em seguida): mesma conta/aprovacao/link/identidade/preco.
+      // Envio real nunca usa cache; reconfirma sempre.
+      const chaveCache = oferta.__simulacaoHomologacao === true && snap
+        ? [usuario, oferta.aprovacaoId || '', link,
+            snap.anuncioId || '', snap.catalogoId || '',
+            snap.precoCentavos || '', snap.precoOriginalCentavos || '']
+            .join('|') : '';
+      if (chaveCache) {
+        const hit = cacheReconfirmacaoSimulacao.get(chaveCache);
+        if (hit && hit.expiraEm > Date.now()) {
+          return { ok: true, codigo: 'ml_reconfirmado',
+            snapshotAtual: JSON.parse(JSON.stringify(hit.snapshotAtual)) };
+        }
+        if (hit) cacheReconfirmacaoSimulacao.delete(chaveCache);
+      }
       try {
         const rec = await reconfirmarMl(oferta, usuario);
         const atualMl = rec && rec.__snapshotReconfirmado;
@@ -56,6 +73,9 @@ function criarVerificadorOperacional(deps) {
           return { ok: false, codigo: 'reconfirmacao_sem_evidencia',
             motivo: 'Reconfirmacao ML sem dados comparaveis; oferta nao enviada.' };
         }
+        if (chaveCache) cacheReconfirmacaoSimulacao.set(chaveCache, {
+          expiraEm: Date.now() + 45000,
+          snapshotAtual: JSON.parse(JSON.stringify(atualMl)) });
         return { ok: true, codigo: 'ml_reconfirmado', snapshotAtual: atualMl };
       } catch (e) {
         return { ok: false, codigo: e.codigo || 'preco_nao_confirmado',

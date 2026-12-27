@@ -47,7 +47,7 @@ test('reconfirmacao Hub exato e UI contratos',()=>{
  const css=ler('public/css/prototipo.css');
  assert.ok(css.includes('.price,.queue-card .price{white-space:nowrap}'));
  assert.ok(css.includes('.tabs{overflow-x:visible}'));
- assert.ok(ler('public/index.html').includes('os001d-integral-17'));
+ assert.ok(ler('public/index.html').includes('os001d-integral-18'));
 });
 
 test('links exatos: verificacao go, registro par, Shopee deep/next', async () => {

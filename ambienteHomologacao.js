@@ -178,6 +178,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     delete mesclada.p; delete mesclada.oferta;
     if (!mesclada.titulo && base.productName) mesclada.titulo = base.productName;
     mesclada.__mensagemAnterior = (o && o.msg) || base.msg || null;
+    mesclada.__simulacaoHomologacao = true;
     return mesclada;
   });
   const itens = lista.map((o, i) => ({ id: 'simulacao-fila:' + i + ':' + String(o.id || o.itemId || o.link || o.titulo || i), oferta: o }));
@@ -189,10 +190,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     async contador() { return 0; },
     async incrementarContador() { return 0; }
   };
-  const saida = await loteEstado.processarLote({
-    itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
-    aguardar: async () => {},
-    antesDeEnviar: async (item) => {
+  const prepararAutorizacao = async (item) => {
       if (ehOfertaSimulada(item.oferta)) {
         return Number(item.oferta.preco || item.oferta.price) > 0
           ? { ok: true }
@@ -243,8 +241,54 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       });
       if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
       item.oferta.__mensagemAutorizada = aut.mensagem;
-      return { ok: true };
-    },
+      return { ok: true, mensagemAutorizada: aut.mensagem };
+    };
+  // Reconfirmacao em paralelo (concorrencia 3) SOMENTE na simulacao:
+  // autorizarEnvio simulado nao reserva nem transporta; identidade,
+  // titularidade e comparacao sao as mesmas, item a item. Transporte
+  // simulado continua sequencial e na ordem aprovada. Duplicata da
+  // mesma aprovacao/link/mensagem na mesma execucao reaproveita a
+  // reconfirmacao ja feita (cache da execucao, nao prova antiga).
+  const cachePreparacao = new Map();
+  const prepararComCache = (item) => {
+    const o = item.oferta || {};
+    const snap = o.precoSnapshot || {};
+    const chave = [o.aprovacaoId || '', snap.linkAfiliado || o.linkAfiliado || '',
+      snap.anuncioId || o.itemId || '', snap.precoCentavos || '',
+      String(o.mensagemAprovada || '').length].join('|');
+    if (!o.aprovacaoId) return prepararAutorizacao(item);
+    if (!cachePreparacao.has(chave)) {
+      cachePreparacao.set(chave, prepararAutorizacao(item));
+    }
+    return cachePreparacao.get(chave).then((r) => {
+      if (r && r.ok && r.mensagemAutorizada) {
+        item.oferta.__mensagemAutorizada = r.mensagemAutorizada;
+      }
+      return r;
+    });
+  };
+  const preparadas = new Map();
+  {
+    let proximo = 0;
+    const trabalhadores = Array.from(
+      { length: Math.min(3, itens.length) }, async () => {
+        while (proximo < itens.length) {
+          const item = itens[proximo++];
+          try { preparadas.set(item.id, await prepararComCache(item)); }
+          catch (e) {
+            preparadas.set(item.id, { ok: false,
+              codigo: (e && e.codigo) || 'autorizacao_falhou',
+              motivo: String((e && e.message) || e) });
+          }
+        }
+      });
+    await Promise.all(trabalhadores);
+  }
+  const saida = await loteEstado.processarLote({
+    itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
+    aguardar: async () => {},
+    antesDeEnviar: async (item) => preparadas.get(item.id) ||
+      prepararComCache(item),
     enviar: async (item) => {
       const copia = Object.assign({}, item.oferta);
       if (!ehOfertaSimulada(copia)) {

@@ -110,7 +110,8 @@ function deduplicarEventos(eventos) {
 // com identidade forte disjunta nunca colapsam no fuzzy legado.
 function deduplicarExibicao(itens) {
   const norm = (v) => String(v == null ? '' : v).trim().toLowerCase()
-    .replace(/\s+/g, ' ');
+    .replace(/\s*[-–—|]\s*r\$\s*[\d.]+(?:,\d{2})?\s*$/i, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
   const aliasesDe = (e) => [e.chaveEvento, e.eventoId, e.id,
     e.chave_idempotencia].filter(Boolean).map(String);
   const vistosAlias = new Set();
@@ -130,7 +131,11 @@ function deduplicarExibicao(itens) {
       forte: aliases.length > 0
     };
     const dup = mantidos.some((l) => {
-      if (l.forte && item.forte) return false;
+      // Identidade forte disjunta nao prova execucao distinta quando
+      // o mesmo evento foi registrado por duas rotas (local/Supabase,
+      // retry, duplo toque) com UUID/chave diferentes: a semantica
+      // completa dentro da janela curta e duplicata de EXIBICAO.
+      // Registros originais de auditoria nunca sao apagados.
       if (l.status !== item.status) return false;
       if (l.tipo && item.tipo && l.tipo !== item.tipo) return false;
       if (l.usuario && item.usuario && l.usuario !== item.usuario) return false;
@@ -138,7 +143,7 @@ function deduplicarExibicao(itens) {
       if (l.aprovacaoId && item.aprovacaoId &&
           l.aprovacaoId !== item.aprovacaoId) return false;
       if (l.grupo && item.grupo && l.grupo !== item.grupo) return false;
-      if (l.motivo && item.motivo && l.motivo !== item.motivo) return false;
+      if (l.motivo !== item.motivo) return false;
       // Aprovacao registrada e unica por aprovacaoId+usuario, sem janela.
       if (item.status === 'aprovada' && item.aprovacaoId &&
           l.aprovacaoId === item.aprovacaoId) return true;
