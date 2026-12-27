@@ -330,24 +330,68 @@
   function nomeConta() {
     return estado.conta ? (estado.conta.nome || estado.conta.login || 'Minha conta') : 'Minha conta';
   }
-  var preferenciasDispositivo = {
-    affiliatesyncTema: true, affiliatesyncTipografia: true,
-    affiliatesyncTamanhoFonte: true
+  /* Aparencia e preferencia da conta autenticada neste aparelho.
+     Chave legada sem dono nunca e lida nem atribuida a quem
+     entrar depois: fica preservada e inacessivel. */
+  var basesAparencia = {
+    affiliatesyncTema: 'tema', affiliatesyncTipografia: 'fonte',
+    affiliatesyncTamanhoFonte: 'tamanho'
   };
   function chavePreferencia(base) {
     var login = loginConta();
     if (login) return base + ':' + encodeURIComponent(login);
-    return preferenciasDispositivo[base] ? base : null;
+    return null;
   }
   function lerPreferencia(base, padrao) {
     var chave = chavePreferencia(base);
-    var v = chave ? localStorage.getItem(chave) : null;
-    return v == null ? padrao : v;
+    if (!chave) return padrao;
+    try {
+      var v = localStorage.getItem(chave);
+      return v == null ? padrao : v;
+    } catch (e) { return padrao; }
   }
   function gravarPreferencia(base, valor) {
     var chave = chavePreferencia(base);
-    if (!chave) return;
-    try { localStorage.setItem(chave, valor); } catch (e) {}
+    if (!chave) return false;
+    try {
+      localStorage.setItem(chave, valor);
+      return localStorage.getItem(chave) === String(valor);
+    } catch (e) { return false; }
+  }
+  /* Persiste (com leitura de volta) ANTES de aplicar. Se a
+     gravacao falhar, nada e aplicado, o estado anterior e
+     restaurado e o erro sobe para a tela avisar sem fingir
+     sucesso. */
+  function definirAparencia(parcial) {
+    parcial = parcial || {};
+    var validos = {
+      tema: ['neon', 'black', 'white'],
+      fonte: ['original', 'inter', 'roboto'],
+      tamanho: ['normal', 'grande']
+    };
+    var bases = {
+      tema: 'affiliatesyncTema', fonte: 'affiliatesyncTipografia',
+      tamanho: 'affiliatesyncTamanhoFonte'
+    };
+    var anterior = estado.aparencia || aplicarAparencia();
+    var gravadas = [];
+    for (var campo in bases) {
+      if (parcial[campo] == null) continue;
+      if (!validos[campo].includes(parcial[campo])) {
+        throw new Error('Opção de aparência inválida.');
+      }
+      if (!gravarPreferencia(bases[campo], parcial[campo])) {
+        gravadas.forEach(function (g) {
+          gravarPreferencia(bases[g], anterior[g]);
+        });
+        aplicarAparencia();
+        throw new Error('Não foi possível salvar a preferência ' +
+          'neste aparelho. Nada foi alterado; confira o espaço ' +
+          'do navegador e tente novamente.');
+      }
+      gravadas.push(campo);
+    }
+    return aplicarAparencia();
   }
   function aplicarAparencia() {
     var tema = lerPreferencia('affiliatesyncTema', 'neon');
@@ -498,8 +542,9 @@
     }
     return '<nav class="bottom" aria-label="Navegação do celular">' +
       item('inicio', 'Início') + item('garimpo', 'Garimpo') +
-      '<button type="button" class="add" data-action="nova-oferta" ' +
-      'aria-label="Nova oferta">＋</button>' +
+      '<button type="button" class="add" data-action="acesso-rapido" ' +
+      'aria-haspopup="dialog" ' +
+      'aria-label="Garimpo rápido: palavra-chave, link ou loja">＋</button>' +
       item('lotes', 'Lotes') + item('mais', 'Mais') + '</nav>';
   }
   function paginaMais() {
@@ -926,18 +971,24 @@
     if (acao === 'sair') {
       limparEstadoOperacional();
       estado.conta = null;
+      aplicarAparencia();
       fecharModal();
       window.location.href = '/logout';
       return;
     }
     if (acao === 'recarregar') { carregarTudo(); return; }
     if (acoes[acao]) {
-      var resultado = acoes[acao](btn, e);
-      if (resultado && resultado.catch) {
-        resultado.catch(function (erro) {
-          aviso('Não foi possível concluir', erro.message ||
-            'Tente novamente em instantes.');
-        });
+      try {
+        var resultado = acoes[acao](btn, e);
+        if (resultado && resultado.catch) {
+          resultado.catch(function (erro) {
+            aviso('Não foi possível concluir', erro.message ||
+              'Tente novamente em instantes.');
+          });
+        }
+      } catch (erro) {
+        aviso('Não foi possível concluir', erro.message ||
+          'Tente novamente em instantes.');
       }
     }
   });
@@ -946,9 +997,14 @@
     if (!campo) return;
     var fn = acoes['change:' + campo.dataset.change];
     if (fn) {
-      var resultado = fn(campo, e);
-      if (resultado && resultado.catch) {
-        resultado.catch(function (erro) { aviso('Não foi possível concluir', erro.message); });
+      try {
+        var resultado = fn(campo, e);
+        if (resultado && resultado.catch) {
+          resultado.catch(function (erro) { aviso('Não foi possível concluir', erro.message); });
+        }
+      } catch (erro) {
+        aviso('Não foi possível concluir', erro.message ||
+          'Tente novamente em instantes.');
       }
     }
   });
@@ -991,6 +1047,7 @@
     dataCurta: dataCurta, ehAdmin: ehAdmin, loginConta: loginConta,
     nomeConta: nomeConta, lerPreferencia: lerPreferencia,
     gravarPreferencia: gravarPreferencia, aplicarAparencia: aplicarAparencia,
+    definirAparencia: definirAparencia,
     persistirFila: persistirFila, salvarFilaAgora: salvarFilaAgora,
     salvarFilaLocal: salvarFilaLocal, invalidarRevisao: invalidarRevisao,
     aplicarEscolhaModelo: aplicarEscolhaModelo, gruposReais: gruposReais,

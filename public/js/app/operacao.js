@@ -165,7 +165,7 @@
     var atividade = (E.log || []).slice(0, 5);
     return A.cabecalhoPagina('Olá, ' + A.nomeConta().split(' ')[0],
       data.charAt(0).toUpperCase() + data.slice(1) + ' · visão da operação',
-      '<button type="button" class="btn primary" data-action="nova-oferta">＋ Nova oferta</button>') +
+      '<button type="button" class="btn primary" data-action="acesso-rapido" aria-haspopup="dialog">＋ Nova oferta</button>') +
       '<section class="card hero"><div><h2>Seu próximo lote começa aqui.</h2>' +
       '<p class="muted">Garimpe, revise e envie ofertas com controle de cada etapa.</p>' +
       '<div class="row"><button type="button" class="btn primary" data-go="garimpo">⌕ Garimpar ofertas</button>' +
@@ -471,6 +471,44 @@
       return Object.assign({}, exato, { marketplace: 'shopee', plataforma: 'shopee' });
     }
     throw new Error('Esse link não é da Shopee nem do Mercado Livre. Para Amazon, use a busca do Garimpo.');
+  }
+  /* Acesso rapido (+): apenas leva aos controles que ja existem
+     no Garimpo (palavra-chave, link e loja). Nenhuma busca nova
+     ou fluxo paralelo e criado aqui. */
+  function abrirAcessoRapido() {
+    var opcoes = [
+      ['termo', '⌕', 'Garimpar por palavra-chave',
+        'Digite o produto e busque nas plataformas.'],
+      ['link', '↗', 'Garimpar pelo link',
+        'Cole o link exato da Shopee ou do Mercado Livre.'],
+      ['loja', '▱', 'Garimpar pela loja',
+        'Busque produtos pelo nome da loja na Shopee.']
+    ];
+    A.abrirModal('Garimpo rápido',
+      '<div class="sheet-list">' + opcoes.map(function (o) {
+        return '<button type="button" data-action="garimpo-rapido" ' +
+          'data-valor="' + o[0] + '"><span class="ico" ' +
+          'aria-hidden="true">' + o[1] + '</span><span><strong>' +
+          o[2] + '</strong><br><span class="muted">' + o[3] +
+          '</span></span></button>';
+      }).join('') + '</div>',
+      { acoes: '<button type="button" class="btn secondary" ' +
+        'data-action="fechar-modal">Cancelar</button>' });
+  }
+  function irParaControleGarimpo(modo) {
+    var ids = { termo: 'garimpo-termo', link: 'garimpo-link',
+      loja: 'garimpo-loja' };
+    E.garTab = 'descobrir';
+    A.fecharModal();
+    A.ir('garimpo');
+    var campo = document.getElementById(ids[modo] || ids.termo);
+    if (campo) {
+      if (campo.scrollIntoView) {
+        campo.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }
+      campo.focus();
+      if (campo.select) campo.select();
+    }
   }
   function abrirGerador(produto) {
     E.geradorProduto = produto || null;
@@ -927,6 +965,8 @@
   A.registrarAcoes({
     'atualizar-operacao': function () { return A.atualizarOperacao(); },
     'nova-oferta': function () { E.geradorStatus = ''; abrirGerador(null); },
+    'acesso-rapido': function () { abrirAcessoRapido(); },
+    'garimpo-rapido': function (btn) { irParaControleGarimpo(btn.dataset.valor); },
     'garimpo-aba': function (btn) { E.garTab = btn.dataset.valor; A.render(); },
     'lotes-aba': function (btn) { E.lotTab = btn.dataset.valor; A.render(); },
     'garimpo-mercado': function (btn) {

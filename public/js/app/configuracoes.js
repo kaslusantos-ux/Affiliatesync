@@ -359,17 +359,24 @@
     'limpar-estado-local': function () { modeloEditando = null; },
     'config-secao': function (btn) { E.configSecao = btn.dataset.valor; A.render(); },
     'tema': function (btn) {
-      E.aparencia.tema = btn.dataset.valor;
-      A.aplicarAparencia();
+      A.definirAparencia({ tema: btn.dataset.valor });
       A.render();
     },
     'change:fonte': function (campo) {
-      E.aparencia.fonte = campo.value;
-      A.aplicarAparencia();
+      try {
+        A.definirAparencia({ fonte: campo.value });
+      } catch (e) {
+        campo.value = E.aparencia.fonte;
+        throw e;
+      }
     },
     'change:tamanho': function (campo) {
-      E.aparencia.tamanho = campo.value;
-      A.aplicarAparencia();
+      try {
+        A.definirAparencia({ tamanho: campo.value });
+      } catch (e) {
+        campo.value = E.aparencia.tamanho;
+        throw e;
+      }
     },
     'conta-convidar': async function (btn) {
       var ok = await A.confirmar('Gerar convite?',
