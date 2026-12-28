@@ -644,11 +644,19 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
   }
   const identidadeInicial = identidadeShopeeDaUrl(url);
   if (identidadeInicial) {
+    // Slug do anuncio vira termo de apoio para a busca exata (a API
+    // itemId as vezes volta vazia); identidade continua shop/item.
+    let termoBusca = '';
+    try {
+      const caminho = decodeURIComponent(new URL(url).pathname);
+      const mSlug = caminho.match(/\/([^/]+)-i\.\d+\.\d+/);
+      if (mSlug) termoBusca = mSlug[1].replace(/[-_]+/g, ' ').trim().slice(0, 120);
+    } catch (e) { termoBusca = ''; }
     return {
       finalUrl: url, urlsVisitadas: [url],
       shopId: identidadeInicial.shopId, itemId: identidadeInicial.itemId,
       titularidadeComprovada: false, linkAfiliado: null,
-      fonteIdentidade: 'url-colada'
+      fonteIdentidade: 'url-colada', termoBusca
     };
   }
   const buscar = op.fetchFn || op.fetch ||

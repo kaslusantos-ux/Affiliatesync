@@ -154,13 +154,13 @@ test('productOfferV2 exato: erro GraphQL roda variacao, nao repete a mesma', asy
   } finally { m.restaurar(); }
 });
 
-test('productOfferV2 exato vazio em todas: codigo registrado, 3 formas', async () => {
+test('productOfferV2 exato vazio em todas: codigo registrado, formas exatas/loja', async () => {
   const m = mockShopee([vazio, vazio, vazio]);
   try {
     const r = await shopee.buscarOfertasShopee(
       { credenciais: cred, itemId: 222, shopId: 111, limit: 5 });
     assert.equal(r.codigoExato, 'produto_exato_sem_oferta_afiliada');
-    assert.equal(m.queries.length, 3);
+    assert.equal(m.queries.length, 6);
     for (const q of m.queries) assert.doesNotMatch(q, /keyword:|sortType: 1/, q);
   } finally { m.restaurar(); }
 });

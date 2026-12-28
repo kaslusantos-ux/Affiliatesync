@@ -216,14 +216,16 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       const listQ = 'listType' in f ? f.listType : listType;
       const sortQ = 'sortType' in f ? f.sortType : sortType;
       const keywordQ = 'keyword' in f ? f.keyword : keyword;
+      const pageQ = 'page' in f ? f.page : page;
+      const limitQ = 'limit' in f ? f.limit : limit;
       return `
       query {
         productOfferV2(
         ${keywordQ && keywordQ.trim() ? 'keyword: ' + JSON.stringify(keywordQ) : ''}
         ${itemQ ? 'itemId: ' + Number(itemQ) : ''}
         ${shopQ ? 'shopId: ' + Number(shopQ) : ''}
-          page: ${page}
-          limit: ${limit}
+          page: ${pageQ}
+          limit: ${limitQ}
         ${sortQ != null ? 'sortType: ' + sortQ : ''}
         ${listQ != null ? 'listType: ' + listQ : ''}
         ) {
@@ -256,8 +258,17 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     // variacoes de forma mantendo itemId exato — antes o erro
     // repetia a mesma consulta 3x e a variacao nunca rodava.
     // Servidor filtra shopId/itemId de novo; semelhante nao entra.
-    const temExato = (r) => nodesDe(r).some(
-      (n) => String(n && n.itemId) === String(itemId));
+    const noExato = (r) => nodesDe(r).find((n) =>
+      String(n && n.itemId) === String(itemId) &&
+      (!shopId || String(n && n.shopId) === String(shopId)));
+    const temExato = (r) => Boolean(noExato(r));
+    const soExato = (r) => {
+      const no = noExato(r);
+      if (no && r.dados && r.dados.data && r.dados.data.productOfferV2) {
+        r.dados.data.productOfferV2.nodes = [no];
+      }
+      return r;
+    };
     const tecnicoDe = (r) => sanitizarCodigoTecnicoShopee(
       r && r.dados && Array.isArray(r.dados.errors) && r.dados.errors[0] &&
       r.dados.errors[0].extensions && r.dados.errors[0].extensions.code);
@@ -268,10 +279,23 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       return http === 401 || http === 403 ||
         /assinatura|signature|credential|unauthorized|forbidden/i.test(texto);
     };
+    // A API exata as vezes volta vazia para anuncio que a busca por
+    // palavra/loja devolve (links product/slug do reteste). O slug
+    // vira keyword de apoio e a loja e paginada, mas so o par
+    // itemId+shopId exato e aceito/devolvido; semelhante e descartado.
+    const termoExato = String(keyword || '').trim().slice(0, 120);
     const formas = [
-      { rotulo: 'item-shop-minima', forma: { keyword: '', sortType: null, listType: null } },
-      { rotulo: 'item-minima', forma: { keyword: '', shopId: null, sortType: null, listType: null } },
-      { rotulo: 'item-shop-sort2-list0', forma: { keyword: '', sortType: 2, listType: 0 } }
+      ...(termoExato ? [
+        { rotulo: 'item-shop-keyword', forma: { keyword: termoExato, sortType: 2, listType: 0, limit: 50 } },
+        { rotulo: 'shop-keyword', forma: { keyword: termoExato, itemId: null, sortType: 2, listType: 0, limit: 50 } }
+      ] : []),
+      { rotulo: 'item-shop-minima', forma: { keyword: '', sortType: null, listType: null, limit: 50 } },
+      { rotulo: 'item-minima', forma: { keyword: '', shopId: null, sortType: null, listType: null, limit: 50 } },
+      { rotulo: 'item-shop-sort2-list0', forma: { keyword: '', sortType: 2, listType: 0, limit: 50 } },
+      ...(shopId ? [1, 2, 3].map((paginaLoja) => ({
+        rotulo: 'shop-pagina-' + paginaLoja,
+        forma: { keyword: termoExato, itemId: null, sortType: 2, listType: 0, limit: 50, page: paginaLoja }
+      })) : [])
     ];
     let resultado = null;
     for (let i = 0; i < formas.length; i++) {
@@ -283,7 +307,7 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
         ' http=' + (Number(alt.httpStatus) || 0) +
         ' nodes=' + nodesDe(alt).length +
         ' tecnico=' + (tecnicoDe(alt) || '-'));
-      if (temExato(alt)) return alt;
+      if (temExato(alt)) return soExato(alt);
       if (!resultado) resultado = alt;
       if (erroAutenticacao(alt)) break;
     }

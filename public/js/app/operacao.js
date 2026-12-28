@@ -596,6 +596,7 @@
       }
       var r = await A.api('/api/shopee/buscar?itemId=' +
         encodeURIComponent(resolvido.itemId) +
+        (resolvido.termoBusca ? '&q=' + encodeURIComponent(resolvido.termoBusca) : '') +
         (resolvido.shopId ? '&shopId=' + encodeURIComponent(resolvido.shopId) : '') +
         '&limit=5');
       var nodes = r.produtos || r.nodes ||
