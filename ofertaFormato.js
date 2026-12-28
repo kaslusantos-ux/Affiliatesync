@@ -111,18 +111,14 @@ function formatarMensagemOferta(texto, opcoes) {
   }
   const ehMl = op.ehMl || /meli\.la|mercadolivre/i.test(link || '');
   if (ehMl && !oferta.marketplace && !oferta.plataforma) oferta.marketplace = 'mercadolivre';
-  if (oferta.precoAntigo == null && oferta.precoOriginal == null && analise.deCentavos != null) {
-    oferta.precoAntigo = analise.deCentavos / 100;
-    // De vindo do texto aprovado: ML comprovado pelo anuncio exato;
-    // Shopee somente com prova explicita nos campos da oferta.
-    if (ehMl) oferta.deComprovado = true;
-  }
+  // De vindo do texto nunca vira prova estruturada: somente campo
+  // estruturado com fonte conhecida do mesmo anuncio (motor) exibe De.
   // Percentual de texto antigo nao vira oficial: sem campo comprovado,
   // o motor calcula com floor a partir de De/Por estruturados.
-  if (!temPrecoEstruturado && !oferta.condicaoPagamento && analise.condicaoPix) {
-    oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
-      precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo,
-      parcelas: analise.parcelas };
+  if (!oferta.condicaoPagamento && analise.condicaoPix) {
+    // Pix so no texto: condicao indeterminada bloqueia, nunca vira
+    // condicao comprovada nem preco incondicional.
+    oferta.condicaoIndeterminada = true;
   }
   oferta.linkAfiliado = link || oferta.linkAfiliado;
   if (!Array.isArray(oferta.extras)) oferta.extras = analise.extras;
@@ -181,18 +177,14 @@ function aplicarFormatoOferta(oferta) {
       baseSnap.precoMin = analiseFinal.aPartirDeCentavos / 100;
       baseSnap.precoMax = (analiseFinal.aPartirDeCentavos + 1) / 100;
       baseSnap.preco = analiseFinal.aPartirDeCentavos / 100;
-    } else if (analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
+    } else if (!temPreco && analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
       baseSnap.preco = analiseFinal.porCentavos / 100;
       delete baseSnap.precoCentavos;
     }
-    if (baseSnap.precoAntigo == null && baseSnap.precoOriginal == null && analiseFinal.deCentavos != null) {
-      baseSnap.precoAntigo = analiseFinal.deCentavos / 100;
-      if (/meli\.la|mercadolivre/i.test(link || '')) baseSnap.deComprovado = true;
-    }
+    // De/Pix do texto nao sao prova: De so estruturado com fonte do
+    // mesmo anuncio; Pix so no texto bloqueia como indeterminado.
     if (!baseSnap.condicaoPagamento && analiseFinal.condicaoPix) {
-      baseSnap.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
-        precoAlternativo: analiseFinal.alternativoCentavos != null ? analiseFinal.alternativoCentavos / 100 : baseSnap.precoAlternativo,
-        parcelas: analiseFinal.parcelas };
+      baseSnap.condicaoIndeterminada = true;
     }
     if (!Array.isArray(baseSnap.extras)) baseSnap.extras = analiseFinal.extras;
     oferta.precoSnapshot = motor.normalizarOferta(baseSnap);

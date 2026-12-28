@@ -99,7 +99,12 @@ function evidenciaAtualDoNode(node) {
     shopName: node.shopName || null,
     priceMin: parsePreco(node.priceMin) || parsePreco(node.price),
     priceMax: parsePreco(node.priceMax) || parsePreco(node.priceMin) || parsePreco(node.price),
+    price: parsePreco(node.price),
     priceDiscountRate: node.priceDiscountRate != null ? Number(node.priceDiscountRate) : null,
+    priceBeforeDiscount: parsePreco(node.priceBeforeDiscount),
+    priceMinBeforeDiscount: parsePreco(node.priceMinBeforeDiscount),
+    priceMaxBeforeDiscount: parsePreco(node.priceMaxBeforeDiscount),
+    originalPrice: parsePreco(node.originalPrice),
     imageUrl: node.imageUrl || null
   };
 }

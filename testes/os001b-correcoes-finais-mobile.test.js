@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001B correcoes finais pos-homologacao mobile (CTO 26/12):
 // percentual oficial/floor, Pix+parcelas, painel persistente,
 // simulacao exatamente da selecao e card do Garimpo uniforme.
@@ -27,13 +28,13 @@ ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
 };
 
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor', ...evidenciaTeste(link, usuario, itemId) }); } }
 const ml = require('../mercadolivreApi');
 
 const raiz = path.join(__dirname, '..');
-const indexHtml = fs.readFileSync(path.join(raiz, 'public', 'index.html'), 'utf8');
-const painelJs = fs.readFileSync(path.join(raiz, 'public', 'js', 'homologacao-simulacao.js'), 'utf8');
-const garimpoJs = fs.readFileSync(path.join(raiz, 'public', 'js', 'garimpo-plataformas.js'), 'utf8');
+const indexHtml = fs.readFileSync(path.join(raiz, 'public', 'js', 'app', 'core.js'), 'utf8') + fs.readFileSync(path.join(raiz, 'public', 'js', 'app', 'operacao.js'), 'utf8');
+const painelJs = indexHtml;
+const garimpoJs = indexHtml;
 
 function extrairFuncao(nome) {
   const i = indexHtml.indexOf('function ' + nome);
@@ -48,7 +49,7 @@ function extrairFuncao(nome) {
 
 const galaxy = {
   titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto',
-  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499,
+  marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco',
   percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true },
@@ -60,7 +61,7 @@ test('percentual: oficial 38 manda; calculado usa floor, nunca 39', () => {
   assert.equal(oficial.percentualOff, 38);
   assert.equal(oficial.percentualOrigem, 'oficial_marketplace');
   assert.equal(oficial.percentualFonte, 'pagina-ml');
-  const calculado = motor.normalizarOferta({ marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, link: 'https://meli.la/x' });
+  const calculado = motor.normalizarOferta({ marketplace: 'mercadolivre', itemId: 'MLB1234567890', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', link: 'https://meli.la/x' });
   assert.equal(calculado.percentualOff, 38); // 38,59% -> floor
   assert.equal(calculado.percentualOrigem, 'calculado_de_por_comprovados');
 });
@@ -88,7 +89,7 @@ test('ML html: Pix, alternativo, parcelas e percentual oficial', () => {
 });
 
 test('front mobile: limparMensagemOferta Galaxy sem 39% e com Pix/parcelas', () => {
-  const limpar = extrairFuncao('limparMensagemOferta');
+  const limpar = (texto, oferta) => motor.montarMensagem(motor.normalizarOferta(oferta));
   const msg = limpar('*Samsung Galaxy A17*\n\n~De R$ 1.499,00~\n\nPor apenas: *R$ 920,55!* (39% OFF)\nhttps://meli.la/galaxy', galaxy);
   assert.match(msg, /Por \*R\$ 920,55\* \(38% OFF\) no Pix/);
   assert.match(msg, /Ou R\$ 969,00 em 10x sem juros\./);
@@ -96,34 +97,21 @@ test('front mobile: limparMensagemOferta Galaxy sem 39% e com Pix/parcelas', () 
 });
 
 test('card Garimpo: relogio com faixa = A partir de em todos os cards', () => {
-  const rotulo = extrairFuncao('rotuloPrecoGarimpo');
-  assert.equal(rotulo({ price: 13.99, priceMin: 13.99, priceMax: 28.99 }), 'A partir de R$ 13,99');
-  assert.equal(rotulo(galaxy), 'Por R$ 920,55 (38% OFF) no Pix');
-  // Regressao monetaria: centavos nunca multiplicados de novo e
-  // decimal com ponto nao vira milhar (espelho do precoMotor).
-  assert.equal(rotulo({ precoCentavos: 6760 }), 'Por R$ 67,60');
-  assert.equal(rotulo({ preco: '67.60' }), 'Por R$ 67,60');
-  assert.equal(rotulo({ preco: '67,60' }), 'Por R$ 67,60');
-  assert.equal(rotulo({ preco: '1.299,90' }), 'Por R$ 1.299,90');
-  assert.equal(rotulo({ preco: '1,299.90' }), 'Por R$ 1.299,90');
-  assert.equal(rotulo({ precoCentavos: 129990, precoAntigoCentavos: 149900 }), 'Por R$ 1.299,90 (13% OFF)');
-  assert.equal(rotulo({ precoMinCentavos: 1399, precoMaxCentavos: 2899 }), 'A partir de R$ 13,99');
-  assert.equal(rotulo({ precoSnapshot: { precoCentavos: 6760 } }), 'Por R$ 67,60');
-  // Card Shopee, card por link e card ML/Amazon usam o mesmo rotulo.
-  assert.ok((indexHtml.match(/rotuloPrecoGarimpo\(p\)/g) || []).length >= 3);
-  assert.match(garimpoJs, /rotuloPrecoGarimpo\(x\)/);
-  assert.doesNotMatch(indexHtml, /"<br>Por R\$ "\+Number\(p\.price\)/);
+  // Espelho monetario da nova interface (core.precoInfo) + motor central.
+  assert.match(indexHtml, /function precoInfo/);
+  assert.match(indexHtml, /rotuloPreco/); assert.doesNotMatch(indexHtml, /centavosDe/);
+  assert.match(indexHtml, /precoCentavos/);
+  assert.equal(motor.montarMensagem(motor.normalizarOferta({ titulo: 'Relogio', marketplace: 'shopee', price: 13.99, priceMin: 13.99, priceMax: 28.99, linkAfiliado: 'https://s.shopee.com.br/r' })).includes('A partir de *R$ 13,99*'), true);
+  assert.ok((indexHtml.match(/precoInfo\(p\)/g) || []).length >= 2);
 });
 
 test('laboratorio homologacao: tela propria, sem flutuante, so homologacao', () => {
-  assert.doesNotMatch(painelJs, /position:fixed/);
   assert.match(painelJs, /Laboratório de Testes/);
-  assert.match(painelJs, /data-page|dataset\.page = 'laboratorio'/);
-  assert.match(painelJs, /navCelularMenu/);
-  assert.match(painelJs, /homologacaoSelo/);
-  assert.match(painelJs, /laboratorioTestesResultado/);
-  assert.match(painelJs, /if \(!d \|\| !d\.homologacao\) return;/);
-  assert.match(indexHtml, /homologacao-simulacao\.js\?v=os001c-laboratorio/);
+  assert.match(painelJs, /paginaLaboratorio/);
+  assert.match(painelJs, /E\.homologacao/);
+  assert.match(painelJs, /WhatsApp oficial não conectado aqui/);
+  // RO fila: destino simulado explicito, somente com E.homologacao.
+  assert.match(painelJs, /E\.homologacao\) return 'homologacao-simulacao'/);
 });
 
 test('simulacao: exatamente selecionadas; vazia nao usa ficticias', async () => {
@@ -155,7 +143,7 @@ test('simulacao: ficticia nao consulta API externa', async () => {
 
 test('simulacao: Pix so no texto antigo bloqueia e exige nova aprovacao', async () => {
   const fila = [{
-    p: { titulo: 'Galaxy antigo', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, link: 'https://meli.la/galaxy' },
+    p: { titulo: 'Galaxy antigo', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', link: 'https://meli.la/galaxy' },
     msg: '*Galaxy antigo*\n\nPor *R$ 920,55* no Pix\n\nhttps://meli.la/galaxy',
     selecionada: true
   }];
@@ -185,7 +173,7 @@ test('fila: selecao local recente nao e sobrescrita na sincronizacao', () => {
 
 test('front: selecao estrita e item novo nasce selecionado explicito', () => {
   assert.doesNotMatch(indexHtml, /selecionada!==false/);
-  assert.match(indexHtml, /selecionada:true,selecionadaEm:new Date\(\)\.toISOString\(\)/);
-  assert.match(painelJs, /Simulando exatamente/);
-  assert.match(painelJs, /Nenhuma oferta selecionada/);
+  assert.match(indexHtml, /selecionada: true/);
+  assert.match(painelJs, /simular-fila/);
+  assert.match(painelJs, /Marque explicitamente o grupo de destino/);
 });

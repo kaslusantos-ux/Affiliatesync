@@ -15,7 +15,7 @@ test("whatsapp por usuario isolado com aceite e destino proprio", async () => {
   const sessao = fs.readFileSync("sessaoCriptografada.js", "utf8");
   assert.match(sessao, /encodeURIComponent/);
   assert.match(sessao, /encodeURIComponent\(id\)/);
-  const ui = fs.readFileSync("public/js/whatsapp-usuario.js", "utf8");
+  const ui = fs.readFileSync("public/js/app/configuracoes.js", "utf8");
   assert.match(ui, /aceito o risco/);
-  assert.match(ui, /Prova em teste|prova em teste/);
+  assert.match(ui, /Meu WhatsApp/);
 });

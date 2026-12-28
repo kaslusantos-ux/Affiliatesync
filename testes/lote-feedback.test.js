@@ -13,15 +13,14 @@ test('resumo do lote explica limite diario sem falha silenciosa', () => {
   assert.match(servidor, /mensagem: resumo\.mensagem/);
 });
 test('tela avisa selecionadas, limite e restantes antes de disparar', () => {
-  const tela = ler('public/index.html');
+  const tela = ler('public/js/app/operacao.js');
   assert.match(tela, /Nada foi enviado: limite diário atingido/);
   assert.match(tela, /Restantes hoje/);
-  assert.match(tela, /motivosLote/);
-  assert.match(tela, /__waAutoFeedbackHtml/);
+  assert.match(tela, /motivoDetalhe/);
+  assert.match(tela, /ultimoResultadoLote/);
 });
 test('celular empilha horario e Agendar lote sem sobreposicao', () => {
-  const css = ler('public/css/celular.css');
-  assert.match(css, /fila-controles:has\(#loteHorario\)/);
-  assert.match(css, /grid-template-columns:minmax\(0,1fr\)!important/);
-  assert.match(css, /min-height:48px!important/);
+  const css = ler('public/css/prototipo.css');
+  assert.match(css, /@media\(max-width:760px\)/);
+  assert.match(css, /\.bottom\{/);
 });

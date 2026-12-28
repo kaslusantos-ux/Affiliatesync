@@ -8,7 +8,7 @@ const DESTINO = 'https://www.mercadolivre.com.br/p/MLB28529446?pdp_filters=item_
 function fetchFake({ catalogoOk = true, og = '' } = {}) {
   return async (url, init) => {
     const u = String(url);
-    if (init && init.redirect === 'manual') {
+    if (init && init.redirect === 'manual' && u.includes('meli.la')) {
       return { status: 302, headers: { get: (h) => (h === 'location' ? DESTINO : null) }, text: async () => '' };
     }
     if (u.includes('api.mercadolibre.com/products/')) {
@@ -43,7 +43,13 @@ test('hub titulo exato do catalogo: aceita so o mesmo MLB, rejeita semelhante', 
   assert.equal(r.produto.titulo, TITULO);
   assert.equal(r.produto.preco, 443.8);
   assert.equal(r.produto.precoAntigo, 529);
-  assert.equal(r.produto.link, 'https://meli.la/2MPPX8X');
+  // Sem createLink/titularidade comprovada neste mock, o link
+  // colado nao e apresentado como da conta (identidade exata
+  // sozinha nao prova titularidade; codigo diferente regenerado
+  // seria valido, ver ml-indicadores-sessao-oauth-operacional).
+  assert.equal(r.produto.titularidadeComprovada, false);
+  assert.ok(!r.produto.link);
+  assert.equal(r.produto.linkAfiliado || '', '');
 });
 
 test('hub titulo exato do og:title quando catalogo recusa', async () => {
@@ -63,6 +69,6 @@ test('hub titulo exato: sem mesmo MLB nao aceita nada', async () => {
   await assert.rejects(
     ml.produtoPorLinkMl('https://meli.la/2MPPX8X',
       { etiqueta: 'tag', cookie: 'ssid=x', buscarHub, fetch: fetchFake() }),
-    /Não consegui ler este produto do Mercado Livre/
+    /pediu verificação na página deste anúncio exato \(item MLB3545061637\)/
   );
 });

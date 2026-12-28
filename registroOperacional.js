@@ -40,7 +40,8 @@ async function chamarSupabase(opcoes, caminho, metodo, corpo, prefer) {
         'Content-Type': 'application/json',
         Prefer: prefer || 'return=representation,resolution=merge-duplicates'
       },
-      body: corpo === undefined ? undefined : JSON.stringify(corpo)
+      body: corpo === undefined ? undefined : JSON.stringify(corpo),
+      signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
     });
   } catch (e) { throw erroRegistro('Registro operacional inacessivel; operacao bloqueada por seguranca.'); }
   const texto = r && r.text ? await r.text() : '';
@@ -135,15 +136,219 @@ async function marcarPreviaAprovada(id, aprovacaoId, opcoes) {
   return null;
 }
 // --- Titularidade de links ---
+function logSchemaFallback(operacao, erro) {
+  // Sanitizado: so operacao/status; nunca etiqueta, link ou segredo.
+  // Sem as colunas CTO-02 a evidencia nao persiste e a releitura
+  // bloqueia (fail-closed); o log distingue migracao ausente de
+  // outra falha de registro.
+  const http = /HTTP (\d{3})/.exec(String((erro && erro.message) || ''));
+  console.log('[link-registro] schema_fallback=' + operacao +
+    ' http=' + (http ? http[1] : '-') + ' evidenciaPersistida=nao');
+}
+function conflitoLink(existente, novo) {
+  if (!existente) return null;
+  // Evidencia duravel nunca troca de anuncio/conta: divergencia
+  // explicita entre a tupla registrada e a nova (ou o topo novo)
+  // e conflito, mesmo compartilhando o catalogo. So-catalogo ->
+  // item exato do mesmo catalogo nao e divergencia (fortalece).
+  const evExistente = existente.evidencia || null;
+  const evNovo = novo.evidencia || null;
+  const mesmo = (a, b) => a != null && a !== '' && b != null && b !== '' &&
+    String(a).toUpperCase() === String(b).toUpperCase();
+  const catalogos = [existente.catalogoId, novo.catalogoId,
+    evExistente && evExistente.catalogoId, evNovo && evNovo.catalogoId]
+    .filter((v) => v != null && v !== '');
+  const ehCatalogo = (v) => catalogos.some((c) => mesmo(v, c));
+  if (evExistente && evNovo) {
+    if (evExistente.itemId && evNovo.itemId &&
+        !mesmo(evExistente.itemId, evNovo.itemId)) return 'evidenciaItemId';
+    if (evExistente.catalogoId && evNovo.catalogoId &&
+        !mesmo(evExistente.catalogoId, evNovo.catalogoId)) {
+      return 'evidenciaCatalogoId';
+    }
+    if (evExistente.usuario && evNovo.usuario &&
+        String(evExistente.usuario).toLowerCase() !==
+          String(evNovo.usuario).toLowerCase()) return 'evidenciaUsuario';
+    if (evExistente.etiqueta && evNovo.etiqueta &&
+        String(evExistente.etiqueta) !== String(evNovo.etiqueta)) {
+      return 'evidenciaEtiqueta';
+    }
+    if (evExistente.linkGerado && evNovo.linkGerado &&
+        String(evExistente.linkGerado) !== String(evNovo.linkGerado)) {
+      return 'evidenciaLink';
+    }
+  }
+  if (evExistente && evExistente.itemId && novo.itemId &&
+      !mesmo(evExistente.itemId, novo.itemId) && !ehCatalogo(novo.itemId)) {
+    return 'evidenciaItemId';
+  }
+  if (evNovo && evNovo.itemId && existente.itemId &&
+      !mesmo(evNovo.itemId, existente.itemId) &&
+      !ehCatalogo(existente.itemId)) return 'evidenciaItemId';
+  const idsExistente = [existente.itemId, existente.catalogoId]
+    .filter((v) => v != null && v !== '').map((v) => String(v).toUpperCase());
+  const idsNovo = [novo.itemId, novo.catalogoId]
+    .filter((v) => v != null && v !== '').map((v) => String(v).toUpperCase());
+  if (idsExistente.length && idsNovo.length &&
+      !idsExistente.some((id) => idsNovo.includes(id))) return 'itemId';
+  const campos = [
+    ['usuario', existente.usuario, novo.usuario],
+    ['marketplace', existente.marketplace, novo.marketplace],
+    ['shopId', existente.shopId, novo.shopId],
+    ['variacao', existente.variacao, novo.variacao],
+    // CTO-02: mesmo link com etiqueta de outra conta e conflito;
+    // prova de uma etiqueta nunca serve para outra.
+    ['etiqueta', existente.etiqueta, novo.etiqueta]
+  ];
+  for (const [campo, a, b] of campos) {
+    if (a != null && a !== '' && b != null && b !== '' &&
+        String(a).toLowerCase() !== String(b).toLowerCase()) return campo;
+  }
+  return null;
+}
 async function salvarLink(registro, opcoes) {
   const chave = hash(String(registro.link || '').trim());
   const reg = Object.assign({ hash: chave }, registro);
+  // Nunca sobrescrever dono/item/variacao de link ja registrado:
+  // conflito bloqueia e audita (sem expor o link bruto na auditoria).
+  const existente = await buscarLink(reg.link, opcoes);
+  const campoConflito = conflitoLink(existente, reg);
+  if (campoConflito) {
+    try {
+      await registrarAuditoria({
+        usuario: reg.usuario || null, estado: 'conflito_link',
+        detalhe: { hash: chave, campo: campoConflito }
+      }, opcoes);
+    } catch (e) { /* auditoria nao mascara o bloqueio */ }
+    throw erroRegistro(
+      'Link ja registrado para outra conta/anuncio/variacao; registro bloqueado sem sobrescrever o dono.',
+      'conflito_titularidade_link');
+  }
+  if (existente) {
+    // Mesmo dono/anuncio: preserva campos ja registrados, completa vazios.
+    const mesclado = Object.assign({}, reg, existente);
+    // Par provado item+catalogo promove registro antigo so-catalogo
+    // (itemId gravado como catalogo) sem trocar de anuncio.
+    if (reg.itemId && reg.catalogoId &&
+        String(mesclado.itemId || '').toUpperCase() === String(reg.catalogoId).toUpperCase() &&
+        String(reg.itemId).toUpperCase() !== String(reg.catalogoId).toUpperCase()) {
+      mesclado.itemId = reg.itemId; mesclado.catalogoId = reg.catalogoId;
+    }
+    for (const k of Object.keys(reg)) {
+      if ((mesclado[k] == null || mesclado[k] === '') && reg[k] != null && reg[k] !== '') mesclado[k] = reg[k];
+    }
+    // CTO-02: legado sem_comprovacao (sem evidencia) e completado por
+    // reconfirmacao com evidencia valida, preservando a auditoria
+    // original (geradoEm/fonte). Evidencia ja registrada e imutavel:
+    // registro novo sem evidencia nunca apaga nem rebaixa a prova.
+    // Fortalecer so-catalogo -> item exato: mesma conta, etiqueta,
+    // link e catalogo, com item observado em origem verificada e
+    // topo coerente. Qualquer divergencia ja virou conflito acima;
+    // evidencia com item nunca rebaixa para so-catalogo.
+    const evAntiga = existente.evidencia || null;
+    const evNova = reg.evidencia || null;
+    const mesmoId = (a, b) => a != null && a !== '' && b != null && b !== '' &&
+      String(a).toUpperCase() === String(b).toUpperCase();
+    const fortalece = Boolean(evAntiga && evNova && !evAntiga.itemId &&
+      evNova.itemId &&
+      // Catalogo compativel: o observado novo, quando presente, e
+      // o mesmo da evidencia antiga; o topo registra o par do card.
+      (!evNova.catalogoId ||
+        mesmoId(evAntiga.catalogoId, evNova.catalogoId)) &&
+      mesmoId(evAntiga.catalogoId, reg.catalogoId) &&
+      evAntiga.usuario && evNova.usuario &&
+      String(evAntiga.usuario).toLowerCase() ===
+        String(evNova.usuario).toLowerCase() &&
+      evAntiga.etiqueta && evNova.etiqueta &&
+      String(evAntiga.etiqueta) === String(evNova.etiqueta) &&
+      evAntiga.linkGerado && evNova.linkGerado &&
+      String(evAntiga.linkGerado) === String(evNova.linkGerado) &&
+      (evNova.origemVerificada === 'createLink_origem_declarada' ||
+        evNova.origemVerificada === 'redirect_regenerado_confere') &&
+      mesmoId(reg.itemId, evNova.itemId));
+    if (fortalece) {
+      // Tupla fortalecida: item recem-observado + catalogo ja
+      // provado na evidencia antiga (mesmo link/conta/etiqueta);
+      // nada e inventado nem completado com esperado nao provado.
+      mesclado.evidencia = Object.assign({}, evNova,
+        { catalogoId: evNova.catalogoId || evAntiga.catalogoId });
+      mesclado.comprovacao = 'comprovada';
+      mesclado.itemId = reg.itemId;
+      mesclado.catalogoId = reg.catalogoId;
+    } else if (!existente.evidencia && reg.evidencia) {
+      mesclado.evidencia = reg.evidencia;
+      mesclado.comprovacao = reg.comprovacao || 'comprovada';
+      if (!mesclado.etiqueta && reg.etiqueta) mesclado.etiqueta = reg.etiqueta;
+    } else if (existente.evidencia) {
+      mesclado.evidencia = existente.evidencia;
+      mesclado.comprovacao = existente.comprovacao || 'comprovada';
+    } else if (!mesclado.comprovacao) {
+      mesclado.comprovacao = reg.comprovacao || null;
+    }
+    // Shopee: offerLink pendente promovido apos destino exato
+    // conferido (mesma conta/anuncio, conflito ja bloqueado acima).
+    if (existente.comprovacao === 'pendente_conferencia_destino' &&
+        reg.comprovacao === 'geracao_servidor') {
+      mesclado.comprovacao = 'geracao_servidor';
+      mesclado.fonte = reg.fonte || mesclado.fonte;
+    }
+    if (configSupabase((opcoes || {}).env)) {
+      try {
+        await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
+          shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
+          item_id: mesclado.itemId, catalogo_id: mesclado.catalogoId || null,
+          etiqueta: mesclado.etiqueta || null,
+          evidencia_titularidade: mesclado.evidencia || null,
+          comprovacao: mesclado.comprovacao || null,
+          fonte: mesclado.fonte || null
+        });
+      } catch (e) {
+        // Schema sem as colunas CTO-02 (migracao nao aplicada):
+        // grava o restante; sem evidencia persistida o registro
+        // relido fica sem_comprovacao e bloqueia (fail-closed).
+        mesclado.schemaFallback = true;
+        logSchemaFallback('patch', e);
+        await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
+          shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
+          item_id: mesclado.itemId
+        });
+      }
+    } else {
+      const d = lerLocal(opcoes); d.links[chave] = mesclado; gravarLocal(opcoes, d);
+    }
+    return mesclado;
+  }
   if (configSupabase((opcoes || {}).env)) {
-    await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
-      hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
-      shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
-      link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
-    });
+    let linhas;
+    try {
+      linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+        hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
+        catalogo_id: reg.catalogoId || null,
+        shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+        etiqueta: reg.etiqueta || null,
+        evidencia_titularidade: reg.evidencia || null,
+        comprovacao: reg.comprovacao || null,
+        link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
+      }, 'return=representation,resolution=ignore-duplicates');
+    } catch (e) {
+      reg.schemaFallback = true;
+      logSchemaFallback('post', e);
+      linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
+        hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
+        shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+        link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
+      }, 'return=representation,resolution=ignore-duplicates');
+    }
+    if (!Array.isArray(linhas) || !linhas.length) {
+      // Corrida: outro registro venceu; conferir se conflita.
+      const vencedor = await buscarLink(reg.link, opcoes);
+      if (conflitoLink(vencedor, reg)) {
+        throw erroRegistro(
+          'Link ja registrado para outra conta/anuncio/variacao; registro bloqueado sem sobrescrever o dono.',
+          'conflito_titularidade_link');
+      }
+      return vencedor || reg;
+    }
   } else {
     const d = lerLocal(opcoes); d.links[chave] = reg; gravarLocal(opcoes, d);
   }
@@ -156,7 +361,13 @@ async function buscarLink(link, opcoes) {
       'links_afiliado_registro?hash=eq.' + chave + '&select=*&limit=1');
     const l = Array.isArray(linhas) && linhas[0];
     return l ? { hash: l.hash, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
-      shopId: l.shop_id, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
+      shopId: l.shop_id, catalogoId: l.catalogo_id || null, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
+      etiqueta: l.etiqueta || null,
+      evidencia: l.evidencia_titularidade || null,
+      // Legado (sem coluna/evidencia): sem_comprovacao em ML.
+      comprovacao: l.comprovacao ||
+        (l.marketplace === 'mercadolivre' && !l.evidencia_titularidade
+          ? 'sem_comprovacao' : null),
       fonte: l.fonte, geradoEm: l.gerado_em } : null;
   }
   return lerLocal(opcoes).links[chave] || null;

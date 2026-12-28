@@ -23,7 +23,13 @@ test('hub cookie: forno exato pelo nome do polycard, sem semelhante', async () =
   assert.equal(r.produto.titulo, 'Forno Elétrico Philco 50L PFE52P');
   assert.equal(r.produto.preco, 443.8);
   assert.equal(r.produto.precoAntigo, 529);
-  assert.equal(r.produto.link, 'https://meli.la/2MPPX8X');
+  // Sem createLink/titularidade comprovada neste mock, o link
+  // colado nao e apresentado como da conta (identidade exata
+  // sozinha nao prova titularidade; codigo diferente regenerado
+  // seria valido, ver ml-indicadores-sessao-oauth-operacional).
+  assert.equal(r.produto.titularidadeComprovada, false);
+  assert.ok(!r.produto.link);
+  assert.equal(r.produto.linkAfiliado || '', '');
 });
 
 test('hub cookie: catalogo sozinho nao aceita buy-box de outro item', () => {

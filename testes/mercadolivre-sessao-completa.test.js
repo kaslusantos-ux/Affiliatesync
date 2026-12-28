@@ -4,7 +4,7 @@ const {zipStore}=require('../coletorCookieMl');
 // Sessao completa: nenhum cookie da afiliada e descartado (antes whitelist de 10)
 const completo=ml.cookieCompletoMl('ssid=a; _csrf=b; orguseridp=1; cookieNovoAfiliados=c; outro=d; ssid=duplicado');
 assert.deepStrictEqual(ml.nomesCookieMl(completo),['ssid','_csrf','orguseridp','cookieNovoAfiliados','outro']);
-assert.ok(completo.includes('ssid=a'));
+assert.ok(completo.includes('ssid=duplicado'), 'duplicado: ultimo par vence');
 // Coletor em JSON tambem e aceito
 assert.deepStrictEqual(ml.nomesCookieMl(JSON.stringify([{name:'_csrf',value:'x'},{name:'ssid',value:'y'}])),['_csrf','ssid']);
 // Resumo seguro nao vaza valores

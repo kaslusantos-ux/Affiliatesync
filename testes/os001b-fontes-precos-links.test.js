@@ -63,7 +63,7 @@ test('fixture Galaxy: Pix, alternativo, parcelas e % oficial por blocos', () => 
 });
 
 test('enriquecimento antes da aprovacao grava snapshot completo', async () => {
-  const oferta = { titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto', preco: 920.55, precoAntigo: 1499, linkAfiliado: 'https://meli.la/galaxy', itemId: 'MLB1234567890' };
+  const oferta = { titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', linkAfiliado: 'https://meli.la/galaxy', itemId: 'MLB1234567890' };
   const fetchFn = async () => ({ url: 'https://www.mercadolivre.com.br/galaxy/p/MLB1234567890', text: async () => galaxyHtml });
   const e = await ml.enriquecerOfertaMl(oferta, {}, fetchFn);
   assert.equal(e.fontePreco, 'pagina-ml');
@@ -79,17 +79,18 @@ test('sem leitura da pagina, preco nao e apresentado como incondicional', () => 
   assert.equal(snap.erroPreco, 'condicao_pagamento_indeterminada');
 });
 
-const galaxyAprovado = () => ({ titulo: 'Galaxy A17', preco: 920.55, precoAntigo: 1499, linkAfiliado: 'https://meli.la/galaxy', itemId: 'MLB1234567890',
-  condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 });
+const galaxyAprovado = () => { const o = { titulo: 'Galaxy A17', marketplace: 'mercadolivre', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', linkAfiliado: 'https://meli.la/galaxy', itemId: 'MLB1234567890',
+  condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 };
+  o.precoSnapshot = motor.normalizarOferta(o); o.mensagemAprovada = motor.montarMensagem(o.precoSnapshot); return o; };
 
 test('De ausente na reconfirmacao: de_nao_reconfirmado + nova versao so Por', async () => {
-  const buscar = async () => ({ preco: 920.55, precoAntigo: null, itemId: 'MLB1234567890', condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 });
+  const buscar = async () => ({ titulo: 'Galaxy A17', preco: 920.55, precoAntigo: null, itemId: 'MLB1234567890', condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 });
   await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(galaxyAprovado(), buscar, 'lucas-barbara'),
     (e) => e.codigo === 'de_nao_reconfirmado' && e.novaVersaoSomentePor.preco === 920.55);
 });
 
 test('De lido diferente: de_alterado; preco diferente: preco_alterado', async () => {
-  const base = { preco: 920.55, itemId: 'MLB1234567890', condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 };
+  const base = { titulo: 'Galaxy A17', preco: 920.55, itemId: 'MLB1234567890', fonteDe: 'pagina-ml-bloco', condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 };
   await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(galaxyAprovado(), async () => ({ ...base, precoAntigo: 969 }), 'u'),
     (e) => e.codigo === 'de_alterado');
   await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(galaxyAprovado(), async () => ({ ...base, preco: 900, precoAntigo: 1499 }), 'u'),

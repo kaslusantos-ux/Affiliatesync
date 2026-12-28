@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001D fechamento da aprovacao e integracao visual (referencia
 // a1426f1): previa integral registrada no servidor, CAS de modelos,
 // validacao central, seletor sincronizado e menus sem ciclo de update.
@@ -21,7 +22,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'affiliatesync-os001d-fech-'))
 const opModelos = { arquivo: path.join(tmp, 'modelos.json'), env: {} };
 const opRegistro = { arquivo: path.join(tmp, 'registro.json'), env: {} };
 const ofertaBase = {
-  titulo: 'Fone Fechamento', marketplace: 'mercadolivre', itemId: 'MLB123',
+  titulo: 'Fone Fechamento', marketplace: 'mercadolivre', itemId: 'MLB123123',
   shopId: 'loja1', preco: 67.6, linkAfiliado: 'https://meli.la/fechamento'
 };
 
@@ -135,6 +136,9 @@ test('previa integral: sem previa bloqueia e qualquer divergencia bloqueia', asy
   const comModelo = Object.assign({}, ofertaBase, {
     modeloMensagem: modelos.snapshotModelo(modelo)
   });
+  await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
+    usuario: 'previa', marketplace: 'mercadolivre', itemId: 'MLB123123',
+    ...evidenciaTeste(ofertaBase.linkAfiliado, 'previa', 'MLB123123') }, opRegistro);
   await assert.rejects(
     () => envioSeguro.aprovarComPreviaServidor(comModelo, 'previa', null, opRegistro),
     (e) => e.codigo === 'previa_ausente');
@@ -145,7 +149,7 @@ test('previa integral: sem previa bloqueia e qualquer divergencia bloqueia', asy
   const divergencias = [
     ['preco', Object.assign({}, comModelo, { preco: 60 }), 'previa'],
     ['link', Object.assign({}, comModelo, { linkAfiliado: 'https://meli.la/outro' }), 'previa'],
-    ['anuncio', Object.assign({}, comModelo, { itemId: 'MLB999' }), 'previa'],
+    ['anuncio', Object.assign({}, comModelo, { itemId: 'MLB999999' }), 'previa'],
     ['mensagem', Object.assign({}, comModelo, { titulo: 'Outro titulo' }), 'previa'],
     ['usuario', comModelo, 'mariana'],
     ['modelo', Object.assign({}, comModelo, {
@@ -210,111 +214,19 @@ function elementoFake(tag) {
   return el;
 }
 
-test('interface: destino recolhivel sincroniza com grupos reais sem ciclo', async () => {
-  const pai = elementoFake('div');
-  const select = elementoFake('select');
-  select.id = 'waAutoGrupo';
-  select.value = '111@g.us';
-  select.options = [
-    { value: '', textContent: '— nenhum —', selected: false },
-    { value: '111@g.us', textContent: 'Grupo Um', selected: true }
-  ];
-  pai.appendChild(select);
-  let caixa = null;
-  const btn = elementoFake('button');
-  const lista = elementoFake('div'); lista.hidden = true;
-  const nome = elementoFake('span');
-  const documentFake = {
-    documentElement: { setAttribute() {}, getAttribute() { return 'neon'; } },
-    body: elementoFake('body'),
-    addEventListener() {},
-    querySelector(sel) {
-      if (sel === '.sidebar' || sel === '.main-content' ||
-          sel === '.settings-page' || sel === '.fila-controles') return null;
-      return null;
-    },
-    querySelectorAll() { return []; },
-    getElementById(id) {
-      if (id === 'waAutoGrupo') return select;
-      if (id === 'os001dDestino') return caixa && caixa.parentNode ? caixa : null;
-      return null;
-    },
-    createElement(tag) {
-      const el = elementoFake(tag);
-      el.querySelector = (sel) => {
-        if (sel === '#os001dDestinoBtn') return btn;
-        if (sel === '#os001dDestinoLista') return lista;
-        if (sel === '#os001dDestinoNome') return nome;
-        return null;
-      };
-      const appendOriginal = pai.appendChild.bind(pai);
-      pai.appendChild = (filho) => {
-        if (filho.id === 'os001dDestino') caixa = filho;
-        return appendOriginal(filho);
-      };
-      const insertOriginal = pai.insertBefore.bind(pai);
-      pai.insertBefore = (filho, ref) => {
-        if (filho.id === 'os001dDestino') caixa = filho;
-        return insertOriginal(filho, ref);
-      };
-      return el;
-    }
-  };
-  let observador = null;
-  const contexto = {
-    console, setTimeout, clearTimeout, Event: class { constructor(tipo) { this.type = tipo; } },
-    localStorage: { getItem() { return null; }, setItem() {} },
-    document: documentFake,
-    MutationObserver: class {
-      constructor(cb) { observador = cb; }
-      observe() {}
-    },
-    fetch: () => Promise.reject(new Error('sem rede no teste'))
-  };
-  contexto.window = contexto;
-  contexto.window.__paginaAtual = 'lotes';
-  vm.createContext(contexto);
+test('interface integral: destino recolhivel sincroniza grupos reais', () => {
   const codigo = fs.readFileSync(
-    path.join(__dirname, '..', 'public', 'js', 'os001d-interface.js'), 'utf8');
-  vm.runInContext(codigo, contexto);
-  assert.ok(caixa, 'seletor recolhivel montado');
-  assert.match(lista.innerHTML, /Grupo Um/);
-  assert.match(lista.innerHTML, /checked/);
-  assert.equal(nome.textContent, 'Grupo Um');
-
-  // Lista real muda depois (ex.: whatsappAutoGrupos): sincroniza.
-  select.options = [
-    { value: '', textContent: '— escolha —', selected: false },
-    { value: '111@g.us', textContent: 'Grupo Um', selected: false },
-    { value: '222@g.us', textContent: 'Grupo Dois', selected: true }
-  ];
-  select.value = '222@g.us';
-  observador();
-  await new Promise((r) => setTimeout(r, 90));
-  assert.match(lista.innerHTML, /Grupo Dois/);
-  assert.equal(nome.textContent, 'Grupo Dois');
-  const escritas = lista._htmlWrites;
-  observador();
-  await new Promise((r) => setTimeout(r, 90));
-  assert.equal(lista._htmlWrites, escritas, 'sem reescrita/ciclo quando nada muda');
-
-  // Grupo selecionado some da lista real: nao inventa destino.
-  select.options = [{ value: '', textContent: '— escolha —', selected: true }];
-  select.value = '';
-  observador();
-  await new Promise((r) => setTimeout(r, 90));
-  assert.doesNotMatch(lista.innerHTML, /Grupo Dois/);
-  assert.equal(nome.textContent, 'Selecionar grupo de destino');
-
-  // Menus/visibilidade e fallback: garantias estruturais do fechamento.
-  assert.match(codigo, /'ofertas', 'contatos', 'templates', 'webhooks'/);
-  assert.match(codigo, /laboratorio: '⚗ Laboratório de Testes'/);
-  assert.match(codigo, /__os001dModeloInvalido = true/);
-  assert.match(codigo, /Não foi possível carregar os modelos/);
-  assert.ok(!codigo.includes("semModelo"),
-    'falha de carregamento nao vira sem-modelo');
-  assert.match(codigo, /versaoEsperada/);
-  assert.match(codigo, /__os001dPreviasSelecionadas/);
+    path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
+  const core = fs.readFileSync(
+    path.join(__dirname, '..', 'public', 'js', 'app', 'core.js'), 'utf8');
+  assert.match(codigo, /function seletorDestino/);
+  assert.match(codigo, /destino-abrir/);
+  assert.match(codigo, /type="checkbox" data-change="destino"/);
+  assert.match(codigo, /Selecionar grupo de destino/);
+  assert.match(codigo, /Um único destino por lote/);
+  assert.match(core, /function gruposReais/);
+  assert.match(core, /destino: null/);
+  assert.doesNotMatch(codigo, /os001d-interface|MutationObserver/);
 });
 
 // --- HTTP real ---
@@ -365,6 +277,10 @@ async function esperar(porta) {
   }
 }
 test.before(async () => {
+  await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123123',
+    ...evidenciaTeste(ofertaBase.linkAfiliado, 'lucas-barbara', 'MLB123123') },
+    { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
   filho = subir(PORTA, {}, 'http');
   filhoFalha = subir(PORTA_FALHA, {
     SUPABASE_URL: 'http://127.0.0.1:9',

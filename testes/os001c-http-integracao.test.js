@@ -33,6 +33,9 @@ async function chamar(metodo, rota, contaId, corpo) {
 }
 
 test.before(async () => {
+  await require('../registroOperacional').salvarLink({ link: 'https://s.shopee.com.br/relogio-http',
+    usuario: 'lucas-barbara', marketplace: 'shopee', itemId: '123456789', shopId: '987654' },
+    { arquivo: path.join(tmp, 'registro.json'), env: {} });
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {

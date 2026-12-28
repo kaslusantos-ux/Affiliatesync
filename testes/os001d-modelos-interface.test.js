@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001D: Modelos de Mensagens + interface (temas/tipografia).
 // CRUD isolado por conta, informacao comercial protegida, modelo
 // congelado no snapshot aprovado e rotas HTTP reais com sessoes
@@ -53,7 +54,7 @@ test('modelo nao carrega preco, percentual nem link fora do convite', async () =
 
 test('mensagem com modelo: comercial do motor, convite diferenciado, urgencia editavel', () => {
   const snap = motor.normalizarOferta({
-    titulo: 'Fone Bluetooth', preco: 67.6, precoAntigo: 145, deComprovado: true,
+    titulo: 'Fone Bluetooth', preco: 67.6, precoAntigo: 145, fonteDe: 'hub-ml-card', itemId: 'MLB123456',
     marketplace: 'mercadolivre', linkAfiliado: 'https://meli.la/fone',
     modeloMensagem: {
       id: 'mod_1', nome: 'Babi', versao: 2, cabecalho: 'Oferta do dia',
@@ -83,8 +84,11 @@ test('sem modelo, formato aprovado permanece identico', () => {
 test('alterar modelo depois nao reescreve oferta aprovada', async () => {
   const modelo = await modelos.criar('rafael',
     { nome: 'Rafa', cabecalho: 'Cabecalho original' }, opcoes);
+  await require('../registroOperacional').salvarLink({ link: 'https://meli.la/rafa',
+    usuario: 'rafael', marketplace: 'mercadolivre', itemId: 'MLB123456',
+    ...evidenciaTeste('https://meli.la/rafa', 'rafael', 'MLB123456') }, opcoesRegistro);
   const aprovada = await envioSeguro.registrarAprovacaoServidor({
-    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre',
+    titulo: 'Fone', preco: 50, marketplace: 'mercadolivre', itemId: 'MLB123456',
     linkAfiliado: 'https://meli.la/rafa',
     modeloMensagem: modelos.snapshotModelo(modelo)
   }, 'rafael', opcoesRegistro);
@@ -96,22 +100,21 @@ test('alterar modelo depois nao reescreve oferta aprovada', async () => {
   assert.doesNotMatch(validacao.mensagem, /Cabecalho novo/);
 });
 
-test('interface: temas, tipografia, modelos em Configuracoes e seletor em Lotes', () => {
+test('interface integral: temas, tipografia, modelos e seletor em Lotes', () => {
   const raiz = path.join(__dirname, '..');
   const html = fs.readFileSync(path.join(raiz, 'public', 'index.html'), 'utf8');
-  const js = fs.readFileSync(path.join(raiz, 'public', 'js', 'os001d-interface.js'), 'utf8');
-  const css = fs.readFileSync(path.join(raiz, 'public', 'css', 'os001d.css'), 'utf8');
-  assert.match(html, /os001d-interface\.js/);
-  assert.match(html, /os001d\.css/);
-  assert.match(html, /__os001dModeloEscolhido/);
+  const js = ['core', 'operacao', 'configuracoes'].map((n) =>
+    fs.readFileSync(path.join(raiz, 'public', 'js', 'app', n + '.js'), 'utf8')).join('\n');
+  const css = fs.readFileSync(path.join(raiz, 'public', 'css', 'prototipo.css'), 'utf8');
+  assert.match(html, /js\/app\/configuracoes\.js/);
+  assert.match(html, /css\/prototipo\.css/);
   for (const tema of ['neon', 'black', 'white']) assert.ok(js.includes("'" + tema + "'"), tema);
   for (const fonte of ['original', 'inter', 'roboto']) assert.ok(js.includes("'" + fonte + "'"), fonte);
-  assert.match(js, /Modelos de Mensagens/);
-  assert.match(js, /Pré-visualização/);
+  assert.match(js, /Modelos de mensagens/);
+  assert.match(js, /Prévia em tempo real/);
   assert.match(js, /Modelo da mensagem/);
-  assert.match(css, /data-theme="white"/);
-  assert.match(css, /data-font="roboto"/);
-  assert.ok(!/os001d-painel|painel-flutuante/.test(css), 'sem caixa flutuante sobre o conteudo');
+  assert.match(css, /data-theme=white]/);
+  assert.match(css, /data-font=roboto]/);
   const migracao = fs.readFileSync(path.join(raiz, 'supabase-os001d-modelos-mensagens.sql'), 'utf8');
   assert.match(migracao, /enable row level security/);
   assert.match(migracao, /revoke all on public\.modelos_mensagens from anon/);
@@ -140,6 +143,12 @@ async function chamar(metodo, rota, contaId, corpo) {
   return { status: r.status, json, texto };
 }
 test.before(async () => {
+  const reg = require('../registroOperacional');
+  for (const link of ['https://meli.la/http-modelo', 'https://meli.la/http-padrao']) {
+    await reg.salvarLink({ link, usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123456',
+      ...evidenciaTeste(link, 'lucas-barbara', 'MLB123456') },
+      { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
+  }
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {
@@ -180,7 +189,7 @@ test('HTTP: CRUD de modelos isolado e aprovacao com modelo selecionado/padrao', 
   assert.equal(invasao.status, 404, invasao.texto);
 
   const oferta = {
-    titulo: 'Fone HTTP', marketplace: 'mercadolivre', preco: 67.6,
+    titulo: 'Fone HTTP', marketplace: 'mercadolivre', itemId: 'MLB123456', preco: 67.6,
     linkAfiliado: 'https://meli.la/http-modelo'
   };
   const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
