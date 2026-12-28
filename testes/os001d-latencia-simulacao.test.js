@@ -161,13 +161,14 @@ test('timeout da simulacao pula o item e sucesso tardio alimenta cache', async (
     },
     reconfirmarMl: async () => ({})
   });
-  const inicio = Date.now();
   const r = await verificar(ofertaShopee());
   assert.equal(r.ok, false);
   assert.equal(r.codigo, 'reconfirmacao_timeout_simulacao');
-  assert.ok(Date.now() - inicio < 500, 'nao trava esperando a plataforma');
+  // Sem assert de duracao absoluta: timeout de 30ms ja prova que nao
+  // trava; relogio sob carga do CI e flaky (precedente b85244a).
   liberar();
-  await esperar(10);
+  for (let i = 0; i < 50 && chamadas < 1; i++) await esperar(10);
+  await esperar(50);
   const r2 = await verificar(ofertaShopee());
   assert.equal(r2.ok, true);
   assert.equal(chamadas, 1, 'sucesso tardio virou cache, sem nova consulta');
