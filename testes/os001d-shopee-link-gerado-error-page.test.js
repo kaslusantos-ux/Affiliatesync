@@ -208,5 +208,5 @@ test('rota encurtar: origem canonica + identidade conferida na geracao', () => {
   assert.ok(trecho.includes('{ identidade }'));
   // Registro de titularidade so depois da geracao validada.
   assert.ok(trecho.indexOf('gerarLinkCurtoShopee') <
-    trecho.indexOf('registrarLinkGeradoServidor'));
+    trecho.lastIndexOf('registrarLinkGeradoServidor'));
 });

@@ -216,6 +216,21 @@ function criarVerificadorOperacional(deps) {
 
   return async function verificarOfertaOperacional(oferta) {
     const snap = (oferta && oferta.precoSnapshot) || null;
+    // Simplificacao CTO: simulacao logo apos garimpo/aprovacao
+    // reutiliza evidencia fresca (<=15min) ja vinculada a aprovacao;
+    // titularidade duravel continua exigida em autorizarEnvio e o
+    // envio real sempre reconfirma na plataforma.
+    if (ehSimulacaoHomologacao(oferta) && snap && oferta.aprovacaoId &&
+        snap.consultadoEm && snap.precoCentavos != null && !snap.erroPreco) {
+      const idadeMs = agora() - Date.parse(snap.consultadoEm);
+      if (Number.isFinite(idadeMs) && idadeMs >= 0 && idadeMs <= 15 * 60 * 1000) {
+        registrar('[simulacao-reconfirmacao] marketplace=' +
+          sanitizarCodigo(snap.marketplace) +
+          ' cache=evidencia-fresca ok=sim codigo=evidencia_recente idadeMs=' + idadeMs);
+        return { ok: true, codigo: 'evidencia_recente_reutilizada',
+          snapshotAtual: clonar(snap) };
+      }
+    }
     const link = String((snap && snap.linkAfiliado) ||
       (oferta && (oferta.linkAfiliado || oferta.link)) || '');
     const usuario = oferta && (oferta._usuario || oferta.usuario);

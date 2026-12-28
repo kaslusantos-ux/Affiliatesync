@@ -510,13 +510,41 @@ async function reconfirmarLegadoMlAntesAprovar(usuario, oferta) {
   const link = String(snap.linkAfiliado || (oferta && (oferta.linkAfiliado || oferta.link)) || '');
   const ehMl = marketplace === 'mercadolivre' || marketplace === 'ml' ||
     require('./envioSeguro').urlMlAutorizada(link);
-  if (!ehMl) return false;
+  const ehShopee = marketplace === 'shopee' ||
+    require('./envioSeguro').urlShopeeAutorizada(link);
+  if (!ehMl && !ehShopee) return false;
   const legado = Boolean(oferta.exigeNovaAprovacao || oferta.motivoNovaAprovacao ||
-    (oferta.precoSnapshot && (!snap.fonte || !snap.consultadoEm)));
+    (ehMl && oferta.precoSnapshot && (!snap.fonte || !snap.consultadoEm)) ||
+    // Shopee antiga com De sem fonte estruturada: API atual nao
+    // prova esse De; reconfirmar antes da previa e exibir so o
+    // comprovado (Por), em vez de travar o lote em preco_original.
+    (ehShopee && snap.precoOriginalCentavos && !snap.fonteDe));
   if (!legado) return false;
   const candidata = require('./envioSeguro').aprovarOferta(oferta, usuario);
   const r = await verificarOfertaOperacional(
     Object.assign({}, candidata, { _usuario: usuario }));
+  if (ehShopee && r && r.snapshotAtual &&
+      (r.ok === true || (Array.isArray(r.divergencias) &&
+        r.divergencias.every((d) => d === 'preco_original' ||
+          d === 'percentual_off')))) {
+    const atual = r.snapshotAtual;
+    oferta.precoSnapshot = Object.assign({}, atual, {
+      modeloMensagem: snap.modeloMensagem || atual.modeloMensagem || null,
+      escolhaModelo: snap.escolhaModelo || atual.escolhaModelo || null,
+      consultadoEm: snap.consultadoEm || atual.consultadoEm,
+      linkAfiliado: snap.linkAfiliado || atual.linkAfiliado });
+    oferta.titulo = atual.titulo || oferta.titulo;
+    oferta.preco = atual.precoCentavos / 100;
+    oferta.precoOriginal = atual.precoOriginalCentavos
+      ? atual.precoOriginalCentavos / 100 : null;
+    oferta.precoAntigo = oferta.precoOriginal;
+    oferta.percentualOff = atual.percentualOff;
+    oferta.fontePreco = 'reconfirmacao-operacional-shopee';
+    oferta.fonte = oferta.fontePreco;
+    oferta.consultadoEm = snap.consultadoEm || atual.consultadoEm;
+    delete oferta.mensagemAprovada;
+    return true;
+  }
   if (!r || r.ok !== true) {
     const e = new Error('Identidade/preço do anúncio legado não reconfirmados; ' +
       'a oferta permanece em revisão e não foi aprovada. Reconecte o Mercado Livre ' +
@@ -859,7 +887,23 @@ app.post('/api/shopee/encurtar', async (req, res) => {
       console.log('[shopee-link] reuso destinoExato=' +
         (destinoExistenteExato ? 'sim' : 'nao'));
     }
-    if (linkExistente && destinoExistenteExato && duravelExistente) {
+    if (linkExistente && destinoExistenteExato && !duravelExistente &&
+        req.body && req.body.oferta &&
+        linkExistente === String(req.body.oferta.offerLink ||
+          req.body.oferta.linkAfiliado || '').trim()) {
+      // Destino exato comprovado sem registro: registrar e reutilizar
+      // o mesmo codigo, em vez de gerar outro a cada intermitencia
+      // do resolvedor (codigo mudando quebra fila/aprovacao).
+      await require('./envioSeguro').registrarLinkGeradoServidor({
+        link: linkExistente, usuario: loginAtual(req),
+        marketplace: 'shopee', itemId: identidade.itemId,
+        shopId: identidade.shopId,
+        fonte: 'generateShortLink-conta-autenticada' }).catch(() => null);
+    }
+    if (linkExistente && destinoExistenteExato &&
+        (duravelExistente || (req.body && req.body.oferta &&
+          linkExistente === String(req.body.oferta.offerLink ||
+            req.body.oferta.linkAfiliado || '').trim()))) {
       const propostaReuso = garimpoPlataformas.propostaComLinkShopee(
         req.body && req.body.oferta, linkExistente, originUrl, identidade);
       return res.status(200).json(Object.assign(
