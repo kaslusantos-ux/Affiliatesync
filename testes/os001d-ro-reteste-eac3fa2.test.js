@@ -18,7 +18,12 @@ test('titularidade: identidade unica com catalogo e vendedor em todos os caminho
   // Simulacao usa o mesmo helper da aprovacao/envio (sem pre-checagem
   // divergente sem catalogo que barraria A17 aprovado).
   assert.ok(ler('ambienteHomologacao.js').includes('autorizarEnvio'));
-  assert.ok((ler('envioSeguro.js').match(/identidadeComEtiquetaAtual\(snap, oferta/g) || []).length >= 2);
+  // Helper central unico (identidade + etiqueta atual + promocao
+  // Shopee pendente) usado na previa/aprovacao e na simulacao/envio.
+  assert.ok(ler('envioSeguro.js').includes(
+    'identidadeComEtiquetaAtual(\n    snap, oferta'));
+  assert.ok((ler('envioSeguro.js').match(
+    /titularidadeComPromocaoShopee\(snap, oferta/g) || []).length >= 2);
 });
 
 test('legado re-aprovado: proveniencia do snapshot nao se perde na normalizacao', () => {

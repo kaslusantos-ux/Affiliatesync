@@ -334,7 +334,8 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   // sem coluna comprovacao) continua aceito; pendente nunca.
   if ((marketplace === 'shopee' || reg.marketplace === 'shopee') &&
       (reg.comprovacao === 'pendente_conferencia_destino' ||
-       reg.fonte === 'shopee-api-offerLink-conta')) return false;
+       (reg.fonte === 'shopee-api-offerLink-conta' &&
+        reg.comprovacao !== 'geracao_servidor'))) return false;
   const id = identidade || {};
   // Link registrado para um produto nao serve para outro produto.
   const itemOk = identidadeCompativel(reg.itemId, id.itemId) ||
@@ -375,12 +376,63 @@ async function registroLinkShopeeConta(link, usuario, identidade, opcoes) {
   if (!identidadeCompativel(reg.itemId, id.itemId) ||
       !identidadeCompativel(reg.shopId, id.shopId)) return null;
   if (reg.comprovacao === 'pendente_conferencia_destino' ||
-      reg.fonte === 'shopee-api-offerLink-conta') {
+      (reg.fonte === 'shopee-api-offerLink-conta' &&
+       reg.comprovacao !== 'geracao_servidor')) {
     return { estado: 'pendente', registro: reg };
   }
   // Geracao servidor atual ou legado da mesma conta/anuncio sem
   // marcacao pendente: reutilizavel, sem regenerar outro codigo.
   return { estado: 'geracao_servidor', registro: reg };
+}
+
+// Promocao do offerLink pendente do garimpo fora da rota de encurtar:
+// previa/aprovacao/simulacao/envio conferem o destino real do curto
+// SEM registro e promovem o registro da mesma conta/anuncio somente
+// se pousar no shop/item exatos. Divergente/error_page/indisponivel
+// nao promove nem flexibiliza (reteste 46d45e1: curto abria exato,
+// mas a aprovacao direta da fila nunca chamava a promocao).
+async function promoverTitularidadeShopeePendente(snap, oferta, opcoes) {
+  const op = opcoes || {};
+  if (!snap || snap.marketplace !== 'shopee' || !snap.linkAfiliado) return false;
+  const identidade = identidadeTitularidade(snap, oferta);
+  if (!/^\d+$/.test(String(identidade.itemId || '')) ||
+      !/^\d+$/.test(String(identidade.shopId || ''))) return false;
+  let estado = null;
+  try {
+    estado = await registroLinkShopeeConta(snap.linkAfiliado, snap.usuario,
+      identidade, op);
+  } catch (e) { return false; }
+  if (!estado || estado.estado !== 'pendente') return false;
+  let destino = null;
+  try {
+    destino = await resolverLinkMarketplace(snap.linkAfiliado,
+      Object.assign({}, op, { usuario: snap.usuario,
+        buscarRegistro: async () => null }));
+  } catch (e) { return false; }
+  if (!destino || String(destino.shopId) !== String(identidade.shopId) ||
+      String(destino.itemId) !== String(identidade.itemId)) return false;
+  try {
+    await registrarLinkGeradoServidor({
+      link: snap.linkAfiliado, usuario: snap.usuario,
+      marketplace: 'shopee', itemId: String(identidade.itemId),
+      shopId: String(identidade.shopId),
+      variacao: estado.registro.variacao || null,
+      vendedor: estado.registro.vendedor || null,
+      fonte: 'generateShortLink-conta-autenticada' }, op);
+  } catch (e) { return false; }
+  console.log('[shopee-link] titularidadePromovida=sim destinoExato=sim');
+  return true;
+}
+async function titularidadeComPromocaoShopee(snap, oferta, opcoes) {
+  const identidade = await identidadeComEtiquetaAtual(
+    snap, oferta, snap.usuario, opcoes);
+  if (await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario,
+      snap.marketplace, identidade, opcoes)) return true;
+  if (!await promoverTitularidadeShopeePendente(snap, oferta, opcoes)) {
+    return false;
+  }
+  return titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario,
+    snap.marketplace, identidade, opcoes);
 }
 function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
   const op = opcoes || {};
@@ -1042,10 +1094,7 @@ async function identidadeComEtiquetaAtual(snap, oferta, usuario, opcoes) {
 async function exigirTitularidade(snap, oferta, opcoes) {
   let comprovada = false;
   try {
-    comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario,
-      snap.marketplace,
-      await identidadeComEtiquetaAtual(snap, oferta, snap.usuario, opcoes),
-      opcoes);
+    comprovada = await titularidadeComPromocaoShopee(snap, oferta, opcoes);
   } catch (e) {
     throw erroCodigo(e.codigo || 'registro_indisponivel', e.message, { status: 503 });
   }
@@ -1354,9 +1403,7 @@ async function autorizarEnvio(opcoes) {
   { // titularidade sempre exigida (sem flag de bypass)
     let comprovada = false;
     try {
-      comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario,
-        snap.marketplace,
-        await identidadeComEtiquetaAtual(snap, oferta, usuario, op), op);
+      comprovada = await titularidadeComPromocaoShopee(snap, oferta, op);
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
     // Compatibilidade de teste/integracao: registro injetado pelo
     // servidor (nunca indicador do cliente) tambem comprova.
