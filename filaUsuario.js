@@ -509,9 +509,19 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
 // aprovacaoId/mensagemAprovada), com motivo acionavel; reaprovando, o
 // servidor reconfirma de novo ou mantem em revisao. Auditoria original
 // da aprovacao permanece no registro; nada e apagado de la.
+// Ausencia de evidencia na reconfirmacao (identidade/preco nao
+// lidos agora, timeout, rede) e TRANSITORIO: bloqueia esta
+// simulacao/envio, mas nao apaga aprovacao ja comprovada no
+// servidor. So divergencia comprovada rebaixa para revisao.
+const CODIGOS_TRANSITORIOS_RECONFIRMACAO = new Set([
+  'identidade_nao_confirmada', 'reconfirmacao_sem_evidencia',
+  'preco_nao_encontrado', 'produto_exato_nao_recuperado_hub',
+  'reconfirmacao_timeout_simulacao', 'reconfirmacao_timeout',
+  'timeout', 'rede', 'indisponivel', 'marketplace_indisponivel'
+]);
 const CODIGOS_REBAIXA_REVISAO = new Set([
-  'identidade_nao_confirmada', 'identidade_divergente',
-  'reconfirmacao_sem_evidencia', 'exige_nova_aprovacao',
+  'identidade_divergente',
+  'exige_nova_aprovacao',
   'condicao_nao_reconfirmada', 'link_nao_reconfirmado',
   'preco_mudou', 'aprovacao_divergente'
 ]);
@@ -522,7 +532,8 @@ function rebaixarAprovacoesReconfirmacao(itens, resultados) {
   for (const r of Array.isArray(resultados) ? resultados : []) {
     if (!r || !r.aprovacaoId) continue;
     const codigo = String(r.codigo || r.status || '');
-    if (['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(codigo)) continue;
+    if (CODIGOS_TRANSITORIOS_RECONFIRMACAO.has(codigo) ||
+        r.transitorio === true) continue;
     if (!CODIGOS_REBAIXA_REVISAO.has(codigo) &&
         r.exigeNovaAprovacao !== true) continue;
     const item = fila.find((i) => aprovacaoDoItem(i) === r.aprovacaoId);

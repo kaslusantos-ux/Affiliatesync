@@ -59,7 +59,7 @@ test('createLink parser: string curta sem origem nao atesta sozinha', async () =
     d.origemAtestada === false));
 });
 
-test('createLink pede com timeout e lote unico de alvos', async () => {
+test('createLink pede primario unico com timeout (mecanismo keyword)', async () => {
   const pedidos = [];
   const alvos = [PERMALINK, 'https://www.mercadolivre.com.br/p/' + CAT];
   const fetchFn = async (url, init) => {
@@ -70,7 +70,7 @@ test('createLink pede com timeout e lote unico de alvos', async () => {
   const mapa = await ml.__criarLinksAfiliadosMlParaTeste(alvos, opcoes(), fetchFn);
   assert.equal(pedidos.length, 1);
   assert.ok(pedidos[0].init.signal, 'timeout signal presente');
-  assert.deepEqual(JSON.parse(pedidos[0].init.body).urls, alvos);
+  assert.deepEqual(JSON.parse(pedidos[0].init.body).urls, [PERMALINK]);
   assert.equal(mapa[PERMALINK], 'https://meli.la/LoteCod0');
 });
 

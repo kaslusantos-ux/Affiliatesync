@@ -161,18 +161,40 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   const curtosRegistrados=new Map(); let recusadoAuth=false;
   const temUtilizavel=()=>faltando.some(u=>mapa[u]);
   try{
+    const identidadeUnica=Boolean(itemEsperado||catalogoEsperado);
+    if(identidadeUnica){
+      // Link colado: primario (permalink) SOZINHO primeiro, exatamente
+      // o mecanismo provado do garimpo por palavra-chave. O lote de
+      // formas equivalentes (catalogo/pdp_filters/up) nao e esse
+      // mecanismo: operacionalmente voltava vazio/sem utilizavel e
+      // depois ainda pagava retries sequenciais (>30-60s, 0/4).
+      // Sem utilizavel do primario e sem recusa de auth, UM lote com
+      // as formas restantes; nunca 4 retries sequenciais identicos.
+      registrarDiagnostico('createLink_primario_individual',
+        {alvoTipo:tipoAlvo(faltando[0]),alvoIndice:0});
+      try{
+        const individual=await pedir([faltando[0]],6000);
+        await processarLista(individual.map(u=>
+          Object.assign({},u,{_alvoPedido:faltando[0]})));
+      }catch(e){registrarDiagnostico('createLink_primario_falhou',
+        {alvoTipo:tipoAlvo(faltando[0]),alvoIndice:0});}
+      const restantes=faltando.slice(1);
+      if(!temUtilizavel()&&!recusadoAuth&&restantes.length){
+        registrarDiagnostico('createLink_equivalentes_lote',
+          {alvoTipo:restantes.map(tipoAlvo).join(',')});
+        try{
+          const listaEquiv=await pedir(restantes);
+          await processarLista(listaEquiv);
+        }catch(e){registrarDiagnostico('createLink_equivalentes_falhou');}
+      }
+      return Object.assign({},mapa);
+    }
     let lista;
     try{lista=await pedir(faltando);}
-    catch(e){
-      // Lote estourou timeout/rede: por link ainda tenta o primario
-      // individual (keyword) abaixo; keyword mantem retorno parcial.
-      if(!itemEsperado&&!catalogoEsperado)throw e;
-      registrarDiagnostico('createLink_lote_falhou');
-      lista=[];
-    }
+    catch(e){throw e;}
     // Keyword (produtos distintos): um alvo invalido nao derruba o
     // lote; regenera individualmente os que faltaram, mesmo createLink.
-    if(lista.length<faltando.length&&faltando.length>1&&!itemEsperado&&!catalogoEsperado){
+    if(lista.length<faltando.length&&faltando.length>1){
       const vistos=new Set(lista.map(u=>u&&(u.url||u.original_url||u.originalUrl||u.long_url||u.longUrl)).filter(Boolean));
       for(const alvo of faltando){
         if(vistos.has(alvo))continue;
@@ -180,29 +202,6 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       }
     }
     await processarLista(lista);
-    // Por link (identidade unica): o lote de formas equivalentes NAO
-    // e o mecanismo do garimpo por palavra-chave (permalink unico por
-    // produto). Se o lote volta vazio OU nao rende nenhum utilizavel
-    // (origem divergente/sem curto/registro falhou), tenta o alvo
-    // primario sozinho -- exatamente como a keyword -- e depois as
-    // demais formas distintas, parando no primeiro comprovado.
-    if((itemEsperado||catalogoEsperado)&&!temUtilizavel()&&!recusadoAuth){
-      const tiposTentados=new Set(); let tentativas=0;
-      for(const alvo of faltando){
-        if(temUtilizavel()||tentativas>=4)break;
-        const tipo=tipoAlvo(alvo);
-        if(tiposTentados.has(tipo))continue;
-        tiposTentados.add(tipo); tentativas++;
-        registrarDiagnostico('createLink_retry_individual',
-          {alvoTipo:tipo,alvoIndice:faltando.indexOf(alvo)});
-        try{
-          const individual=await pedir([alvo],6000);
-          await processarLista(individual.map(u=>
-            Object.assign({},u,{_alvoPedido:alvo})));
-        }catch(e){registrarDiagnostico('createLink_retry_falhou',
-          {alvoTipo:tipo,alvoIndice:faltando.indexOf(alvo)});}
-      }
-    }
     return Object.assign({},mapa);
   }catch(e){console.log('[ml-createLink] falhou codigo='+String((e&&(e.codigo||e.code))||'rede').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64));registrarDiagnostico('createLink_rede');return Object.assign({},mapa);}
   async function processarLista(lista){

@@ -660,6 +660,20 @@ app.get('/api/shopee/buscar', async (req, res) => {
       shopId
     });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300 || resultado.dados?.errors) {
+      // Nome completo pode voltar indisponivel na API enquanto o
+      // termo progressivo funciona (Bolsa Luxor). Erro transitorio
+      // tenta a proxima keyword; autenticacao/configuracao param ja.
+      const errosShopee = (resultado.dados && resultado.dados.errors) || [];
+      const textoErroShopee = errosShopee.map((e) =>
+        (e && (e.message || e.extensions && e.extensions.code)) || '').join(' ');
+      const classeShopee = ambienteHomologacao.classificarErroMarketplace(
+        'shopee', { message: textoErroShopee, httpStatus: resultado.httpStatus });
+      if (classeShopee.codigo === 'marketplace_indisponivel' &&
+          tentativaShopee < tentativasShopee.length - 1) {
+        console.log('[shopee-buscar] tentativa=' + (tentativaShopee + 1) +
+          '/' + tentativasShopee.length + ' indisponivel; proxima keyword progressiva');
+        continue;
+      }
       return responderErroDadosShopee(res, resultado);
     }
     let nodesFinaisShopee = 0;

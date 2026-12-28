@@ -227,8 +227,8 @@ test('rebaixamento CAS preserva alteracao concorrente de outro item', async () =
   filaConcorrente[1].p.titulo = 'Titulo concorrente preservado';
   await servico.salvarFila(usuario, filaConcorrente);
   const r = await servico.rebaixarAprovacoes(usuario, [{
-    aprovacaoId, codigo: 'identidade_nao_confirmada',
-    exigeNovaAprovacao: true, motivo: 'identidade nao confirmada'
+    aprovacaoId, codigo: 'identidade_divergente',
+    exigeNovaAprovacao: true, motivo: 'identidade divergente comprovada'
   }]);
   assert.deepEqual(r.rebaixadas, [aprovacaoId]);
   assert.equal(r.fila[0].aprovacaoId, undefined);

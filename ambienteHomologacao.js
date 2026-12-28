@@ -245,7 +245,13 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
       });
-      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: !['link_afiliado_nao_comprovado','reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')), transitorio: ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')), repetivel: ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')) };
+      if (!aut.ok) {
+        // Transitorio = ausencia de evidencia agora (timeout,
+        // identidade/preco nao lidos): pula sem rebaixar aprovacao
+        // comprovada; divergencia comprovada exige nova aprovacao.
+        const transitorio = ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel','marketplace_indisponivel','identidade_nao_confirmada','reconfirmacao_sem_evidencia','preco_nao_encontrado','produto_exato_nao_recuperado_hub'].includes(String(aut.codigo||''));
+        return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: !transitorio && String(aut.codigo||'') !== 'link_afiliado_nao_comprovado', transitorio, repetivel: transitorio };
+      }
       item.oferta.__mensagemAutorizada = aut.mensagem;
       return { ok: true, mensagemAutorizada: aut.mensagem };
     };
@@ -366,6 +372,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior),
       linkAprovado: ((String(oferta.__mensagemAnterior || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
       linkFinal: ((String(mensagemFinal || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
+      transitorio: Boolean(preparadas.get(r.id) && preparadas.get(r.id).transitorio),
+      repetivel: Boolean(preparadas.get(r.id) && preparadas.get(r.id).repetivel),
       exigeNovaAprovacao: Boolean((preparadas.get(r.id) && preparadas.get(r.id).exigeNovaAprovacao) || (mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior))
     };
   });

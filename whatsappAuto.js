@@ -760,10 +760,14 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     if(!itemId && !catalogoId) return null;
     var cred={};
     try{ cred=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
+    // Titularidade ja comprovada na aprovacao (registro duravel):
+    // reconfirmacao busca so identidade/preco no Hub, SEM repetir
+    // createLink dos cards (latencia e regeneracao desnecessaria).
     var opcoesHub={cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
       etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
       usuario:usuarioOpcoes||o.usuario||o._usuario,
-      oauthUsuario:usuarioOpcoes||o.usuario||o._usuario};
+      oauthUsuario:usuarioOpcoes||o.usuario||o._usuario,
+      semCriarLinks:true};
     var info={itemId:itemId,catalogoId:catalogoId};
     var termos=[itemId,catalogoId,snap.titulo||o.titulo||o.nome].filter(Boolean);
     // Termos Hub em paralelo (item/catalogo/titulo), ordem de
@@ -828,6 +832,26 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     }
     return null;
   }
+  async function recuperarFallbackExato(o, link, usuarioOpcoes){
+    // Hub e pagina do item exato em PARALELO (antes sequencial:
+    // hub lento + pagina lenta estourava o teto da simulacao).
+    // Preferencia hub > pagina; preco_alterado comprovado manda.
+    var settled=await Promise.allSettled([
+      reconfirmarHubExato(o,link,usuarioOpcoes),
+      reconfirmarPaginaExata(o,link,usuarioOpcoes)
+    ]);
+    for(var i=0;i<settled.length;i++){
+      if(settled[i].status==='rejected' &&
+         settled[i].reason && settled[i].reason.codigo==='preco_alterado'){
+        throw settled[i].reason;
+      }
+    }
+    if(settled[0].status==='fulfilled' && settled[0].value) return settled[0].value;
+    if(settled[1].status==='fulfilled' && settled[1].value) return settled[1].value;
+    var erroPagina=settled[1].status==='rejected'?settled[1].reason:null;
+    if(erroPagina) throw erroPagina;
+    return null;
+  }
   async function reconfirmar(o, buscar, usuarioOpcoes){
     // Flag de simulacao fabricada nao contorna reconfirmacao; so a
     // oferta simulada gerada pelo servidor (example.invalid) passa.
@@ -858,9 +882,8 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       // produtoPorLink; reconfirmar lendo a pagina do item exato
       // (enriquecimento com identidade) antes de bloquear.
       if(!buscar){
-        try{ produto=await reconfirmarHubExato(o,link,usuarioOpcoes); }catch(eHub){ produto=null; }
-        if(!produto) try{
-          produto=await reconfirmarPaginaExata(o,link,usuarioOpcoes);
+        try{
+          produto=await recuperarFallbackExato(o,link,usuarioOpcoes);
         }catch(e3){
           if(e3&&e3.codigo==='preco_alterado')throw e3;
           produto=null;
@@ -877,22 +900,14 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       var atualIds=[produto.itemId,produto.id,produto.catalogoId]
         .filter(Boolean).map(function(x){return String(x).toUpperCase().replace('-','');});
       if(aprovadoIds.length && !atualIds.some(function(x){return aprovadoIds.indexOf(x)>=0;})){
-        try{
-          var hubExato=await reconfirmarHubExato(o,link,usuarioOpcoes);
-          if(hubExato) produto=hubExato;
-        }catch(eHub2){}
-        // Sucesso com preco mas sem identidade exata tambem tenta a
-        // pagina do item aprovado antes de bloquear; nunca aceita
+        // Sucesso com preco mas sem identidade exata: Hub+pagina do
+        // item aprovado em paralelo antes de bloquear; nunca aceita
         // semelhante pelo titulo/preco.
-        var idsHub=[produto.itemId,produto.id,produto.catalogoId]
-          .filter(Boolean).map(function(x){return String(x).toUpperCase().replace('-','');});
-        if(!idsHub.some(function(x){return aprovadoIds.indexOf(x)>=0;})){
-          try{
-            var paginaExata=await reconfirmarPaginaExata(o,link,usuarioOpcoes);
-            if(paginaExata) produto=paginaExata;
-          }catch(ePagina){
-            if(ePagina&&ePagina.codigo==='preco_alterado')throw ePagina;
-          }
+        try{
+          var fallbackExato=await recuperarFallbackExato(o,link,usuarioOpcoes);
+          if(fallbackExato) produto=fallbackExato;
+        }catch(eFallback){
+          if(eFallback&&eFallback.codigo==='preco_alterado')throw eFallback;
         }
       }
     }

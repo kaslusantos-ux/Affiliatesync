@@ -25,9 +25,27 @@ if(!busca.acessorioPedido){var idxAcessorio=999;ACESSORIOS.forEach(function(a){v
 if(!busca.produto&&!(busca.codigosModelo&&busca.codigosModelo.length)){
 var significativos=busca.tokens.filter(function(t){return t.length>2&&ATRIBUTOS.indexOf(t)<0;});
 if(significativos.length){var presentes=significativos.filter(function(t){return contemFrase(tudo,t);}).length;
-var minimo=significativos.length>=3?Math.max(2,Math.ceil(significativos.length/3)):Math.ceil(significativos.length/2);if(!presentes||presentes<minimo)return -Infinity;score+=presentes*15;}}
+var minimo=significativos.length>=3?Math.max(2,Math.ceil(significativos.length/2)):Math.ceil(significativos.length/2);if(!presentes||presentes<minimo)return -Infinity;score+=presentes*15;}}
 if(busca.norm&&contemFrase(tNorm,busca.norm))score+=80;busca.tokens.forEach(function(t){if(t.length>2&&contemFrase(tNorm,t))score+=6;});var vendas=Number(p&&(p.sales||p.vendas||p.sold))||0;score+=Math.min(20,Math.log10(vendas+1)*5);var nota=Number(p&&(p.ratingStar||p.nota||p.rating))||0;score+=nota*2;var comissao=Number(p&&(p.commissionRate||p.comissao))||0;score+=Math.min(10,comissao*20);return score;}
 function filtrarERanquear(produtos,termo,limite){var busca=analisarBusca(termo);var max=Number(limite)>0?Number(limite):20;var itens=(produtos||[]).map(function(p,i){return{p:p,score:pontuarProduto(p,busca),ordem:i};}).filter(function(x){return isFinite(x.score);});if(!itens.length)return busca.tokens.length?[]:(produtos||[]).slice(0,max);itens.sort(function(a,b){return b.score-a.score||a.ordem-b.ordem;});
 var vistos={};var porLoja={};var resultado=[];var resto=[];itens.forEach(function(x){var chave=normalizar(tituloProduto(x.p)).slice(0,70);if(vistos[chave])return;vistos[chave]=true;var loja=normalizar(x.p&&(x.p.shopName||x.p.loja||x.p.seller))||'sem-loja';porLoja[loja]=(porLoja[loja]||0)+1;if(porLoja[loja]<=3)resultado.push(x.p);else resto.push(x.p);});return resultado.concat(resto).slice(0,max);}
-function keywordsProgressivas(termo){var toks=tokens(termo).filter(function(t){return t.length>1&&['de','da','do','das','dos','e','em','para','com','sem'].indexOf(t)<0;});var sig=toks.filter(function(t){return ATRIBUTOS.indexOf(t)<0;});var base=sig.length>=2?sig:toks;var out=[];function add(arr){var k=arr.join(' ').trim();if(k&&out.indexOf(k)<0)out.push(k);}add(toks);add(base);[4,3,2].forEach(function(n){if(base.length>n)add(base.slice(0,n));});return out.slice(0,4);}
+function keywordsProgressivas(termo){
+  // Progressiva preservando o fim distintivo (marca/loja, ex.: Luxor
+  // Comercial): cortar so a cabeca descartava a marca e a busca
+  // generica trazia outro produto/faixa. Encurta pelo meio.
+  var toks=tokens(termo).filter(function(t){return t.length>1&&['de','da','do','das','dos','e','em','para','com','sem'].indexOf(t)<0;});
+  var sig=toks.filter(function(t){return ATRIBUTOS.indexOf(t)<0;});
+  var base=sig.length>=2?sig:toks;var out=[];
+  function add(arr){var k=arr.join(' ').trim();if(k&&out.indexOf(k)<0)out.push(k);}
+  add(toks);add(base);
+  if(base.length>=5)add(base.slice(0,2).concat(base.slice(-2)));
+  if(base.length>=4){
+    var sufixoGenerico=['comercial','loja','oficial','store','shop','brasil','importados','distribuidora'];
+    var distintivo=sufixoGenerico.indexOf(base[base.length-1])>=0
+      ? base[base.length-2] : base[base.length-1];
+    add(base.slice(0,2).concat([distintivo]));
+  }
+  if(base.length===3)add([base[0],base[2]]);
+  return out.slice(0,4);
+}
 module.exports={normalizar:normalizar,analisarBusca:analisarBusca,pontuarProduto:pontuarProduto,filtrarERanquear:filtrarERanquear,keywordsProgressivas:keywordsProgressivas};

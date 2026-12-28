@@ -30,13 +30,13 @@ function itemA17Aprovado() {
     mensagemAprovada: mensagem, msg: mensagem, p, oferta: p };
 }
 
-test('simulacao identity_not_confirmed rebaixa A17 para revisao', async () => {
+test('simulacao identidade divergente rebaixa A17 para revisao', async () => {
   const item = itemA17Aprovado();
   assert.equal(fila.resumoFila([item]).aprovadas, 1);
   const { fila: depois, rebaixadas } = fila.rebaixarAprovacoesReconfirmacao(
     [item], [{ aprovacaoId: 'apr_a17_ed775', pulada: true,
-      codigo: 'identidade_nao_confirmada', exigeNovaAprovacao: true,
-      motivo: 'Identidade do anuncio nao reconfirmada; envio bloqueado.' }]);
+      codigo: 'identidade_divergente', exigeNovaAprovacao: true,
+      motivo: 'Link aponta para outro anuncio; envio bloqueado.' }]);
   assert.deepEqual(rebaixadas, ['apr_a17_ed775']);
   const [s] = depois;
   assert.equal(s.aprovacaoId, undefined);

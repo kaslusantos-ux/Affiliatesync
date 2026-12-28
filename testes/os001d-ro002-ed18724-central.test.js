@@ -37,32 +37,34 @@ function opcoes(extra) {
     identidadeEsperada: { itemId: ITEM, catalogoId: CAT } }, extra || {});
 }
 
-test('lote nao-vazio sem utilizavel tenta primario individual (keyword)', async () => {
+test('primario individual primeiro (keyword); sem utilizavel, lote equivalentes', async () => {
+  // Reteste 5f517bd: lote de equivalentes primeiro seguia 0/4 e
+  // >30-60s; keyword (permalink unico) funciona. Primario sozinho
+  // primeiro; equivalentes so se ele nao render utilizavel.
   const diag = []; const pedidos = [];
   const fetchFn = async (url, init) => {
     const alvos = JSON.parse(init.body).urls;
     pedidos.push(alvos);
-    if (alvos.length > 1) {
-      // Lote responde, mas so com origem de outro anuncio: nenhum
-      // utilizavel. Antes: bloqueava sem tentar o primario sozinho.
+    if (alvos.length === 1 && alvos[0] === PERMALINK) {
       return resp(200, { urls: [{
         url: 'https://www.mercadolivre.com.br/p/MLB99999999?pdp_filters=item_id%3AMLB8888888888',
         short_url: 'https://meli.la/OutroCod' }] });
     }
-    return resp(200, { urls: [{ url: alvos[0],
-      short_url: 'https://meli.la/Primario1' }] });
+    return resp(200, { urls: alvos.map((u) => ({ url: u,
+      short_url: 'https://meli.la/Equivalente1' })) });
   };
   const mapa = await ml.__criarLinksAfiliadosMlParaTeste(
     [PERMALINK, CATALOGO], opcoes({ diagnosticoTitularidade: diag }), fetchFn);
-  assert.equal(mapa[PERMALINK], 'https://meli.la/Primario1');
-  assert.deepEqual(pedidos[1], [PERMALINK]);
-  assert.ok(diag.some((d) => d.codigo === 'createLink_retry_individual' &&
-    d.alvoIndice === 0));
+  assert.deepEqual(pedidos[0], [PERMALINK]);
+  assert.deepEqual(pedidos[1], [CATALOGO]);
+  assert.equal(mapa[CATALOGO], 'https://meli.la/Equivalente1');
+  assert.ok(diag.some((d) => d.codigo === 'createLink_primario_individual'));
+  assert.ok(diag.some((d) => d.codigo === 'createLink_equivalentes_lote'));
   assert.ok(!JSON.stringify(diag).includes('sessao-ficticia'));
   assert.ok(!JSON.stringify(diag).includes('tag-babi'));
 });
 
-test('lote com timeout tenta primario individual', async () => {
+test('primario com timeout tenta lote de equivalentes uma vez', async () => {
   let n = 0;
   const fetchFn = async (url, init) => {
     n++;
@@ -73,7 +75,7 @@ test('lote com timeout tenta primario individual', async () => {
   };
   const mapa = await ml.__criarLinksAfiliadosMlParaTeste(
     [PERMALINK, CATALOGO], opcoes(), fetchFn);
-  assert.equal(mapa[PERMALINK], 'https://meli.la/AposTimeout');
+  assert.equal(mapa[CATALOGO], 'https://meli.la/AposTimeout');
   assert.equal(n, 2);
 });
 
