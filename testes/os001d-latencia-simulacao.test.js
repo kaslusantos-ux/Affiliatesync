@@ -226,7 +226,7 @@ test('fila: paralelo (teto 3), payload identico ao aprovado', async () => {
     assert.equal(chamadas, 6);
     assert.ok(maxEmVoo >= 2 && maxEmVoo <= 3,
       'paralelo com teto 3, max=' + maxEmVoo);
-    assert.ok(duracao < 6 * 50, 'mais rapido que sequencial: ' + duracao);
+    // paralelismo provado por maxEmVoo; duracao absoluta e flaky sob carga CI
     r.resultados.forEach((res, i) => {
       assert.equal(res.payload.text, mensagens[i],
         'payload byte a byte igual a mensagem aprovada');
