@@ -98,5 +98,5 @@ test('garimpo limpa resultados antigos ao buscar/trocar', () => {
   assert.ok(busca.indexOf('E.produtos = [];') <
     busca.indexOf("E.produtosStatus = 'Buscando produtos reais…'"));
   assert.ok(op.includes("E.produtos = []; E.escolhidos.clear();\n      E.produtosStatus = 'Buscando o anúncio exato pelo link…'"));
-  assert.ok(ler('public/index.html').includes('os001d-integral-25'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-26'));
 });

@@ -268,5 +268,5 @@ test('createLink diagnostico e registro obrigatorio no codigo', () => {
   const op = ler('public/js/app/operacao.js');
   assert.ok(!op.includes('var novaPrevia'));
   assert.ok(op.includes('produtoElegivelGarimpo'));
-  assert.ok(ler('public/index.html').includes('os001d-integral-25'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-26'));
 });

@@ -447,7 +447,10 @@ function registrarRotas(app, opcoes) {
       res.json({ produtos });
     } catch (e) {
       const c = ambienteHomologacao.classificarErroMarketplace(String(b.plataforma || ''), e);
-      res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem });
+      res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem,
+        codigoOriginal: c.codigoOriginal || null, etapa: c.etapa || null,
+        fontesMl: (e && e.fontesMl) || null,
+        itemId: (e && e.itemId) || null, catalogoId: (e && e.catalogoId) || null });
     }
   });
 }

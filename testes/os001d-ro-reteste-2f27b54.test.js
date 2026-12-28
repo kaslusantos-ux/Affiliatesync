@@ -37,7 +37,7 @@ test('toast/notificacao duplicados e simulacao individual com payload visivel', 
   const op = ler('public/js/app/operacao.js');
   assert.ok(op.includes("A.ir('laboratorio');\n    E.labStatus = 'Simulando a oferta individual"));
   assert.ok(!op.includes('A.toast(E.labStatus);')); // toast unico inline apos reteste eac3fa2
-  assert.ok(ler('public/index.html').includes('os001d-integral-25'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-26'));
 });
 
 test('simulacao lote: pre-autorizacao paralela com cache da execucao', () => {
