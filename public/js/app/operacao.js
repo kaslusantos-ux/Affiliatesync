@@ -76,7 +76,7 @@
     return Boolean(p && p.selecionavel !== false &&
       p.titularidadeComprovada !== false && !p.motivoBloqueio &&
       A.tituloProduto(p) && A.linkProduto(p) &&
-      A.precoInfo(p).por && A.imagemProduto(p));
+      A.precoInfo(p).por);
   }
   // Elegibilidade unica tambem na fila/Lotes: item bloqueado (sem
   // titularidade, selecionavel=false ou motivo Nao selecionavel)

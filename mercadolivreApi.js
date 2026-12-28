@@ -1339,7 +1339,7 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
   }
   function candidatoTituloExato(lista, info, tituloBuscado){
     var arr = Array.isArray(lista) ? lista : ((lista && lista.produtos) || []);
-    if (!info.itemId) return null;
+    if (!info.itemId && !info.catalogoId) return null;
     for (var i=0;i<arr.length;i++){
       var c = arr[i] || {}, texto = '';
       try { texto = JSON.stringify(c).toUpperCase().replace(/-/g,''); } catch(e){}
@@ -1377,15 +1377,30 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
            var comuns = a.filter(function(x){return b.indexOf(x)>=0;}).length;
            return comuns / Math.max(a.length, b.length) >= 0.8;
          })());
-      if (!temItem && !(temCatalogo && !itemDivergente &&
+      // Reconfirmacao producao: snapshot aprovado pode conhecer so o
+      // catalogo. O card Hub que prova o par catalogo+item (campo
+      // proprio itemId/pdp_filters, nao recomendacao aninhada) com
+      // titulo equivalente identifica o anuncio exato; dois itens
+      // divergentes no mesmo card bloqueiam. Sem par provado, nao
+      // aceita: catalogo sozinho nunca vira item inventado.
+      var itensProprios = Array.from(new Set(idsCandidato.filter(function(id){
+        return id !== info.catalogoId; })));
+      var itemDoCard = '';
+      if (!info.itemId && temCatalogo && tituloEquivalente &&
+          itensProprios.length === 1) {
+        itemDoCard = itensProprios[0];
+      }
+      if (!temItem && !itemDoCard && !(temCatalogo && !itemDivergente &&
           tituloEquivalente)) continue;
-      if (itemDivergente && !temItem) continue;
+      if (itemDivergente && !temItem && !itemDoCard) continue;
+      if (!info.itemId && !itemDoCard) continue;
       var titulo = String(c.titulo||c.title||c.nome||c.name||tituloBuscado||'').trim();
       var preco = Number(c.preco != null ? c.preco : c.price) || 0;
       if (!titulo || !(preco > 0)) continue;
       var antigo = Number(c.precoAntigo||c.precoOriginal||c.original_price)||0;
       return Object.assign({}, c, {
-        id: info.itemId, itemId: info.itemId, catalogoId: info.catalogoId||c.catalogoId||'',
+        id: info.itemId || itemDoCard, itemId: info.itemId || itemDoCard,
+        catalogoId: info.catalogoId||c.catalogoId||'',
         titulo: titulo, nome: titulo, preco: preco, precoAtual: preco,
         precoAntigo: antigo > preco ? antigo : null,
         precoOriginal: antigo > preco ? antigo : undefined,

@@ -372,11 +372,11 @@ test('item16 Meus Links revalidar nao finge conferencia', () => {
   assert.match(fonte, /precoSalvo/);
 });
 
-test('item17 garimpo qualidade: sem foto/preco/link nao selecionavel', () => {
+test('item17 garimpo qualidade: sem foto nao bloqueia (CTO simplificacao)', () => {
   const semFoto = garimpo.norm({ titulo: 'X', preco: 10,
     linkAfiliado: 'https://meli.la/sem-foto' }, 'mercadolivre');
-  assert.equal(semFoto.selecionavel, false);
-  assert.ok(semFoto.motivoBloqueio);
+  assert.equal(semFoto.selecionavel, true);
+  assert.equal(semFoto.motivoBloqueio, null);
   const ok = garimpo.norm(Object.assign({}, AIWA), 'mercadolivre');
   assert.notEqual(ok.selecionavel, false);
   assert.equal(ok.precoAntigo, 165);

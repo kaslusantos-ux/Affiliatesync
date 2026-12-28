@@ -748,18 +748,39 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     var itemId=String(snap.anuncioId||o.itemId||'').toUpperCase().replace('-','');
     var catalogoId=String(snap.catalogoId||o.catalogoId||'').toUpperCase().replace('-','');
     if(itemId && catalogoId && itemId===catalogoId) itemId='';
-    if(!itemId && !catalogoId){
-      try{
-        var reg=await require('./registroOperacional').buscarLink(link);
-        var usuarioReg=String(usuarioOpcoes||o.usuario||o._usuario||'').toLowerCase();
-        if(reg && reg.usuario===usuarioReg && reg.marketplace==='mercadolivre'){
-          itemId=String(reg.itemId||'').toUpperCase().replace('-','');
-        }
-      }catch(e){}
-    }
-    if(!itemId && !catalogoId) return null;
     var cred={};
     try{ cred=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
+    // Identidade completa vem da evidencia duravel do link aprovado
+    // (conta+etiqueta atual+item/catalogo+link): snapshot so-catalogo
+    // nao pode cair nas cadeias de pagina/captcha por falta do item
+    // que o registro ja provou. Evidencia divergente bloqueia.
+    try{
+      var reg=await require('./registroOperacional').buscarLink(link);
+      var usuarioReg=String(usuarioOpcoes||o.usuario||o._usuario||'').toLowerCase();
+      if(reg && reg.usuario===usuarioReg && reg.marketplace==='mercadolivre' &&
+         reg.evidencia){
+        var ev=reg.evidencia;
+        var evItem=String(ev.itemId||'').toUpperCase().replace('-','');
+        var evCatalogo=String(ev.catalogoId||'').toUpperCase().replace('-','');
+        if((itemId && evItem && itemId!==evItem) ||
+           (catalogoId && evCatalogo && catalogoId!==evCatalogo)){
+          throw erroCodigo('identidade_divergente',
+            'Evidencia duravel do link diverge do anuncio aprovado; reconfirmacao bloqueada.');
+        }
+        var etiquetaAtual=cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta||null;
+        if(require('./envioSeguro').validarEvidenciaTitularidade(ev,{
+             usuario:usuarioReg, link:link,
+             itemId:itemId||evItem||null,
+             catalogoId:catalogoId||evCatalogo||null,
+             etiqueta:etiquetaAtual})){
+          itemId=itemId||evItem; catalogoId=catalogoId||evCatalogo;
+          if(itemId && catalogoId && itemId===catalogoId) itemId='';
+        }
+      }
+    }catch(eReg){
+      if(eReg && eReg.codigo==='identidade_divergente') throw eReg;
+    }
+    if(!itemId && !catalogoId) return null;
     // Titularidade ja comprovada na aprovacao (registro duravel):
     // reconfirmacao busca so identidade/preco no Hub, SEM repetir
     // createLink dos cards (latencia e regeneracao desnecessaria).
@@ -772,7 +793,7 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     // Simplificacao CTO: UMA busca Hub por titulo (identidade exata
     // exigida no candidato); itemId so como fallback. Antes eram 3
     // buscas + pagina em paralelo repetindo a mesma evidencia.
-    var termos=[snap.titulo||o.titulo||o.nome,itemId].filter(Boolean);
+    var termos=[snap.titulo||o.titulo||o.nome,itemId,catalogoId].filter(Boolean);
     for(var i=0;i<termos.length;i++){
       var buscaHub;
       try{ buscaHub=await ml.buscarHubAfiliadosMl(termos[i],20,opcoesHub,fetch); }
@@ -839,17 +860,39 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     return null;
   }
   async function recuperarFallbackExato(o, link, usuarioOpcoes){
-    // Hub e pagina do item exato em PARALELO (antes sequencial:
-    // hub lento + pagina lenta estourava o teto da simulacao).
-    // Preferencia hub > pagina; preco_alterado comprovado manda.
-    // Hub exato primeiro (mesma fonte do snapshot aprovado);
-    // pagina exata so se o Hub nao trouxer evidencia. Sem repetir
-    // consultas em paralelo nem aumentar timeout.
+    // Simplificacao producao (logs >15min: Hub titulo match preco
+    // exato/IDs exatos, mas cadeia captcha/401/enriquecer preco 0
+    // bloqueava 44s): evidencia Hub exata (item/catalogo/preco) +
+    // link duravel aprovado reconfirma. Pagina exata SO quando o
+    // snapshot aprovado afirma De/condicao/alternativo que o card
+    // Hub nao trouxe; falha da pagina nao apaga a evidencia Hub
+    // (a comparacao decide divergencia/nova aprovacao). Sem Hub
+    // exato, falha rapida transitoria: nada de cadeia
+    // produtoPorLinkMl/captcha repetindo a mesma pergunta.
     var doHub=null;
     try{ doHub=await reconfirmarHubExato(o,link,usuarioOpcoes); }
-    catch(eHub){ if(eHub&&eHub.codigo==='preco_alterado')throw eHub; }
-    if(doHub) return doHub;
-    return reconfirmarPaginaExata(o,link,usuarioOpcoes);
+    catch(eHub){
+      if(eHub&&(eHub.codigo==='preco_alterado'||
+         eHub.codigo==='identidade_divergente'))throw eHub;
+    }
+    if(!doHub) return null;
+    var snapF=o.precoSnapshot||{};
+    var afirmaDe=snapF.precoOriginalCentavos!=null;
+    var afirmaCondicao=Boolean(snapF.condicaoPagamento||
+      snapF.precoAlternativoCentavos!=null);
+    var hubSemDe=afirmaDe&&!(Number(doHub.precoAntigo||doHub.precoOriginal)>0);
+    var hubSemCondicao=afirmaCondicao&&!doHub.condicaoPagamento&&
+      doHub.precoAlternativo==null;
+    if(hubSemDe||hubSemCondicao){
+      try{
+        var daPagina=await reconfirmarPaginaExata(o,link,usuarioOpcoes);
+        if(daPagina) return daPagina;
+      }catch(ePagina){
+        if(ePagina&&ePagina.codigo==='preco_alterado')throw ePagina;
+        // Pagina captcha/401/preco 0 nao invalida Hub exato.
+      }
+    }
+    return doHub;
   }
   async function reconfirmar(o, buscar, usuarioOpcoes){
     // Flag de simulacao fabricada nao contorna reconfirmacao; so a
@@ -870,19 +913,19 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
         // 45s em 3/3 (logs a01969d); so entra se o caminho exato
         // nao trouxer evidencia.
         try{ produto=await recuperarFallbackExato(o,link,usuarioOpcoes); }
-        catch(eRapido){ if(eRapido&&eRapido.codigo==='preco_alterado')throw eRapido; produto=null; }
+        catch(eRapido){
+          if(eRapido&&(eRapido.codigo==='preco_alterado'||
+             eRapido.codigo==='identidade_divergente'))throw eRapido;
+          produto=null;
+        }
         if(!produto){
-          var mlRapido=require('./mercadolivreApi');
-          var credRapido={};
-          try{ credRapido=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
-          var rRapido=await mlRapido.produtoPorLinkMl(link,{
-            cookie:credRapido.mlCookie||credRapido.mlLinkbuilderCookie,
-            etiqueta:credRapido.mlEtiqueta||credRapido.mlLinkbuilderEtiqueta,
-            usuario:usuarioOpcoes||o.usuario||o._usuario,
-            oauthUsuario:usuarioOpcoes||o.usuario||o._usuario,
-            __titularidadeDuravelInterna:true
-          },fetch);
-          produto=rRapido&&(rRapido.produto||(rRapido.produtos&&rRapido.produtos[0]));
+          // Identidade conhecida sem evidencia Hub exata agora:
+          // transitorio rapido, sem cadeia captcha/produtoPorLinkMl
+          // (44s) e sem aceitar semelhante. Aprovacao preservada.
+          throw erroCodigo('identidade_nao_confirmada',
+            'Reconfirmacao do anuncio exato sem evidencia Hub agora para "'+
+            String(o.titulo||o.nome||'oferta').slice(0,60)+
+            '"; envio bloqueado sem inventar preco. Tente de novo em instantes.');
         }
       }
       else{
@@ -899,6 +942,10 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
         produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
       }
     }catch(e){
+      // Falha rapida ja diagnosticada no caminho exato nao repete
+      // Hub/pagina/captcha: transitorio preserva a aprovacao.
+      if(e&&['identidade_nao_confirmada','identidade_divergente',
+          'preco_alterado'].includes(e.codigo))throw e;
       produto=null;
       // RO: link aprovado pode cair em verificacao no caminho
       // produtoPorLink; reconfirmar lendo a pagina do item exato

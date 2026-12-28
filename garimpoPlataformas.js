@@ -259,12 +259,13 @@ function norm(p, plat) {
   if (r.priceMin != null && r.priceMax != null && r.priceMin > r.priceMax) {
     r.preco = 0; r.price = 0; r.faixaPreco = false; r.tipoPreco = 'por';
   }
-  // Qualidade: sem titulo/preco/link/foto nao e selecionavel, com motivo.
+  // CTO simplificacao: titulo/preco/link sao obrigatorios; foto e
+  // metricas comerciais (score/avaliacao/vendas/comissao/desconto/
+  // frete/popularidade) sao informativas e nao bloqueiam.
   const motivos = [];
   if (!r.titulo) motivos.push('sem título');
   if (!(r.preco > 0)) motivos.push('sem preço comprovado');
   if (!r.linkAfiliado) motivos.push('sem link');
-  if (!r.imagem) motivos.push('sem foto');
   if (plat === 'mercadolivre' && r.linkAfiliado &&
       !envioSeguro.urlMlAutorizada(r.linkAfiliado)) {
     motivos.push('link fora do Mercado Livre');

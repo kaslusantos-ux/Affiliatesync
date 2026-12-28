@@ -14,6 +14,14 @@ ml.produtoPorLinkMl = async (link) => {
   if (/sem-preco/.test(link)) return null;
   return { produto: { titulo: 'Fone Inova', preco: 67.6, precoAntigo: 145, itemId: 'MLB123456', fonteDe: 'hub-ml-item-exato' } };
 };
+// Reconfirmacao producao simplificada: identidade conhecida usa
+// evidencia Hub exata, sem cadeia produtoPorLinkMl/captcha.
+ml.buscarHubAfiliadosMl = async (termo) => {
+  if (!/Fone Inova/.test(String(termo))) return [];
+  return [{ id: 'MLB123456', itemId: 'MLB123456', titulo: 'Fone Inova',
+    preco: 67.6, precoAntigo: 145,
+    urlOriginal: 'https://produto.mercadolivre.com.br/MLB-123456-_JM' }];
+};
 const wa = require('../whatsappAuto');
 const envioSeguro = require('../envioSeguro');
 async function aprovar(o, usuario) {
