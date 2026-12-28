@@ -858,7 +858,19 @@
           'exibida; nada foi aplicado. Confira a nova mensagem ' +
           'final e aprove explicitamente de novo.');
       }
-      var item = E.fila[entrada.indice];
+      // A sincronizacao da fila (5s) pode substituir E.fila durante
+      // a aprovacao coletiva longa: indice antigo pode apontar para
+      // outro item ou undefined ("Cannot set properties of
+      // undefined (setting 'p')", reteste 695e6b3 lote 60). Localiza
+      // pela chave estavel da previa; se sumiu da fila atual,
+      // reaplica no item conferido e o reinsere sem duplicar.
+      var chaveEntrada = chaveItemRevisao(entrada.item);
+      var item = E.fila.find(function (atual) {
+        return atual && chaveItemRevisao(atual) === chaveEntrada;
+      }) || entrada.item;
+      if (E.fila.indexOf(item) < 0) {
+        E.fila.splice(Math.min(entrada.indice, E.fila.length), 0, item);
+      }
       item.p = Object.assign({}, A.itemProduto(item), oferta);
       delete item.p.exigeNovaAprovacao;
       delete item.p.motivoNovaAprovacao;

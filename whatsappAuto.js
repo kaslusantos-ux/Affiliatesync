@@ -793,17 +793,47 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     // Simplificacao CTO: UMA busca Hub por titulo (identidade exata
     // exigida no candidato); itemId so como fallback. Antes eram 3
     // buscas + pagina em paralelo repetindo a mesma evidencia.
-    var termos=[snap.titulo||o.titulo||o.nome,itemId,catalogoId].filter(Boolean);
-    for(var i=0;i<termos.length;i++){
+    var tituloHub=snap.titulo||o.titulo||o.nome||'';
+    var palavrasHub=String(tituloHub).split(/\s+/).filter(Boolean);
+    // Reteste 695e6b3 (>15min): titulo completo so na 1a pagina do
+    // Hub nao trazia o anuncio exato (relevancia muda) e a
+    // identidade caia sem evidencia. Pagina o titulo (offset) e
+    // tenta termo curto, sempre exigindo candidato exato; para na
+    // primeira evidencia. Limite 50 = extracao, nao aceitacao.
+    var tentativas=[];
+    if(tituloHub){
+      tentativas.push({termo:tituloHub,offset:0});
+      tentativas.push({termo:tituloHub,offset:18});
+      tentativas.push({termo:tituloHub,offset:36});
+      if(palavrasHub.length>3){
+        tentativas.push({termo:palavrasHub.slice(0,3).join(' '),offset:0});
+        tentativas.push({termo:palavrasHub.slice(0,3).join(' '),offset:18});
+      }
+    }
+    if(itemId) tentativas.push({termo:itemId,offset:0});
+    if(catalogoId) tentativas.push({termo:catalogoId,offset:0});
+    for(var i=0;i<tentativas.length;i++){
       var buscaHub;
-      try{ buscaHub=await ml.buscarHubAfiliadosMl(termos[i],20,opcoesHub,fetch); }
+      try{ buscaHub=await ml.buscarHubAfiliadosMl(
+        tentativas[i].termo,50,opcoesHub,fetch,tentativas[i].offset); }
       catch(e){ continue; }
       var candidato=ml.__candidatoHubTituloMlParaTeste(
-        buscaHub,info,snap.titulo||o.titulo||o.nome||'');
+        buscaHub,info,tituloHub);
+      console.log('[ml-reconfirmacao-hub] tentativa='+(i+1)+'/'+
+        tentativas.length+' offset='+tentativas[i].offset+
+        ' produtos='+(((buscaHub&&buscaHub.produtos)||[]).length)+
+        ' exato='+(candidato?'sim':'nao'));
       if(candidato && Number(candidato.preco)>0){
         candidato.linkAfiliado=link; candidato.link=link;
         candidato.fontePreco='hub-ml-reconfirmacao';
         return candidato;
+      }
+      if(!((buscaHub&&buscaHub.produtos)||[]).length &&
+         tentativas[i].offset>0) {
+        // Pagina vazia: proximas paginas do mesmo termo tambem
+        // vazias; pula direto para o termo seguinte.
+        while(i+1<tentativas.length &&
+              tentativas[i+1].termo===tentativas[i].termo) i++;
       }
     }
     return null;
