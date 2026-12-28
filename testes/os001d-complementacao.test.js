@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001D complementacao (CTO, commit ebb62e0): interface principal do
 // prototipo aprovado + correcoes de Modelos de Mensagens.
 // Funcional, concorrencia e integracao HTTP com transporte ficticio;
@@ -113,7 +114,8 @@ test('aprovacao anterior (convite antes da urgencia) continua valida', async () 
     conviteTexto: 'Grupo', conviteLinks: ['https://chat.whatsapp.com/g']
   }, opcoes);
   await require('../registroOperacional').salvarLink({ link: 'https://meli.la/legado',
-    usuario: 'legado', marketplace: 'mercadolivre', itemId: 'MLB123456' }, opcoesRegistro);
+    usuario: 'legado', marketplace: 'mercadolivre', itemId: 'MLB123456',
+    ...evidenciaTeste('https://meli.la/legado', 'legado', 'MLB123456') }, opcoesRegistro);
   const aprovada = await envioSeguro.registrarAprovacaoServidor({
     titulo: 'Fone', preco: 50, marketplace: 'mercadolivre', itemId: 'MLB123456',
     linkAfiliado: 'https://meli.la/legado',
@@ -154,7 +156,8 @@ async function chamar(metodo, rota, contaId, corpo) {
 test.before(async () => {
   const reg = require('../registroOperacional');
   for (const link of ['https://meli.la/http-comp', 'https://meli.la/http-sem']) {
-    await reg.salvarLink({ link, usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123456' },
+    await reg.salvarLink({ link, usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123456',
+      ...evidenciaTeste(link, 'lucas-barbara', 'MLB123456') },
       { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
   }
   filho = spawn(process.execPath, ['server.js'], {

@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 /* OS-001D validacao operacional: RO-001 (conversao monetaria),
    RO-002 (garimpo por link meli.la/2KyBSeH) e itens 1-20.
    Fixtures fiéis, sem rede, sem credencial real, sem disparo. */
@@ -91,7 +92,8 @@ test('RO-001 De menor que Por bloqueia; De igual descarta; % incompatível cai',
     { precoCentavos: 12900, precoOriginalCentavos: 165, percentualOff: 21 }),
     'de_menor_que_por');
   await envioSeguro.registrarLinkGeradoServidor({ link: AIWA.linkAfiliado,
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: AIWA.itemId });
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: AIWA.itemId,
+    ...evidenciaTeste(AIWA.linkAfiliado, 'lucas-barbara', AIWA.itemId) });
   await assert.rejects(
     envioSeguro.registrarAprovacaoServidor(
       Object.assign({}, AIWA, { precoAntigo: 1.65 }), 'lucas-barbara'),
@@ -409,7 +411,8 @@ test('item20 parcelas semJuros=false nao escreve sem juros; comissao floor', () 
 
 test('fluxo fila->previa->aprovacao->simulacao payload identico', async () => {
   await envioSeguro.registrarLinkGeradoServidor({ link: AIWA.linkAfiliado,
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: AIWA.itemId });
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: AIWA.itemId,
+    ...evidenciaTeste(AIWA.linkAfiliado, 'lucas-barbara', AIWA.itemId) });
   const previa = await envioSeguro.registrarPreviaServidor(AIWA, 'lucas-barbara');
   assert.match(previa.mensagemFinal, /~De R\$ 165,00~/);
   const aprovada = await envioSeguro.aprovarComPreviaServidor(

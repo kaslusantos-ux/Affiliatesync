@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001B bloqueios criticos (CTO 26/12): regressao de cada falha
 // reproduzida na auditoria independente do patch 9741011.
 const os = require('node:os');
@@ -41,7 +42,7 @@ const galaxy = () => ({ titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Pr
   precoAlternativo: 969, itemId: 'MLB1234567890', linkAfiliado: 'https://meli.la/galaxy-teste', _usuario: 'lucas-barbara' });
 async function aprovada(usuario) {
   const entrada = galaxy();
-  await envioSeguro.registrarLinkGeradoServidor({ link: entrada.linkAfiliado, usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor' });
+  await envioSeguro.registrarLinkGeradoServidor({ link: entrada.linkAfiliado, usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor', ...evidenciaTeste(entrada.linkAfiliado, usuario || 'lucas-barbara', 'MLB1234567890') });
   const o = await envioSeguro.registrarAprovacaoServidor(entrada, usuario || 'lucas-barbara');
   return o;
 }

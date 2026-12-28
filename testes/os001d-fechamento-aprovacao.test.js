@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001D fechamento da aprovacao e integracao visual (referencia
 // a1426f1): previa integral registrada no servidor, CAS de modelos,
 // validacao central, seletor sincronizado e menus sem ciclo de update.
@@ -21,7 +22,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'affiliatesync-os001d-fech-'))
 const opModelos = { arquivo: path.join(tmp, 'modelos.json'), env: {} };
 const opRegistro = { arquivo: path.join(tmp, 'registro.json'), env: {} };
 const ofertaBase = {
-  titulo: 'Fone Fechamento', marketplace: 'mercadolivre', itemId: 'MLB123',
+  titulo: 'Fone Fechamento', marketplace: 'mercadolivre', itemId: 'MLB123123',
   shopId: 'loja1', preco: 67.6, linkAfiliado: 'https://meli.la/fechamento'
 };
 
@@ -136,7 +137,8 @@ test('previa integral: sem previa bloqueia e qualquer divergencia bloqueia', asy
     modeloMensagem: modelos.snapshotModelo(modelo)
   });
   await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
-    usuario: 'previa', marketplace: 'mercadolivre', itemId: 'MLB123' }, opRegistro);
+    usuario: 'previa', marketplace: 'mercadolivre', itemId: 'MLB123123',
+    ...evidenciaTeste(ofertaBase.linkAfiliado, 'previa', 'MLB123123') }, opRegistro);
   await assert.rejects(
     () => envioSeguro.aprovarComPreviaServidor(comModelo, 'previa', null, opRegistro),
     (e) => e.codigo === 'previa_ausente');
@@ -147,7 +149,7 @@ test('previa integral: sem previa bloqueia e qualquer divergencia bloqueia', asy
   const divergencias = [
     ['preco', Object.assign({}, comModelo, { preco: 60 }), 'previa'],
     ['link', Object.assign({}, comModelo, { linkAfiliado: 'https://meli.la/outro' }), 'previa'],
-    ['anuncio', Object.assign({}, comModelo, { itemId: 'MLB999' }), 'previa'],
+    ['anuncio', Object.assign({}, comModelo, { itemId: 'MLB999999' }), 'previa'],
     ['mensagem', Object.assign({}, comModelo, { titulo: 'Outro titulo' }), 'previa'],
     ['usuario', comModelo, 'mariana'],
     ['modelo', Object.assign({}, comModelo, {
@@ -276,7 +278,8 @@ async function esperar(porta) {
 }
 test.before(async () => {
   await require('../registroOperacional').salvarLink({ link: ofertaBase.linkAfiliado,
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123' },
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB123123',
+    ...evidenciaTeste(ofertaBase.linkAfiliado, 'lucas-barbara', 'MLB123123') },
     { arquivo: path.join(tmp, 'registro-http.json'), env: {} });
   filho = subir(PORTA, {}, 'http');
   filhoFalha = subir(PORTA_FALHA, {

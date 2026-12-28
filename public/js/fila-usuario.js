@@ -72,6 +72,8 @@
   // Servidor manda; item local novo (aprovado depois da ultima sincronizacao
   // do servidor) entra no fim para nao perder trabalho feito offline.
   function mesclar(servidor, local, servidorAtualizadoEm) {
+    servidor = reidratarFilaTransporte(servidor);
+    local = reidratarFilaTransporte(local);
     var base = limpar(servidor);
     var chaves = {};
     var porChave = {};
@@ -117,6 +119,83 @@
     };
     return ultimoErroServidor;
   }
+  // Compactacao de transporte (HTTP 413 em lote de 60): omite campo
+  // do item somente quando exatamente igual ao de `p` e lista o
+  // omitido em transporteCompacto; o servidor reidrata o listado
+  // (filaTransporte.js) e a forma persistida nao muda. Divergencia
+  // nunca e descartada: campo diferente segue inteiro no corpo.
+  function iguaisTransporte(a, b) {
+    if (a === b) return true;
+    try { return JSON.stringify(a) === JSON.stringify(b); }
+    catch (e) { return false; }
+  }
+  function mensagemCanonica(p) {
+    return p.mensagemAprovada || p.mensagemPronta ||
+      p.mensagemProposta || p.mensagemPreview ||
+      (p.dadosComerciais && p.dadosComerciais.mensagem) || '';
+  }
+  function compactarItemTransporte(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        !item.p || typeof item.p !== 'object' || Array.isArray(item.p) ||
+        Object.prototype.hasOwnProperty.call(item, 'transporteCompacto')) {
+      return item;
+    }
+    var p = item.p;
+    var canonico = {
+      oferta: p, titulo: p.titulo, msg: mensagemCanonica(p),
+      mensagem: mensagemCanonica(p), aprovacaoId: p.aprovacaoId,
+      aprovacaoVersao: p.aprovacaoVersao,
+      precoSnapshot: p.precoSnapshot,
+      mensagemAprovada: p.mensagemAprovada
+    };
+    var omitidos = Object.keys(canonico).filter(function (campo) {
+      return Object.prototype.hasOwnProperty.call(item, campo) &&
+        iguaisTransporte(item[campo], canonico[campo]);
+    });
+    if (!omitidos.length) return item;
+    var copia = Object.assign({}, item);
+    omitidos.forEach(function (campo) { delete copia[campo]; });
+    copia.transporteCompacto = omitidos;
+    return copia;
+  }
+  function compactarFilaTransporte(fila) {
+    return (Array.isArray(fila) ? fila : []).map(compactarItemTransporte);
+  }
+  // Espelho defensivo da reidratacao do servidor: se uma resposta
+  // ainda trouxer transporteCompacto, restaura so o listado a partir
+  // de p. Resposta normal do servidor ja vem reidratada (no-op).
+  function reidratarItemTransporte(item) {
+    if (!item || typeof item !== 'object' || Array.isArray(item) ||
+        !Array.isArray(item.transporteCompacto) ||
+        !item.p || typeof item.p !== 'object') return item;
+    var p = item.p;
+    var canonico = {
+      oferta: p, titulo: p.titulo, msg: mensagemCanonica(p),
+      mensagem: mensagemCanonica(p), aprovacaoId: p.aprovacaoId,
+      aprovacaoVersao: p.aprovacaoVersao,
+      precoSnapshot: p.precoSnapshot,
+      mensagemAprovada: p.mensagemAprovada
+    };
+    var campos = item.transporteCompacto;
+    var valido = campos.every(function (campo) {
+      return Object.prototype.hasOwnProperty.call(canonico, campo) &&
+        !Object.prototype.hasOwnProperty.call(item, campo);
+    });
+    if (!valido) return item;
+    campos.forEach(function (campo) {
+      item[campo] = campo === 'oferta' || campo === 'precoSnapshot'
+        ? JSON.parse(JSON.stringify(canonico[campo] || null))
+        : canonico[campo];
+      if (campo === 'precoSnapshot' && canonico[campo] === undefined) {
+        item[campo] = undefined;
+      }
+    });
+    delete item.transporteCompacto;
+    return item;
+  }
+  function reidratarFilaTransporte(fila) {
+    return (Array.isArray(fila) ? fila : []).map(reidratarItemTransporte);
+  }
   function pedir(metodo, corpo) {
     return fetch('/api/whatsapp-auto/fila', {
       method: metodo,
@@ -154,7 +233,8 @@
       return Promise.resolve(null);
     }
     return pedir('PUT', {
-      fila: limpar(fila), baseAtualizadoEm: baseAtualizadoEm
+      fila: compactarFilaTransporte(limpar(fila)),
+      baseAtualizadoEm: baseAtualizadoEm
     }).then(function (r) {
       if (sessao !== sessaoLocal) return null;
       registrarErroServidor(r);
@@ -315,7 +395,8 @@
       pronto = true;
       try { if (aplicarAtual) aplicarAtual(filaFinal); } catch (e) {}
       if (JSON.stringify(filaFinal) !==
-          JSON.stringify(limpar(r.dados.fila || []))) {
+          JSON.stringify(limpar(reidratarFilaTransporte(
+            r.dados.fila || [])))) {
         return salvarAgora(filaFinal);
       }
       return r;
@@ -334,6 +415,7 @@
     encerrarSessaoLocal: encerrarSessaoLocal,
     agendarSalvar: agendarSalvar,
     salvarAgora: salvarAgora,
+    compactarFilaTransporte: compactarFilaTransporte,
     precisamNovaAprovacao: precisamNovaAprovacao,
     aplicarFilaServidor: aplicarFilaServidor,
     ultimoErro: function () { return ultimoErroServidor; },

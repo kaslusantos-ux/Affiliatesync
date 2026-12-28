@@ -13,12 +13,12 @@ test('titularidade: identidade unica com catalogo e vendedor em todos os caminho
   const oferta = { catalogoId: 'MLB222', loja: 'Loja X' };
   assert.deepEqual(envio.identidadeTitularidade(snap, oferta), {
     itemId: 'MLB111', catalogoId: 'MLB222', shopId: '9',
-    variacao: 'v1', vendedor: 'Loja X'
+    variacao: 'v1', vendedor: 'Loja X', etiqueta: null
   });
   // Simulacao usa o mesmo helper da aprovacao/envio (sem pre-checagem
   // divergente sem catalogo que barraria A17 aprovado).
   assert.ok(ler('ambienteHomologacao.js').includes('autorizarEnvio'));
-  assert.ok((ler('envioSeguro.js').match(/identidadeTitularidade\(snap, oferta\)/g) || []).length >= 3);
+  assert.ok((ler('envioSeguro.js').match(/identidadeComEtiquetaAtual\(snap, oferta/g) || []).length >= 2);
 });
 
 test('legado re-aprovado: proveniencia do snapshot nao se perde na normalizacao', () => {

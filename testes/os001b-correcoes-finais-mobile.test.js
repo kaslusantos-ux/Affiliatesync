@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001B correcoes finais pos-homologacao mobile (CTO 26/12):
 // percentual oficial/floor, Pix+parcelas, painel persistente,
 // simulacao exatamente da selecao e card do Garimpo uniforme.
@@ -27,7 +28,7 @@ ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
 };
 
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId] of [['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, fonte: 'teste-servidor', ...evidenciaTeste(link, usuario, itemId) }); } }
 const ml = require('../mercadolivreApi');
 
 const raiz = path.join(__dirname, '..');

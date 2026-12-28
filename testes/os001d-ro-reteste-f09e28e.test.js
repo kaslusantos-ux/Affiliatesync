@@ -6,6 +6,7 @@ const registro = require('../registroOperacional');
 const historico = require('../supabaseHistorico');
 const shopee = require('../shopeeApi');
 const ml = require('../mercadolivreApi');
+const { evidenciaTeste } = require('./evidencia-teste');
 const raiz = path.join(__dirname, '..'); const ler = f => fs.readFileSync(path.join(raiz, f), 'utf8');
 
 test('legado aprovado comprovado sem proveniencia volta para revisao sem Pix/De', async () => {
@@ -88,8 +89,17 @@ test('ML link exato caminho rapido Hub e cache produto', async () => {
     return { status: 200, ok: true, url: u,
       headers: { get: () => null }, text: async () => '<title>verificacao</title>' };
   };
+  // CTO-04/05: cache/atalho so com evidencia duravel relida.
+  const regCache = { arquivo: path.join(os.tmpdir(),
+    'registro-f09-cache-' + process.pid + '.json'), env: {} };
+  await require('../envioSeguro').registrarLinkGeradoServidor({
+    link: 'https://meli.la/novo', usuario: 'lucas-barbara',
+    marketplace: 'mercadolivre', itemId: 'MLB5523722395',
+    catalogoId: 'MLB29736240', fonte: 'teste',
+    ...evidenciaTeste('https://meli.la/novo', 'lucas-barbara',
+      'MLB5523722395', 'MLB29736240', 'etiqueta-teste') }, regCache);
   const opcoes = { fetch: fetchMock, etiqueta: 'etiqueta-teste', cookie: 'ssid=x',
-    usuario: 'lucas-barbara',
+    usuario: 'lucas-barbara', registroOpcoes: regCache,
     buscarHub: async (termo) => { hubChamadas++;
       if (termo !== 'MLB5523722395') return { produtos: [] };
       return { produtos: [{ id: 'MLB5523722395', itemId: 'MLB5523722395',

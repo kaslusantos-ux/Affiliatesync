@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001C / parecer CTO 981ecb2: aprovacao servidor, titularidade
 // duravel vinculada, destino, reconfirmacao comparavel, bloqueio
 // global, isolamento, reinicio, duplicidade, 200 simuladas.
@@ -26,7 +27,8 @@ const galaxy = (extra) => Object.assign({ titulo: 'Celular Samsung Galaxy A17, 1
 async function aprovada(usuario, extra) {
   const entrada = galaxy(extra);
   await envioSeguro.registrarLinkGeradoServidor({ link: entrada.linkAfiliado,
-    usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: entrada.itemId, fonte: 'teste-servidor' });
+    usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: entrada.itemId, fonte: 'teste-servidor',
+    ...evidenciaTeste(entrada.linkAfiliado, usuario || 'lucas-barbara', entrada.itemId) });
   const o = await envioSeguro.registrarAprovacaoServidor(entrada, usuario || 'lucas-barbara');
   return o;
 }
@@ -136,7 +138,8 @@ test('200 ofertas simuladas: aprovacao identica ao payload, falhas pulam', async
     const o = await aprovada('lucas-barbara', { titulo: 'Produto simulado ' + i,
       itemId: 'MLB' + (2000000000 + i), linkAfiliado: 'https://meli.la/sim-' + i });
     await envioSeguro.registrarLinkGeradoServidor({ link: o.precoSnapshot.linkAfiliado,
-      usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB' + (2000000000 + i), fonte: 'teste' });
+      usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB' + (2000000000 + i), fonte: 'teste',
+      ...evidenciaTeste(o.precoSnapshot.linkAfiliado, 'lucas-barbara', 'MLB' + (2000000000 + i)) });
     const verificar = i % 10 === 9
       ? async () => ({ ok: false, codigo: 'preco_nao_encontrado', motivo: 'falha intermediaria' })
       : verificarOk;

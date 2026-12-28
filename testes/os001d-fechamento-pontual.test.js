@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001D fechamento pontual: tres achados do CTO exercitados pelo
 // contrato HTTP real que a interface integral usa, em homologacao.
 // Nenhum disparo real; producao intocada.
@@ -19,7 +20,7 @@ const SENHA = 'senha-teste-os001d-pontual';
 const PORTA = 39000 + (process.pid % 1000);
 let filho = null;
 const ofertaBase = {
-  titulo: 'Fone Pontual', marketplace: 'mercadolivre', itemId: 'MLB321',
+  titulo: 'Fone Pontual', marketplace: 'mercadolivre', itemId: 'MLB321321',
   shopId: 'loja1', preco: 67.6, linkAfiliado: 'https://meli.la/pontual'
 };
 
@@ -67,9 +68,10 @@ assert.match(operacaoJs, /escolhaModelo: E\.escolhaModelo/);
 assert.match(operacaoJs, /aprovarEntrada\(entrada, previa\)/);
 assert.match(configuracoesJs, /versaoEsperada = modeloEditando\.versao/);
 assert.match(configuracoesJs, /padraoEsperado = Boolean\(modeloEditando\.padrao\)/);
+const IDS_PONTUAL = { padrao: 'MLB111111', especifico: 'MLB222222', sem: 'MLB333333' };
 function novaOferta(sufixo) {
   return Object.assign({}, ofertaBase, {
-    titulo: 'Fone Pontual ' + sufixo, itemId: 'MLB-' + sufixo,
+    titulo: 'Fone Pontual ' + sufixo, itemId: IDS_PONTUAL[sufixo],
     linkAfiliado: 'https://meli.la/pontual-' + sufixo
   });
 }
@@ -87,7 +89,9 @@ test.before(async () => {
   for (const sufixo of ['', 'padrao', 'especifico', 'sem']) {
     await reg.salvarLink({ link: 'https://meli.la/pontual' + (sufixo ? '-' + sufixo : ''),
       usuario: 'lucas-barbara', marketplace: 'mercadolivre',
-      itemId: sufixo ? 'MLB-' + sufixo : ofertaBase.itemId },
+      itemId: sufixo ? IDS_PONTUAL[sufixo] : ofertaBase.itemId,
+      ...evidenciaTeste('https://meli.la/pontual' + (sufixo ? '-' + sufixo : ''),
+        'lucas-barbara', sufixo ? IDS_PONTUAL[sufixo] : ofertaBase.itemId) },
       { arquivo: path.join(tmp, 'registro.json'), env: {} });
   }
   filho = spawn(process.execPath, ['server.js'], {

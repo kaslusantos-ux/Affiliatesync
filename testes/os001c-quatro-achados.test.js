@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001C consolidacao: 4 achados CTO sobre 61a41ec.
 const os = require('node:os'); const fs = require('node:fs'); const path = require('node:path');
 process.env.REGISTRO_OPERACIONAL_ARQUIVO = path.join(os.tmpdir(), 'as-4achados-' + process.pid + '.json');
@@ -21,7 +22,8 @@ test('1 link sem identidade comprovada bloqueia', async () => {
   assert.equal(await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/sem-id',
     usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: null }), null);
   await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-4achados',
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste',
+    ...evidenciaTeste('https://meli.la/galaxy-4achados', 'lucas-barbara', 'MLB1234567890') });
   const o = await envioSeguro.registrarAprovacaoServidor(galaxy(), 'lucas-barbara');
   const r = await envioSeguro.autorizarEnvio(base(o));
   assert.equal(r.ok, true);
@@ -30,7 +32,7 @@ test('1 link sem identidade comprovada bloqueia', async () => {
   await assert.rejects(registro.salvarLink({ link: o.precoSnapshot.linkAfiliado, usuario: 'lucas-barbara',
     marketplace: 'mercadolivre', itemId: 'MLB999', fonte: 'teste' }),
     (e) => e.codigo === 'conflito_titularidade_link');
-  assert.equal(await envioSeguro.titularidadeLinkDuravel(o.precoSnapshot.linkAfiliado, 'lucas-barbara', 'mercadolivre', { itemId: 'MLB1234567890' }), true); // registro original preservado
+  assert.equal(await envioSeguro.titularidadeLinkDuravel(o.precoSnapshot.linkAfiliado, 'lucas-barbara', 'mercadolivre', { itemId: 'MLB1234567890', etiqueta: 'tag-teste' }), true); // registro original preservado
 });
 
 test('2 bloqueio global no transporte (whatsappUsuario e whatsappAuto)', async () => {
@@ -49,7 +51,8 @@ test('2 bloqueio global no transporte (whatsappUsuario e whatsappAuto)', async (
 
 test('3 reserva atomica impede duplicado concorrente', async () => {
   await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-reserva',
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste',
+    ...evidenciaTeste('https://meli.la/galaxy-reserva', 'lucas-barbara', 'MLB1234567890') });
   const o = await envioSeguro.registrarAprovacaoServidor(
     Object.assign(galaxy(), { linkAfiliado: 'https://meli.la/galaxy-reserva' }), 'lucas-barbara');
   const [a, b] = await Promise.all([
@@ -65,7 +68,8 @@ test('3 reserva atomica impede duplicado concorrente', async () => {
 
 test('4 re-salvar inalterada preserva aprovacao', async () => {
   await envioSeguro.registrarLinkGeradoServidor({ link: 'https://meli.la/galaxy-preserva',
-    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste' });
+    usuario: 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste',
+    ...evidenciaTeste('https://meli.la/galaxy-preserva', 'lucas-barbara', 'MLB1234567890') });
   const o1 = await envioSeguro.registrarAprovacaoServidor(
     Object.assign(galaxy(), { linkAfiliado: 'https://meli.la/galaxy-preserva' }), 'lucas-barbara');
   const o2 = await envioSeguro.registrarAprovacaoServidor(o1, 'lucas-barbara');

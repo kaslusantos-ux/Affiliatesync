@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // Autorizacao noturna 28/12: aprovacao coletiva (previa conferida
 // uma vez para o lote) e simulacao de 30, depois 60 ofertas mistas
 // ML/Shopee, sem aprovacao individual na UI e sem disparo real.
@@ -42,7 +43,9 @@ async function loteColetivo(n) {
   for (const o of ofertas) {
     await registro.salvarLink({
       link: o.linkAfiliado, usuario, marketplace: o.marketplace,
-      itemId: o.itemId, shopId: o.shopId
+      itemId: o.itemId, shopId: o.shopId,
+      ...(o.marketplace === 'mercadolivre'
+        ? evidenciaTeste(o.linkAfiliado, usuario, o.itemId) : {})
     }, op);
   }
   // Conferencia coletiva: todas as previas geradas/exibidas antes

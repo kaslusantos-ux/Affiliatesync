@@ -148,7 +148,10 @@ function conflitoLink(existente, novo) {
     ['usuario', existente.usuario, novo.usuario],
     ['marketplace', existente.marketplace, novo.marketplace],
     ['shopId', existente.shopId, novo.shopId],
-    ['variacao', existente.variacao, novo.variacao]
+    ['variacao', existente.variacao, novo.variacao],
+    // CTO-02: mesmo link com etiqueta de outra conta e conflito;
+    // prova de uma etiqueta nunca serve para outra.
+    ['etiqueta', existente.etiqueta, novo.etiqueta]
   ];
   for (const [campo, a, b] of campos) {
     if (a != null && a !== '' && b != null && b !== '' &&
@@ -187,13 +190,33 @@ async function salvarLink(registro, opcoes) {
     for (const k of Object.keys(reg)) {
       if ((mesclado[k] == null || mesclado[k] === '') && reg[k] != null && reg[k] !== '') mesclado[k] = reg[k];
     }
+    // CTO-02: legado sem_comprovacao (sem evidencia) e completado por
+    // reconfirmacao com evidencia valida, preservando a auditoria
+    // original (geradoEm/fonte). Evidencia ja registrada e imutavel:
+    // registro novo sem evidencia nunca apaga nem rebaixa a prova.
+    if (!existente.evidencia && reg.evidencia) {
+      mesclado.evidencia = reg.evidencia;
+      mesclado.comprovacao = reg.comprovacao || 'comprovada';
+      if (!mesclado.etiqueta && reg.etiqueta) mesclado.etiqueta = reg.etiqueta;
+    } else if (existente.evidencia) {
+      mesclado.evidencia = existente.evidencia;
+      mesclado.comprovacao = existente.comprovacao || 'comprovada';
+    } else if (!mesclado.comprovacao) {
+      mesclado.comprovacao = reg.comprovacao || null;
+    }
     if (configSupabase((opcoes || {}).env)) {
       try {
         await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
           shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
-          item_id: mesclado.itemId, catalogo_id: mesclado.catalogoId || null
+          item_id: mesclado.itemId, catalogo_id: mesclado.catalogoId || null,
+          etiqueta: mesclado.etiqueta || null,
+          evidencia_titularidade: mesclado.evidencia || null,
+          comprovacao: mesclado.comprovacao || null
         });
       } catch (e) {
+        // Schema sem as colunas CTO-02 (migracao nao aplicada):
+        // grava o restante; sem evidencia persistida o registro
+        // relido fica sem_comprovacao e bloqueia (fail-closed).
         await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
           shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
           item_id: mesclado.itemId
@@ -211,6 +234,9 @@ async function salvarLink(registro, opcoes) {
         hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
         catalogo_id: reg.catalogoId || null,
         shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,
+        etiqueta: reg.etiqueta || null,
+        evidencia_titularidade: reg.evidencia || null,
+        comprovacao: reg.comprovacao || null,
         link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
       }, 'return=representation,resolution=ignore-duplicates');
     } catch (e) {
@@ -243,6 +269,12 @@ async function buscarLink(link, opcoes) {
     const l = Array.isArray(linhas) && linhas[0];
     return l ? { hash: l.hash, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
       shopId: l.shop_id, catalogoId: l.catalogo_id || null, vendedor: l.vendedor, variacao: l.variacao, link: l.link,
+      etiqueta: l.etiqueta || null,
+      evidencia: l.evidencia_titularidade || null,
+      // Legado (sem coluna/evidencia): sem_comprovacao em ML.
+      comprovacao: l.comprovacao ||
+        (l.marketplace === 'mercadolivre' && !l.evidencia_titularidade
+          ? 'sem_comprovacao' : null),
       fonte: l.fonte, geradoEm: l.gerado_em } : null;
   }
   return lerLocal(opcoes).links[chave] || null;

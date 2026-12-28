@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // RO-003 P0: loop de conferencia na aprovacao (celular, homologacao).
 // Edge 60 Fusion ML + Moto G17 Shopee selecionados: aprovar pedia
 // conferencia e, apos conferir/aprovar de novo, repetia o aviso.
@@ -19,7 +20,7 @@ const op = { arquivo: path.join(tmp, 'registro.json'), env: {} };
 const usuario = 'lucas-barbara';
 const edge = {
   titulo: 'Motorola Edge 60 Fusion', marketplace: 'mercadolivre',
-  itemId: 'MLB111', shopId: 'loja-ml', preco: 1799.10,
+  itemId: 'MLB111111', shopId: 'loja-ml', preco: 1799.10,
   precoOriginal: 3299, fonteDe: 'mercadolivre-item-exato',
   linkAfiliado: 'https://meli.la/edge60fusion',
   escolhaModelo: { tipo: 'sem', modeloId: null }
@@ -34,7 +35,8 @@ const g17 = {
 
 test('RO-003 lote misto ML+Shopee: previa conferida aprova sem loop', async () => {
   await registro.salvarLink({ link: edge.linkAfiliado, usuario,
-    marketplace: 'mercadolivre', itemId: 'MLB111' }, op);
+    marketplace: 'mercadolivre', itemId: 'MLB111111',
+    ...evidenciaTeste(edge.linkAfiliado, usuario, 'MLB111111') }, op);
   await registro.salvarLink({ link: g17.linkAfiliado, usuario,
     marketplace: 'shopee', itemId: '222', shopId: '333' }, op);
   for (const oferta of [edge, g17]) {

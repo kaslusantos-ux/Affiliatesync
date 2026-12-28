@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001B ajustes pos-homologacao mobile: fluxo real Garimpo -> fila
 // persistida -> Lotes -> simulacao, reproduzindo os casos do Lucas
 // (relogio Shopee com faixa; Galaxy A17 ML somente no Pix).
@@ -28,7 +29,7 @@ ambiente.simularFilaSelecionada = async (u, fila, verificar, op) => {
 };
 
 
-async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', '111', '222'], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890'], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', 'MLB1']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor' }); } }
+async function registrarLinksTeste() { const es = require('../envioSeguro'); for (const [link, usuario, marketplace, itemId, shopId] of [['https://s.shopee.com.br/relogio', 'lucas-barbara', 'shopee', '111', '222'], ['https://meli.la/galaxy', 'lucas-barbara', 'mercadolivre', 'MLB1234567890'], ['https://meli.la/b', 'lucas-barbara', 'mercadolivre', 'MLB123456']]) { await es.registrarLinkGeradoServidor({ link, usuario, marketplace, itemId, shopId, fonte: 'teste-servidor', ...(marketplace === 'mercadolivre' ? evidenciaTeste(link, usuario, itemId) : {}) }); } }
 const garimpo = require('../garimpoPlataformas');
 const ml = require('../mercadolivreApi');
 
@@ -137,7 +138,7 @@ test('fluxo interface: fila antiga legada -> simulacao mostra mensagem final', a
 test('simulacao: condicionado sem prova pula sem parar o lote', async () => {
   const r = (await registrarLinksTeste(), await ambiente.simularFilaSelecionada('lucas-barbara', [
     { titulo: 'Sem prova', preco: 10, somentePix: true, link: 'https://meli.la/a', selecionada: true },
-    { titulo: 'Valida', preco: 20, itemId: 'MLB1', link: 'https://meli.la/b', marketplace: 'mercadolivre', selecionada: true }
+    { titulo: 'Valida', preco: 20, itemId: 'MLB123456', link: 'https://meli.la/b', marketplace: 'mercadolivre', selecionada: true }
   ], async (o) => ({ ok: true, snapshotAtual: require('../precoMotor').normalizarOferta(o) }))); 
   assert.equal(r.simuladas, 1);
   assert.equal(r.puladas, 1);

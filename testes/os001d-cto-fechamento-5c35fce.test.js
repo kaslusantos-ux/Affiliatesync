@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 /* Fechamento CTO sobre 5c35fce: aprovacao explicita sem retry
    automatico, selecao bloqueada, titularidade createLink,
    concorrencia do rebaixamento e servidor sem titularidade. */
@@ -201,7 +202,8 @@ async function servicoComAprovado(usuario, id, aprovacaoId) {
     fonte: 'pagina-ml', consultadoEm: '2026-12-27T12:00:00.000Z',
     linkAfiliado: p.linkAfiliado };
   await registro.salvarLink({ link: p.linkAfiliado, usuario,
-    marketplace: 'mercadolivre', itemId: id },
+    marketplace: 'mercadolivre', itemId: id,
+    ...evidenciaTeste(p.linkAfiliado, usuario, id) },
     { arquivo, env: {} });
   const aprovada = await envioSeguro.registrarAprovacaoServidor(
     p, usuario, { arquivo, env: {} });

@@ -168,7 +168,7 @@ test('13 ajuste CTO: cacheLinksMl isolado por conta', async () => {
   const fetchFake = async (url, init) => {
     chamadas++;
     const corpo = JSON.parse(init.body);
-    return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map(() => ({ short_url: 'https://meli.la/' + corpo.tag })) }) };
+    return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map((u) => ({ url: u, short_url: 'https://meli.la/' + corpo.tag })) }) };
   };
   const url = 'https://produto.mercadolivre.com.br/MLB-123456789';
   const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x; _csrf=c' }, fetchFake);

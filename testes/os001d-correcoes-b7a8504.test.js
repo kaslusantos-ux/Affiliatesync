@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 /* OS-001D correcoes do parecer CTO sobre b7a8504: preco/faixa,
    isolamento local por conta, lote-atual e persistencia da fila.
    Interface real em VM + HTTP real em homologacao; sem disparo real. */
@@ -465,7 +466,10 @@ test.before(async () => {
     links[hash] = {
       hash, link: oferta.linkAfiliado, usuario: 'lucas-barbara',
       marketplace: oferta.marketplace, itemId: oferta.itemId,
-      shopId: oferta.shopId, fonte: 'teste-http'
+      shopId: oferta.shopId, fonte: 'teste-http',
+      ...(oferta.marketplace === 'mercadolivre'
+        ? evidenciaTeste(oferta.linkAfiliado, 'lucas-barbara', oferta.itemId)
+        : {})
     };
   }
   fs.writeFileSync(path.join(tmp, 'registro.json'), JSON.stringify({

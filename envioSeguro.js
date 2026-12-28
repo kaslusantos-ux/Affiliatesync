@@ -134,6 +134,98 @@ function chaveLink(link) { return crypto.createHash('sha256').update(String(link
 function lerRegistro() {
   try { return JSON.parse(fs.readFileSync(arquivoRegistro, 'utf8')) || {}; } catch (e) { return {}; }
 }
+// CTO-02: evidencia de titularidade ML e uma tupla imutavel vinculada
+// a conta/etiqueta/anuncio (item+catalogo)/link/alvo pedido/origem
+// verificada. Cache e registro duravel so TRANSPORTAM a tupla: nunca
+// criam nem promovem prova. Sem origem verificada de uma das duas
+// formas, nao ha evidencia: registro nasce sem_comprovacao (preservado
+// para auditoria, reconfirmacao obrigatoria) e nunca comprova.
+const ORIGENS_VERIFICADAS_ML = new Set([
+  'createLink_origem_declarada', 'redirect_regenerado_confere']);
+function mesmoId(a, b) {
+  return a != null && a !== '' && b != null && b !== '' &&
+    String(a).toUpperCase() === String(b).toUpperCase();
+}
+// Identidade tipada presente no alvo efetivamente pedido ao
+// createLink: catalogo (/p|/up/MLBU?) separado do item exato
+// (pdp_filters/wid/item_id ou caminho do anuncio).
+function idsDoAlvoPedido(alvo) {
+  let s = String(alvo || '');
+  try { s = decodeURIComponent(s); } catch (e) {}
+  const catalogo = ((s.match(/\/(?:p|up)\/(MLBU?\d{6,})/i) || [])[1] || '')
+    .toUpperCase() || null;
+  const m = s.match(/pdp_filters=[^&#\s]*item_id[:=](MLB\d{6,})/i) ||
+    s.match(/[?&#]wid=(MLB\d{6,})/i) ||
+    s.match(/[?&#]item_id=(MLB\d{6,})/i) ||
+    s.match(/\/(MLB)-?(\d{6,})(?:[-/?#]|$)/i);
+  let item = m ? (m[2] ? 'MLB' + m[2] : m[1]).toUpperCase() : null;
+  if (item && item === catalogo) item = null;
+  return { itemId: item, catalogoId: catalogo };
+}
+function validarEvidenciaTitularidade(evidencia, esperado) {
+  const ev = evidencia || {}; const esp = esperado || {};
+  if (!ORIGENS_VERIFICADAS_ML.has(ev.origemVerificada)) return false;
+  if (!ev.usuario || String(ev.usuario).trim().toLowerCase() !==
+      String(esp.usuario || '').trim().toLowerCase()) return false;
+  // CTO-03: etiqueta esperada e a etiqueta ATUAL da conta, sempre
+  // exigida; ausencia nao aceita a evidencia sem conferir a atual
+  // (troca de etiqueta nao herda prova anterior).
+  if (!ev.etiqueta || String(ev.etiqueta).trim() === '') return false;
+  if (!esp.etiqueta || String(esp.etiqueta).trim() === '' ||
+      String(ev.etiqueta) !== String(esp.etiqueta)) return false;
+  if (!ev.linkGerado || String(ev.linkGerado).trim() !==
+      String(esp.link || '').trim()) return false;
+  if (!ev.alvoPedido || String(ev.alvoPedido).trim() === '') return false;
+  if (!ev.itemId && !ev.catalogoId) return false;
+  // Divergencia explicita item/catalogo bloqueia (mesmo catalogo com
+  // item diferente e outro anuncio/buy-box, nunca prova).
+  if (ev.itemId && esp.itemId && !mesmoId(ev.itemId, esp.itemId)) return false;
+  if (ev.catalogoId && esp.catalogoId &&
+      !mesmoId(ev.catalogoId, esp.catalogoId)) return false;
+  // CTO-03: item esperado conhecido exige prova do item exato;
+  // catalogo sozinho nunca completa o item que a fonte nao provou.
+  // Sem item esperado, catalogo exato comprovado basta.
+  if (esp.itemId) {
+    if (!mesmoId(ev.itemId, esp.itemId)) return false;
+  } else if (!mesmoId(ev.catalogoId, esp.catalogoId)) return false;
+  // CTO-03: alvoPedido precisa corresponder efetivamente a
+  // identidade comprovada: item comprovado exige o item no alvo
+  // (alvo so-catalogo nao corresponde); catalogo comprovado exige
+  // o catalogo no alvo quando presente. Divergencia bloqueia.
+  const alvo = idsDoAlvoPedido(ev.alvoPedido);
+  if (alvo.itemId && ev.itemId && !mesmoId(alvo.itemId, ev.itemId)) return false;
+  if (alvo.catalogoId && ev.catalogoId &&
+      !mesmoId(alvo.catalogoId, ev.catalogoId)) return false;
+  // Forma equivalente do mesmo anuncio: alvo catalogo corresponde
+  // quando o par item+catalogo esperado e conhecido e o item
+  // comprovado e o exato desse par. Alvo sem identidade ou de
+  // outro anuncio nunca corresponde.
+  const alvoCorresponde = mesmoId(alvo.itemId, ev.itemId) ||
+    (alvo.catalogoId && ev.catalogoId &&
+      mesmoId(alvo.catalogoId, ev.catalogoId) &&
+      (!esp.itemId || mesmoId(ev.itemId, esp.itemId))) ||
+    (alvo.catalogoId && esp.catalogoId &&
+      mesmoId(alvo.catalogoId, esp.catalogoId) &&
+      mesmoId(ev.itemId, esp.itemId));
+  if (!alvoCorresponde) return false;
+  if (alvo.catalogoId && esp.catalogoId &&
+      !mesmoId(alvo.catalogoId, esp.catalogoId)) return false;
+  return true;
+}
+function normalizarEvidencia(evidencia) {
+  const ev = evidencia || {};
+  return {
+    usuario: String(ev.usuario || '').trim().toLowerCase(),
+    etiqueta: String(ev.etiqueta || '').trim(),
+    itemId: ev.itemId ? String(ev.itemId).toUpperCase() : null,
+    catalogoId: ev.catalogoId ? String(ev.catalogoId).toUpperCase() : null,
+    linkGerado: String(ev.linkGerado || '').trim(),
+    alvoPedido: String(ev.alvoPedido || '').trim(),
+    origemVerificada: ev.origemVerificada,
+    verificadoEm: ev.verificadoEm || new Date().toISOString(),
+    versaoCodigo: ev.versaoCodigo || null
+  };
+}
 async function registrarLinkGeradoServidor(dados, opcoes) {
   const d = dados || {};
   const link = String(d.link || '').trim();
@@ -144,6 +236,16 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
     ? String(d.itemId) : (d.catalogoId != null ? String(d.catalogoId) : '');
   if (!identidade) return null;
   if (!urlMarketplaceAutorizada(link, d.marketplace)) return null;
+  // Evidencia so vale se a tupla confere com esta conta/etiqueta/
+  // anuncio/link; divergente ou ausente em ML = sem_comprovacao
+  // (auditoria preservada, nunca prova). Shopee segue a geracao
+  // servidor propria (fora do escopo CTO-02/ML).
+  const evidenciaValida = d.marketplace === 'mercadolivre' &&
+    validarEvidenciaTitularidade(d.evidencia, {
+      usuario, link,
+      itemId: d.itemId != null ? String(d.itemId) : null,
+      catalogoId: d.catalogoId != null ? String(d.catalogoId) : null,
+      etiqueta: d.etiqueta != null ? String(d.etiqueta) : null });
   const reg = {
     link, usuario, marketplace: d.marketplace || null,
     itemId: identidade,
@@ -151,6 +253,11 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
     shopId: d.shopId != null ? String(d.shopId) : null,
     vendedor: d.vendedor != null ? String(d.vendedor) : (d.loja != null ? String(d.loja) : null),
     variacao: d.variacao != null ? String(d.variacao) : (d.variacaoId != null ? String(d.variacaoId) : null),
+    etiqueta: evidenciaValida ? normalizarEvidencia(d.evidencia).etiqueta
+      : (d.etiqueta != null ? String(d.etiqueta) : null),
+    evidencia: evidenciaValida ? normalizarEvidencia(d.evidencia) : null,
+    comprovacao: evidenciaValida ? 'comprovada'
+      : (d.marketplace === 'mercadolivre' ? 'sem_comprovacao' : 'geracao_servidor'),
     fonte: d.fonte || 'geracao-servidor',
     geradoEm: new Date().toISOString()
   };
@@ -192,7 +299,10 @@ function identidadeTitularidade(snap, oferta) {
     catalogoId,
     shopId: s.shopId || o.shopId || null,
     variacao: s.variacaoId || o.variacaoId || null,
-    vendedor: o.loja || o.vendedor || s.vendedor || null
+    vendedor: o.loja || o.vendedor || s.vendedor || null,
+    // CTO-02: etiqueta da conta verificada faz parte da evidencia;
+    // troca de etiqueta nao herda a prova anterior.
+    etiqueta: s.etiqueta || o.etiqueta || null
   };
 }
 async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {
@@ -216,6 +326,15 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   if (!identidadeOpcionalCompativel(reg.shopId, id.shopId)) return false;
   if (!identidadeOpcionalCompativel(reg.variacao, id.variacao)) return false;
   if (!identidadeOpcionalCompativel(reg.vendedor, id.vendedor)) return false;
+  // CTO-02: ML so comprova com evidencia vinculada (conta/etiqueta/
+  // item+catalogo/link/alvo/origem verificada). Registro legado sem
+  // evidencia (todos os anteriores) fica sem_comprovacao: preservado
+  // para auditoria, reconfirmacao obrigatoria antes de qualquer uso.
+  if (marketplace === 'mercadolivre' || reg.marketplace === 'mercadolivre') {
+    if (!validarEvidenciaTitularidade(reg.evidencia, {
+      usuario, link, itemId: id.itemId, catalogoId: id.catalogoId,
+      etiqueta: id.etiqueta || null })) return false;
+  }
   return true;
 }
 function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
@@ -225,9 +344,20 @@ function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
     try { if (op.comprovarLink(link, usuario, marketplace) === true) return true; } catch (e) {}
   }
   const reg = (op.registro || lerRegistro())[chaveLink(link)];
-  return Boolean(reg && reg.itemId != null && String(reg.itemId).trim() !== '' &&
-    reg.usuario === String(usuario || '').trim().toLowerCase() &&
-    marketplace && reg.marketplace === marketplace);
+  if (!reg || reg.itemId == null || String(reg.itemId).trim() === '' ||
+      reg.usuario !== String(usuario || '').trim().toLowerCase() ||
+      !marketplace || reg.marketplace !== marketplace) return false;
+  // CTO-02: mesmo criterio do duravel; registro ML sem evidencia
+  // vinculada nao comprova neste caminho tambem.
+  if (marketplace === 'mercadolivre') {
+    return validarEvidenciaTitularidade(reg.evidencia, {
+      usuario, link,
+      itemId: op.itemId || (op.identidade && op.identidade.itemId) || reg.itemId,
+      catalogoId: op.catalogoId ||
+        (op.identidade && op.identidade.catalogoId) || reg.catalogoId || null,
+      etiqueta: op.etiqueta || null });
+  }
+  return true;
 }
 
 
@@ -543,6 +673,23 @@ function formatarOferta(oferta, usuario) {
 // usuario, horario, versao do snapshot e mensagem. Campos vindos do
 // frontend (mensagemAprovada/precoSnapshot/aprovacaoId) nao comprovam.
 
+// CTO-03: etiqueta esperada e sempre a ATUAL da conta no servidor
+// (opcoes.etiqueta injetada pelo servidor ou credenciais salvas),
+// nunca campo da oferta/cliente nem ausencia.
+async function etiquetaAtualMl(usuario, opcoes) {
+  if (opcoes && opcoes.etiqueta) return String(opcoes.etiqueta);
+  try {
+    const cred = await require('./credenciaisUsuario').obterAsync(usuario) || {};
+    return cred.mlEtiqueta || cred.mlLinkbuilderEtiqueta || null;
+  } catch (e) { return null; }
+}
+async function identidadeComEtiquetaAtual(snap, oferta, usuario, opcoes) {
+  const identidade = identidadeTitularidade(snap, oferta);
+  if (snap.marketplace === 'mercadolivre') {
+    identidade.etiqueta = await etiquetaAtualMl(usuario, opcoes);
+  }
+  return identidade;
+}
 // Titularidade na previa/aprovacao: link colado de outra conta (ex.:
 // meli.la de terceiro) nao vira aprovado; precisa ter sido gerado
 // pelo servidor com as credenciais desta conta para este anuncio.
@@ -550,12 +697,16 @@ async function exigirTitularidade(snap, oferta, opcoes) {
   let comprovada = false;
   try {
     comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, snap.usuario,
-      snap.marketplace, identidadeTitularidade(snap, oferta), opcoes);
+      snap.marketplace,
+      await identidadeComEtiquetaAtual(snap, oferta, snap.usuario, opcoes),
+      opcoes);
   } catch (e) {
     throw erroCodigo(e.codigo || 'registro_indisponivel', e.message, { status: 503 });
   }
   if (!comprovada && opcoes && opcoes.registro) {
-    comprovada = titularidadeLinkComprovada(snap.linkAfiliado, snap.usuario, snap.marketplace, opcoes);
+    comprovada = titularidadeLinkComprovada(snap.linkAfiliado, snap.usuario,
+      snap.marketplace, Object.assign({}, opcoes, {
+        etiqueta: await etiquetaAtualMl(snap.usuario, opcoes) }));
   }
   if (!comprovada) {
     throw erroCodigo('link_afiliado_nao_comprovado',
@@ -858,12 +1009,15 @@ async function autorizarEnvio(opcoes) {
     let comprovada = false;
     try {
       comprovada = await titularidadeLinkDuravel(snap.linkAfiliado, usuario,
-        snap.marketplace, identidadeTitularidade(snap, oferta), op);
+        snap.marketplace,
+        await identidadeComEtiquetaAtual(snap, oferta, usuario, op), op);
     } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
     // Compatibilidade de teste/integracao: registro injetado pelo
     // servidor (nunca indicador do cliente) tambem comprova.
     if (!comprovada && op.registro) {
-      comprovada = titularidadeLinkComprovada(snap.linkAfiliado, usuario, snap.marketplace, op);
+      comprovada = titularidadeLinkComprovada(snap.linkAfiliado, usuario,
+        snap.marketplace, Object.assign({}, op, {
+          etiqueta: await etiquetaAtualMl(usuario, op) }));
     }
     if (!comprovada) {
       return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada no registro duravel do servidor para este usuario/anuncio; gere o link novamente e aprove de novo.' };
@@ -942,6 +1096,7 @@ module.exports = {
   resolverLinkMarketplace,
   titularidadeLinkComprovada,
   titularidadeLinkDuravel, identidadeTitularidade,
+  validarEvidenciaTitularidade,
   formatarOferta,
   registrarAprovacaoServidor,
   registrarPreviaServidor,

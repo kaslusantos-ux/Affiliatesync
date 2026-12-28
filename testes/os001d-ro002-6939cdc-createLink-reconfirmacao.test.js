@@ -20,7 +20,10 @@ test('equivalentes canonicalizados curtos distintos aceita primeiro',async()=>{
 test('lote vazio identidade esperada retry individual primario',async()=>{
  let n=0;const fetchFn=async()=>{n++;return n===1?resp(400,{code:'bad'}):resp(200,{urls:[{url:PERMALINK,short_url:'https://meli.la/Retry1'}]});};
  const o=opcoes([]);o.etiqueta='tag-outra';o.cookie='ssid=z; _csrf=w';const mapa=await ml.__criarLinksAfiliadosMlParaTeste([PERMALINK,CATALOGO],o,fetchFn);
- assert.equal(n,2);assert.equal(mapa[PERMALINK],'https://meli.la/Retry1');
+ // CTO-01: lote de equivalentes declara o permalink (fora daquele
+ // pedido) com identidade exata: associa ao equivalente pedido
+ // (CATALOGO), nunca ao alvo fora do pedido.
+ assert.equal(n,2);assert.equal(mapa[PERMALINK],undefined);assert.equal(mapa[CATALOGO],'https://meli.la/Retry1');
 });
 test('timeout reconfirmacao nao rebaixa aprovacao',()=>{
  const fila=require('../filaUsuario');
