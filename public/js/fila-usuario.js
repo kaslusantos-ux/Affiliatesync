@@ -124,10 +124,24 @@
   // omitido em transporteCompacto; o servidor reidrata o listado
   // (filaTransporte.js) e a forma persistida nao muda. Divergencia
   // nunca e descartada: campo diferente segue inteiro no corpo.
+  function canonicoTransporte(v) {
+    if (Array.isArray(v)) return v.map(canonicoTransporte);
+    if (v && typeof v === 'object') {
+      var o = {};
+      Object.keys(v).sort().forEach(function (k) {
+        if (k === '_usuario' || k === 'usuario') return;
+        if (v[k] !== undefined) o[k] = canonicoTransporte(v[k]);
+      });
+      return o;
+    }
+    return v;
+  }
   function iguaisTransporte(a, b) {
     if (a === b) return true;
-    try { return JSON.stringify(a) === JSON.stringify(b); }
-    catch (e) { return false; }
+    try {
+      return JSON.stringify(canonicoTransporte(a)) ===
+        JSON.stringify(canonicoTransporte(b));
+    } catch (e) { return false; }
   }
   function mensagemCanonica(p) {
     return p.mensagemAprovada || p.mensagemPronta ||

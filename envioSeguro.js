@@ -512,9 +512,9 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
           'Redirecionamento inválido deste link; busca bloqueada.',
           { status: 400 });
       }
-      if (/^shopee:\/\//i.test(destino)) {
+      if (/^(?:shopee|intent):\/\//i.test(destino)) {
         const idDeep = identidadeShopeeDaUrl(
-          'https://shopee.com.br/' + destino.replace(/^shopee:\/\//i, ''));
+          'https://shopee.com.br/' + destino.replace(/^(?:shopee|intent):\/\//i, '').replace(/^.*?(?:shopee\.com\.br\/|product\/)/i, 'product/'));
         if (idDeep) return { finalUrl: atual, urlsVisitadas: visitadas,
           shopId: idDeep.shopId, itemId: idDeep.itemId,
           titularidadeComprovada: false, linkAfiliado: null,
@@ -613,6 +613,15 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       };
     }
   }
+  const identidadePagina = identidadeDaPagina(html);
+  if (identidadePagina) {
+    return {
+      finalUrl: atual, urlsVisitadas: visitadas,
+      shopId: identidadePagina.shopId, itemId: identidadePagina.itemId,
+      titularidadeComprovada: false, linkAfiliado: null,
+      fonteIdentidade: 'canonical-pagina'
+    };
+  }
   const mEstruturada = String(html || '').match(
     /"(?:shopid|shop_id)"\s*:\s*"?([0-9]+)"?[^}]{0,200}"(?:itemid|item_id)"\s*:\s*"?([0-9]+)"?/i) ||
     String(html || '').match(
@@ -640,15 +649,6 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
         titularidadeComprovada: false, linkAfiliado: null,
         fonteIdentidade: 'next-pagina-verificacao' };
     } catch (e) {}
-  }
-  const identidadePagina = identidadeDaPagina(html);
-  if (identidadePagina) {
-    return {
-      finalUrl: atual, urlsVisitadas: visitadas,
-      shopId: identidadePagina.shopId, itemId: identidadePagina.itemId,
-      titularidadeComprovada: false, linkAfiliado: null,
-      fonteIdentidade: 'canonical-pagina'
-    };
   }
   throw erroCodigo('identidade_nao_comprovada',
     'Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.',

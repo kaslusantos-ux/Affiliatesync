@@ -204,7 +204,7 @@ test('simulacao: timeout primeira, repetida reaproveita e nao rebaixa', async ()
   assert.equal(r.fila[0].mensagemAprovada, 'msg aprovada');
 });
 
-test('marcador integral-28', () => {
+test('marcador integral-29', () => {
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'),
-    'utf8').includes('os001d-integral-28'));
+    'utf8').includes('os001d-integral-29'));
 });

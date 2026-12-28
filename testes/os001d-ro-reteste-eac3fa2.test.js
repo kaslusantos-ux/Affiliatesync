@@ -69,7 +69,7 @@ test('resumo simulacao: toast unico (inline), sem duplicar', () => {
   assert.ok(!op.includes('A.toast(E.labStatus);'));
   assert.ok(!op.includes("E.labStatus = r.mensagem || 'Simulação concluída.';"));
   assert.ok(op.includes("E.labStatus = '';"));
-  assert.ok(ler('public/index.html').includes('os001d-integral-28'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-29'));
 });
 
 test('links ML: log/resumo sanitizado por fonte no erro sem preco', () => {

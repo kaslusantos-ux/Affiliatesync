@@ -319,7 +319,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       saida.push(item); continue;
     }
     const p = produtoDoItem(item);
-    const alvos = [item, p].filter((x, i, arr) => x && typeof x === 'object' && arr.indexOf(x) === i);
+    const alvos = [item, p, item.oferta].filter((x, i, arr) => x && typeof x === 'object' && arr.indexOf(x) === i);
     // Servidor impede processamento sem titularidade comprovada:
     // mesmo se o cliente contornar a selecao do Garimpo e salvar o
     // item, ele entra desmarcado, em revisao e sem aprovacao valida.
@@ -539,7 +539,7 @@ function rebaixarAprovacoesReconfirmacao(itens, resultados) {
     const item = fila.find((i) => aprovacaoDoItem(i) === r.aprovacaoId);
     if (!item) continue;
     const p = produtoDoItem(item);
-    const alvos = [item, p].filter((x, i, arr) =>
+    const alvos = [item, p, item.oferta].filter((x, i, arr) =>
       x && typeof x === 'object' && arr.indexOf(x) === i);
     const snap = item.precoSnapshot || p.precoSnapshot || null;
     const proposta = snap
@@ -822,6 +822,7 @@ function criarServicoFila(opcoes) {
         if (!item || typeof item !== 'object') return item;
         const copia = Object.assign({}, item, { _usuario: usuario, usuario });
         if (copia.oferta && typeof copia.oferta === 'object') copia.oferta = Object.assign({}, copia.oferta, { _usuario: usuario, usuario });
+        if (copia.p && typeof copia.p === 'object') copia.p = Object.assign({}, copia.p, { _usuario: usuario, usuario });
         return copia;
       });
       const saneados = await sanearAprovacoes(itensCarimbados, usuario, Object.assign({}, opcoes && opcoes.registroOpcoes, opcoesSalvar));

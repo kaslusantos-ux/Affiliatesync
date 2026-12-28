@@ -198,16 +198,16 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     itemId = validarIdShopee('itemId', itemId);
     shopId = validarIdShopee('shopId', shopId);
 
-    const montarQuery = (campos) => `
+    const montarQuery = (campos, itemQ = itemId, shopQ = shopId, listQ = listType, sortQ = sortType) => `
       query {
         productOfferV2(
           keyword: ${JSON.stringify(keyword)}
-        ${itemId ? 'itemId: ' + Number(itemId) : ''}
-        ${shopId ? 'shopId: ' + Number(shopId) : ''}
+        ${itemQ ? 'itemId: ' + Number(itemQ) : ''}
+        ${shopQ ? 'shopId: ' + Number(shopQ) : ''}
           page: ${page}
           limit: ${limit}
-          sortType: ${sortType}
-          listType: ${listType}
+          sortType: ${sortQ}
+          listType: ${listQ}
         ) {
           nodes {
             ${campos}
@@ -226,8 +226,32 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
       .update(cred.appId + ':' + cred.secret).digest('hex').slice(0, 16);
     const cacheKey = ['ofertas', fingerprint, keyword.trim().toLowerCase(),
       itemId || '', shopId || '', page, limit, sortType, listType].join('|');
-    return chamarShopeeGraphQL(montarQuery(PRODUCT_OFFER_FIELDS),
-      credenciais, { retry: true, cacheKey: semCache ? null : cacheKey });
+    let resultado = await chamarShopeeGraphQL(montarQuery(PRODUCT_OFFER_FIELDS),
+      credenciais, { retry: true, cacheKey: semCache || itemId ? null : cacheKey });
+    const nodesDe = (r) => (r && r.dados && r.dados.data &&
+      r.dados.data.productOfferV2 && r.dados.data.productOfferV2.nodes) || [];
+    if (itemId && !nodesDe(resultado).length &&
+        !(resultado.dados && resultado.dados.errors)) {
+      // Busca exata vazia pode ser filtro shopId/listType/sort da
+      // consulta, nao ausencia do anuncio (keyword achou o mesmo
+      // item). Retenta variacoes mantendo itemId exato; servidor
+      // filtra shopId/itemId de novo, semelhante nunca entra.
+      const variacoes = [
+        [itemId, null, 0, 1], [itemId, shopId, 0, 1], [itemId, null, listType, sortType]
+      ];
+      for (const [iQ, sQ, lQ, soQ] of variacoes) {
+        const alt = await chamarShopeeGraphQL(
+          montarQuery(PRODUCT_OFFER_FIELDS, iQ, sQ, lQ, soQ),
+          credenciais, { retry: false, cacheKey: null });
+        if (nodesDe(alt).length) { resultado = alt; break; }
+      }
+      if (!nodesDe(resultado).length) {
+        console.log('[shopee-buscar] exato_sem_oferta itemId=' + itemId +
+          ' shopId=' + (shopId || '-'));
+        resultado.codigoExato = 'produto_exato_sem_oferta_afiliada';
+      }
+    }
+    return resultado;
 }
 
 async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {

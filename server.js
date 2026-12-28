@@ -72,6 +72,17 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
 }
 
 app.use(express.json({ limit: '512kb' }));
+app.use((erro, req, res, next) => {
+  if (erro && (erro.type === 'entity.too.large' || erro.status === 413)) {
+    console.log('[http] payload_muito_grande rota=' + req.method + ' ' +
+      String(req.path || '').slice(0, 80) + ' bytes=' +
+      String(req.headers['content-length'] || '-'));
+    return res.status(413).json({ ok: false,
+      codigo: 'payload_muito_grande',
+      erro: 'Dados grandes demais para salvar de uma vez (HTTP 413).' });
+  }
+  return next(erro);
+});
 // --- Protecao por senha do painel (PANEL_PASSWORD) ---
 app.set("trust proxy", 1);
 app.use(express.urlencoded({ extended: false }));

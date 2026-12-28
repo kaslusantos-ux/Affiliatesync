@@ -953,7 +953,7 @@ module.exports.buscarPrecoAntigoReal = async function () { return 0; };
     try{
       var r=await p;
       var lista=r&&(r.produtos||r.itens||r);
-      if(!lista||!lista.length)hubCache.delete(k);
+      if(!lista||!lista.length||lista.some(function(x){return x&&x.titularidadeComprovada===false;}))hubCache.delete(k);
       return JSON.parse(JSON.stringify(r));
     }catch(e){hubCache.delete(k);throw e;}
   };
@@ -2903,4 +2903,86 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
   module.exports.__limparCacheMlParaTeste = function () { cacheIdentidadeMl.clear(); cacheProdutoMl.clear(); try{if(global.__hubCacheMl)global.__hubCacheMl.clear();}catch(e){} Object.keys(cacheLinksMl).forEach(function(k){delete cacheLinksMl[k];}); };
   module.exports.__criarLinksAfiliadosMlParaTeste = criarLinksAfiliadosMl;
   try { produtoPorLinkMl = central; } catch (e) {}
+})();
+
+/* Keyword ML: createLink real pode devolver so short_url ou ecoar
+   so catalogo; sem origem declarada com item exato nao ha atestacao
+   (CTO-03). Mesma prova do caminho por link: redirect do candidato
+   gerado nesta chamada (cookie+etiqueta) resolvendo para identidade
+   observada exata + evidencia registrada e relida. Sem flexibilizar:
+   redirect so-catalogo nao prova item conhecido. */
+;(function () {
+  var hubAnteriorKw = buscarHubAfiliadosMl;
+  buscarHubAfiliadosMl = async function (termo, limite, opcoes, fetchFn, offsetHub) {
+    var resultado = await hubAnteriorKw(termo, limite, opcoes, fetchFn, offsetHub);
+    var lista = Array.isArray(resultado) ? resultado :
+      (resultado && resultado.produtos) || [];
+    var usuario = String((opcoes && (opcoes.usuario || opcoes.oauthUsuario)) || '')
+      .trim().toLowerCase();
+    var etiqueta = String((opcoes && opcoes.etiqueta) || '');
+    var fetchReal = fetchFn || (opcoes && (opcoes.fetchFn || opcoes.fetch)) || fetch;
+    if (!usuario || !etiqueta || (opcoes && opcoes.semCriarLinks)) return resultado;
+    var envioSeguro = require('./envioSeguro');
+    var pendentes = lista.filter(function (p) {
+      return p && p.titularidadeComprovada !== true &&
+        /^https:\/\/meli\.la\//i.test(String(p.linkAfiliado || p.link || ''));
+    });
+    var indice = 0;
+    async function trabalhador() {
+      while (indice < pendentes.length) {
+        var p = pendentes[indice++];
+        var candidato = String(p.linkAfiliado || p.link || '');
+        var itemEsperado = String(p.itemId || '').toUpperCase();
+        var catalogoEsperado = String(p.catalogoId || '').toUpperCase();
+        try {
+          var info = await module.exports.__redirectSeguroMlParaTeste(
+            candidato, opcoes, fetchReal);
+          var itemObs = info.itemId && info.itemId !== info.catalogoId
+            ? info.itemId : null;
+          var catObs = info.catalogoId || null;
+          var confere = !info.bloqueadoExterno &&
+            info.destinoTipo !== 'social' && info.destinoTipo !== 'verificacao' &&
+            (itemObs || catObs) &&
+            (!itemEsperado || itemObs === itemEsperado) &&
+            (!catalogoEsperado || !catObs || catObs === catalogoEsperado) &&
+            (itemEsperado ? itemObs === itemEsperado
+              : catObs === catalogoEsperado);
+          p.diagnosticoTitularidadeDetalhe = [{
+            codigo: confere ? 'redirect_regenerado_confere'
+              : 'redirect_regenerado_sem_item_exato',
+            origemAtestada: confere,
+            origemVerificada: confere ? 'redirect_regenerado_confere' : null,
+            redirectDestinoTipo: info.destinoTipo || null,
+            redirectHops: info.hops || 0 }];
+          if (!confere) continue;
+          var evidencia = {
+            usuario: usuario, etiqueta: etiqueta,
+            itemId: itemObs, catalogoId: catObs,
+            linkGerado: candidato,
+            alvoPedido: p.urlOriginal || p.permalink || p.url || candidato,
+            origemVerificada: 'redirect_regenerado_confere',
+            verificadoEm: new Date().toISOString(),
+            versaoCodigo: 'os001d-cto02' };
+          var salvo = await envioSeguro.registrarLinkGeradoServidor({
+            link: candidato, usuario: usuario, marketplace: 'mercadolivre',
+            itemId: itemObs, catalogoId: catObs, etiqueta: etiqueta,
+            evidencia: evidencia, fonte: 'createLink-conta-autenticada' },
+            opcoes && opcoes.registroOpcoes);
+          var relido = salvo && await envioSeguro.titularidadeLinkDuravel(
+            candidato, usuario, 'mercadolivre',
+            { itemId: itemObs, catalogoId: catObs, etiqueta: etiqueta },
+            opcoes && opcoes.registroOpcoes);
+          if (!relido) continue;
+          p.titularidadeComprovada = true;
+          delete p.motivoTitularidade;
+          p.mensagemPreview = formatarOfertaMercadoLivre(p, candidato, null);
+        } catch (e) { /* sem prova: continua bloqueado */ }
+      }
+    }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    return resultado;
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports.buscarHubAfiliadosMl = buscarHubAfiliadosMl;
+  }
 })();
