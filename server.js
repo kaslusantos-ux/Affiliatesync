@@ -835,8 +835,19 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     // error_page (5/5 no reteste 5016a6e), contornando a geracao
     // validada. So reutiliza se o destino, resolvido SEM registro,
     // pousar no anuncio exato; senao gera novo canonico validado.
-    let destinoExistenteExato = false;
-    if (linkExistente) {
+    // Simplificacao CTO: link gerado e registrado pela conta
+    // (geracao validada na origem) reutiliza sem resolver o destino
+    // de novo a cada encurtar — o resolvedor sem registro caia em
+    // error_page de forma intermitente e gerava codigo novo.
+    // Resolver destino so quando nao ha registro duravel comprovado
+    // (ex.: offerLink do Garimpo, que nascia invalido).
+    const duravelExistente = linkExistente
+      ? await require('./envioSeguro').titularidadeLinkDuravel(
+          linkExistente, loginAtual(req), 'shopee',
+          { itemId: identidade.itemId, shopId: identidade.shopId })
+      : false;
+    let destinoExistenteExato = duravelExistente;
+    if (linkExistente && !duravelExistente) {
       try {
         const destino = await require('./envioSeguro')
           .resolverLinkMarketplace(linkExistente, {
@@ -848,10 +859,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
       console.log('[shopee-link] reuso destinoExato=' +
         (destinoExistenteExato ? 'sim' : 'nao'));
     }
-    if (linkExistente && destinoExistenteExato &&
-        await require('./envioSeguro').titularidadeLinkDuravel(
-        linkExistente, loginAtual(req), 'shopee',
-        { itemId: identidade.itemId, shopId: identidade.shopId })) {
+    if (linkExistente && destinoExistenteExato && duravelExistente) {
       const propostaReuso = garimpoPlataformas.propostaComLinkShopee(
         req.body && req.body.oferta, linkExistente, originUrl, identidade);
       return res.status(200).json(Object.assign(

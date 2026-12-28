@@ -769,16 +769,16 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       oauthUsuario:usuarioOpcoes||o.usuario||o._usuario,
       semCriarLinks:true};
     var info={itemId:itemId,catalogoId:catalogoId};
-    var termos=[itemId,catalogoId,snap.titulo||o.titulo||o.nome].filter(Boolean);
-    // Termos Hub em paralelo (item/catalogo/titulo), ordem de
-    // preferencia preservada na escolha; identidade exata exigida.
-    var buscasHub=await Promise.allSettled(termos.map(function(termo){
-      return ml.buscarHubAfiliadosMl(termo,20,opcoesHub,fetch);
-    }));
-    for(var i=0;i<buscasHub.length;i++){
-      if(buscasHub[i].status!=='fulfilled')continue;
+    // Simplificacao CTO: UMA busca Hub por titulo (identidade exata
+    // exigida no candidato); itemId so como fallback. Antes eram 3
+    // buscas + pagina em paralelo repetindo a mesma evidencia.
+    var termos=[snap.titulo||o.titulo||o.nome,itemId].filter(Boolean);
+    for(var i=0;i<termos.length;i++){
+      var buscaHub;
+      try{ buscaHub=await ml.buscarHubAfiliadosMl(termos[i],20,opcoesHub,fetch); }
+      catch(e){ continue; }
       var candidato=ml.__candidatoHubTituloMlParaTeste(
-        buscasHub[i].value,info,snap.titulo||o.titulo||o.nome||'');
+        buscaHub,info,snap.titulo||o.titulo||o.nome||'');
       if(candidato && Number(candidato.preco)>0){
         candidato.linkAfiliado=link; candidato.link=link;
         candidato.fontePreco='hub-ml-reconfirmacao';
@@ -803,7 +803,13 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
       fonteDe:snapRec.fonteDe||o.fonteDe||null,
       condicaoPagamento:snapRec.condicaoPagamento||null,
       precoAlternativo:snapRec.precoAlternativoCentavos!=null?snapRec.precoAlternativoCentavos/100:null,
-      linkAfiliado:link,link:link
+      // Pagina exata pelo anuncio, nao pelo meli.la (redirect
+      // social sem identidade/lento): catalogo+item ou item direto.
+      linkAfiliado:(snapRec.catalogoId||o.catalogoId)
+        ? 'https://www.mercadolivre.com.br/p/'+(snapRec.catalogoId||o.catalogoId)+
+          ((snapRec.anuncioId||o.itemId)?'?pdp_filters=item_id:'+(snapRec.anuncioId||o.itemId):'')
+        : 'https://produto.mercadolivre.com.br/'+String(snapRec.anuncioId||o.itemId||'').replace(/^(MLB)(\d+)$/,'$1-$2')+'-_JM',
+      link:link
     };
     var enriqRec=await mlRec.enriquecerOfertaMl(baseRec,{
       cookie:credRec.mlCookie||credRec.mlLinkbuilderCookie,
@@ -836,21 +842,14 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     // Hub e pagina do item exato em PARALELO (antes sequencial:
     // hub lento + pagina lenta estourava o teto da simulacao).
     // Preferencia hub > pagina; preco_alterado comprovado manda.
-    var settled=await Promise.allSettled([
-      reconfirmarHubExato(o,link,usuarioOpcoes),
-      reconfirmarPaginaExata(o,link,usuarioOpcoes)
-    ]);
-    for(var i=0;i<settled.length;i++){
-      if(settled[i].status==='rejected' &&
-         settled[i].reason && settled[i].reason.codigo==='preco_alterado'){
-        throw settled[i].reason;
-      }
-    }
-    if(settled[0].status==='fulfilled' && settled[0].value) return settled[0].value;
-    if(settled[1].status==='fulfilled' && settled[1].value) return settled[1].value;
-    var erroPagina=settled[1].status==='rejected'?settled[1].reason:null;
-    if(erroPagina) throw erroPagina;
-    return null;
+    // Hub exato primeiro (mesma fonte do snapshot aprovado);
+    // pagina exata so se o Hub nao trouxer evidencia. Sem repetir
+    // consultas em paralelo nem aumentar timeout.
+    var doHub=null;
+    try{ doHub=await reconfirmarHubExato(o,link,usuarioOpcoes); }
+    catch(eHub){ if(eHub&&eHub.codigo==='preco_alterado')throw eHub; }
+    if(doHub) return doHub;
+    return reconfirmarPaginaExata(o,link,usuarioOpcoes);
   }
   async function reconfirmar(o, buscar, usuarioOpcoes){
     // Flag de simulacao fabricada nao contorna reconfirmacao; so a
@@ -863,6 +862,29 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     var produto=null;
     try{
       if(buscar){ produto=await buscar(link,o); }
+      else if((o.precoSnapshot&&(o.precoSnapshot.anuncioId||o.precoSnapshot.catalogoId))||o.itemId||o.catalogoId){
+        // Identidade aprovada conhecida + titularidade duravel ja
+        // comprovada: reconfirmar direto Hub exato + pagina exata em
+        // paralelo. produtoPorLinkMl (cadeia de wrappers/hub por
+        // titulo/redirect social) era a etapa lenta que estourava
+        // 45s em 3/3 (logs a01969d); so entra se o caminho exato
+        // nao trouxer evidencia.
+        try{ produto=await recuperarFallbackExato(o,link,usuarioOpcoes); }
+        catch(eRapido){ if(eRapido&&eRapido.codigo==='preco_alterado')throw eRapido; produto=null; }
+        if(!produto){
+          var mlRapido=require('./mercadolivreApi');
+          var credRapido={};
+          try{ credRapido=await require('./credenciaisUsuario').obterAsync(usuarioOpcoes||o.usuario||o._usuario)||{}; }catch(e){}
+          var rRapido=await mlRapido.produtoPorLinkMl(link,{
+            cookie:credRapido.mlCookie||credRapido.mlLinkbuilderCookie,
+            etiqueta:credRapido.mlEtiqueta||credRapido.mlLinkbuilderEtiqueta,
+            usuario:usuarioOpcoes||o.usuario||o._usuario,
+            oauthUsuario:usuarioOpcoes||o.usuario||o._usuario,
+            __titularidadeDuravelInterna:true
+          },fetch);
+          produto=rRapido&&(rRapido.produto||(rRapido.produtos&&rRapido.produtos[0]));
+        }
+      }
       else{
         var ml=require('./mercadolivreApi');
         var cred={};

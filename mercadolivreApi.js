@@ -183,6 +183,9 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       ' totalErro='+(d&&d.total_error!=null?formaSegura(d.total_error):'-')+
       ' errosIndividuais='+(errosIndividuais||'-')+
       ' hostsCurto='+(hostsCurto||'-')+
+      ' origemItem='+lista.filter(u=>u&&itemDaUrl(u.origin_url||u.url||'')).length+
+      ' longItem='+lista.filter(u=>u&&itemDaUrl(u.long_url||u.longUrl||'')).length+
+      ' longSocial='+lista.filter(u=>{try{return /^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(new URL(u.long_url||u.longUrl||'').pathname);}catch(e){return false;}}).length+
       ' chavesEntrada='+[...new Set(lista.flatMap(u=>u&&typeof u==='object'?Object.keys(u):[]))]
         .filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16).join(',')+
       ' item='+(itemEsperado||'-')+' catalogo='+(catalogoEsperado||'-')+' ms='+(Date.now()-inicioPedir)+' tagPresente='+Boolean(etiqueta)+' alvoTipos='+alvos.map(tipoAlvo).join(','));
@@ -281,7 +284,8 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         const itemD=itemDaUrl(origemDeclarada); const catD=catalogoDaUrl(origemDeclarada);
         if(itemD||catD){
           const candidatos=pedidos.filter(f=>{
-            const itemF=itemDaUrl(f); const catF=catalogoDaUrl(f);
+            const espF=esperadoDoAlvo(f);
+            const itemF=itemDaUrl(f)||espF.itemId; const catF=catalogoDaUrl(f)||espF.catalogoId;
             if(itemD&&itemF&&itemD!==itemF)return false;
             if(catD&&catF&&catD!==catF)return false;
             return Boolean((itemD&&itemD===itemF)||(catD&&catD===catF));
@@ -404,11 +408,24 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       // E a prova de geracao cookie+etiqueta para o alvo exato; o
       // codigo regenerado nao precisa ser igual ao colado. Sem
       // origem declarada (so indice), nao ha atestacao.
-      const itemDeclarado=itemDaUrl(origemDeclarada||'');
-      const catalogoDeclarado=catalogoDaUrl(origemDeclarada||'');
+      // Identidade declarada pode vir em qualquer campo da entrada
+      // (url/origin_url/long_url/item_id): logs a01969d mostraram
+      // origin_url so-catalogo + redirect social sem identidade em
+      // massa. Campo com item exato atesta; divergencia entre campos
+      // bloqueia (nunca escolhe o conveniente).
+      const declaradas=[u.url,u.origin_url,u.originUrl,u.original_url,
+        u.originalUrl,u.long_url,u.longUrl,u.source_url,u.sourceUrl,
+        u.target_url,u.targetUrl,u.destination_url,u.destinationUrl,
+        u.permalink].filter(x=>typeof x==='string'&&x&&!/meli\.la\//i.test(x));
+      const itensDeclarados=[...new Set(declaradas.map(x=>itemDaUrl(x)).filter(Boolean))];
+      const catalogosDeclarados=[...new Set(declaradas.map(x=>catalogoDaUrl(x)).filter(Boolean))];
+      if(itensDeclarados.length>1||catalogosDeclarados.length>1){
+        registrarDiagnostico('createLink_origem_conflitante',diagEntrada);continue;}
+      const itemDeclarado=itensDeclarados[0]||itemRetorno||null;
+      const catalogoDeclarado=catalogosDeclarados[0]||catalogoRetorno||null;
       // CTO-03: item esperado conhecido exige item DECLARADO exato;
       // resposta que declara so catalogo nao vira prova do item.
-      const origemAtestada=Boolean(origemDeclarada&&(itemDeclarado||catalogoDeclarado)&&
+      const origemAtestada=Boolean((origemDeclarada||itemDeclarado||catalogoDeclarado)&&(itemDeclarado||catalogoDeclarado)&&
         (!itemDeclarado||!itemRegistro||itemDeclarado===itemRegistro)&&
         (!catalogoDeclarado||!catalogoRegistro||catalogoDeclarado===catalogoRegistro)&&
         (itemRegistro
@@ -476,7 +493,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         evidencia:evidencia};
     }
   }
-} function numeroMl(v){if(typeof v==='number')return v;if(v&&typeof v==='object')return numeroMl(v.amount||v.value||v.price||0);const n=Number(String(v||'').replace(/[^0-9,.-]/g,'').replace('.','').replace(',','.'));return isFinite(n)?n:0;} function extrairPolycardsMl(dados,etiqueta,limite){const achados=[];const vistos={};function andar(o){if(!o||achados.length>=limite)return;if(Array.isArray(o)){o.forEach(andar);return;}if(typeof o!=='object')return;const nome=(typeof o.title==='string'?o.title:'')||o.name||o.product_title||profundoMl(o,['title','name','product_title','headline'],0);const preco=numeroMl(o.price||o.sale_price||o.current_price)||precoProfundoMl(o,0);const url=o.permalink||o.product_url||o.url||o.link||profundoMl(o,['permalink','product_url','url','link'],0);const id=String(o.item_id||o.product_id||o.id||profundoMl(o,['item_id','product_id'],0)||'');const foto=o.image||o.thumbnail||o.picture||o.photo||o.image_url||profundoMl(o,['image','thumbnail','picture','photo','image_url','src'],0);if(nome&&preco>0&&(url||id)&&!/account verification|gz\//i.test(nome+' '+url)){const chave=id||url||nome;if(!vistos[chave]){vistos[chave]=1;const linkBase=url||('https://produto.mercadolivre.com.br/'+id.replace(/^(MLB)(\d+)$/,'$1-$2'));const link=linkComissaoMl(linkBase,etiqueta);const p={id:id||chave,marketplace:'mercadolivre',nome:String(nome),preco:preco,precoAntigo:(function(){var v=null;(function andar2(x,p){if(v||!x||typeof x!=='object'||p>6)return;['original_price','previous_price','list_price','regular_amount','precoAntigo','precoOriginal'].forEach(function(k){if(!v){var n=numeroMl(x[k]);if(n>preco)v=n;}});Object.keys(x).forEach(function(k){andar2(x[k],p+1);});})(o,0);return v;})(),imagem:fotoMl(o,0)||(typeof foto==='string'?foto:''),link:link,linkAfiliado:link,etiqueta:etiqueta,urlOriginal:linkBase};p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);achados.push(p);}}Object.keys(o).forEach(function(k){andar(o[k]);});}andar(dados);return achados;} async function buscarHubAfiliadosMl(termo,limite,opcoes,fetchFn,offsetHub){const initHub={method:'POST',headers:headersAfiliadosMl(opcoes),body:JSON.stringify({search:termo,sort:'relevance',filters:[],offset:offsetHub||0})};try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)initHub.signal=AbortSignal.timeout(8000);}catch(e){}const r=await fetchFn('https://www.mercadolivre.com.br/affiliate-program/api/hub/search?is_affiliate=true&device=desktop',initHub);console.log('[garimpo-ml] hub status='+r.status+' cookieNomes='+nomesCookieMl(opcoes.cookie).join(',')+' csrf='+(nomesCookieMl(opcoes.cookie).includes('_csrf')?'sim':'nao'));if(r.status===401||r.status===403){const e=new Error('Sessao do Mercado Livre expirada ou bloqueada. Cole um cookie novo em Configuracoes e tente de novo.');e.codigo='ML_COOKIE_EXPIRADO';e.httpStatus=r.status;throw e;}if(!r.ok){const e=new Error('Nao foi possivel buscar no Mercado Livre agora. Tente novamente em instantes.');e.codigo='HUB_HTTP_'+r.status;e.httpStatus=r.status;throw e;}const dados=await r.json().catch(()=>null);let produtos=extrairPolycardsMl(dados,opcoes.etiqueta,limite);console.log('[garimpo-ml] hub produtos='+produtos.length+' comFoto='+produtos.filter(p=>p.imagem).length+' '+resumoSeguroMl(dados)+' chavesPolycard='+Array.from(chavesMl(dados&&dados.polycard_client_model,0)).slice(0,80).join(',')+' fotoTemplate='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.picture_template||'').slice(0,160)+' fotoPrefix='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.url_prefix||'').slice(0,120)+' picturesExemplo='+JSON.stringify(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycards&&dados.polycard_client_model.polycards[0]&&dados.polycard_client_model.polycards[0].pictures||null).slice(0,220));if(!produtos.length){const e=new Error('Nenhum produto encontrado no Mercado Livre. Confira a etiqueta e o cookie salvos em Configuracoes.');e.codigo='HUB_VAZIO_'+r.status;e.httpStatus=r.status;throw e;}const diagKw=[];const identidadesKw={};produtos.forEach(function(p){identidadesKw[p.urlOriginal]={itemId:p.itemId||null,catalogoId:p.catalogoId||null};});const mapa=opcoes&&opcoes.semCriarLinks?{}:await criarLinksAfiliadosMl(produtos.map(p=>p.urlOriginal),Object.assign({},opcoes,{diagnosticoTitularidade:diagKw,identidadesEsperadasPorUrl:identidadesKw}),fetchFn);produtos.forEach(function(p){/* CTO-05: mesmo criterio final do link: titularidade so com atestacao do proprio link/alvo; diagnostico de outro candidato nao prova. */const atestadoKw=Boolean(mapa[p.urlOriginal])&&diagKw.some(function(d){return d.origemAtestada===true&&(d.origemVerificada==='createLink_origem_declarada'||d.origemVerificada==='redirect_regenerado_confere')&&d.linkGerado===mapa[p.urlOriginal]&&d.alvoPedido===p.urlOriginal;});if(mapa[p.urlOriginal]){p.link=mapa[p.urlOriginal];p.linkAfiliado=p.link;}p.titularidadeComprovada=atestadoKw;if(!atestadoKw){p.motivoTitularidade='Titularidade do link não comprovada nesta conta: o createLink não atestou a origem deste anúncio exato. Gere o link novamente pelo garimpo da sua conta.';p.mensagemPreview='';/* Tentativa ja feita+diagnosticada: camadas externas nao repetem createLink sem identidades/diagnostico. Keyword com curto sobrescreve com o diag do redirect. */if(!(opcoes&&opcoes.semCriarLinks)){p.diagnosticoTitularidadeDetalhe=[{codigo:mapa[p.urlOriginal]?'createLink_sem_atestacao_origem':'createLink_sem_curto',origemAtestada:false,origemVerificada:null,redirectDestinoTipo:null,redirectHops:0,registroCodigo:null}];p.diagnosticoTitularidade=[p.diagnosticoTitularidadeDetalhe[0].codigo];}}else{p.mensagemPreview=formatarOfertaMercadoLivre(p,p.link,null);}});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};} function analisarLinkMl(link){const texto=String(link||'').trim();const idMatch=texto.match(/MLB-?(\d{6,})/i);const id=idMatch?('MLB'+idMatch[1]):'';let slug='';try{const u=new URL(texto);const partes=u.pathname.split('/').filter(Boolean);slug=partes.find(p=>p.includes('-')&&!/^MLB/i.test(p))||partes[partes.length-1]||'';if(/^MLB-/i.test(slug))slug=slug.replace(/^MLB-\d+-?/i,'');}catch(e){}slug=slug.replace(/-_JM.*$/i,'').replace(/\.html$/i,'');const nome=slug?slug.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()):'';return{id:id,nome:nome,url:texto};} async function produtoPorLinkMl(link,opcoes,fetchFn){fetchFn=fetchFn||fetch;const info=analisarLinkMl(link);if(!/mercadolivre\.com\.br|meli\.la/i.test(info.url))throw new Error('Cole um link de produto do Mercado Livre.');if(info.nome){try{const busca=await buscarHubAfiliadosMl(info.nome,20,opcoes,fetchFn);const achado=busca.produtos.find(p=>info.id&&String(p.id).replace('-','')===info.id)||(!info.id&&info.nome.includes(' ')?busca.produtos.find(p=>String(p.nome||p.titulo||'').toLowerCase().includes(info.nome.split(' ')[0].toLowerCase())):null);if(achado)return{termo:link,total:1,envioHabilitado:false,produtos:[achado]};}catch(e){console.log('[garimpo-ml] hub por link falhou');}}const mapa=await criarLinksAfiliadosMl([info.url],opcoes,fetchFn);const comissao=mapa[info.url]||linkComissaoMl(info.url,opcoes.etiqueta);const p={id:info.id||info.url,marketplace:'mercadolivre',nome:info.nome||'Produto Mercado Livre',preco:0,precoAntigo:null,imagem:'',link:comissao,linkAfiliado:comissao,etiqueta:opcoes.etiqueta,urlOriginal:info.url};p.mensagemPreview=formatarOfertaMercadoLivre(p,comissao,null);return{termo:link,total:1,envioHabilitado:false,produtos:[p]};} async function buscarApiComCookieMl(termo,limite,opcoes,fetchFn){try{const r=await fetchFn(API+'/sites/MLB/search?q='+encodeURIComponent(termo)+'&limit='+limite,{headers:{Cookie:opcoes.cookie,accept:'application/json','User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'}});console.log('[garimpo-ml] api status='+r.status);if(!r.ok)return null;const dados=await r.json().catch(()=>null);const itens=(dados&&dados.results)||[];if(!itens.length)return null;const produtos=itens.slice(0,limite).map(function(item){const p=normalizarProduto(item);const link=linkComissaoMl(item.permalink||p.link,opcoes.etiqueta);p.link=link;p.linkAfiliado=link;p.etiqueta=opcoes.etiqueta;p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);return p;});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};}catch(e){console.log('[garimpo-ml] api falhou');return null;}} async function buscarProdutosMercadoLivre(termo,limite,opcoes,fetchFn){opcoes=Object.assign({},opcoes||{});if(opcoes.etiqueta&&typeof opcoes.etiqueta==='object')opcoes.etiqueta=String(opcoes.etiqueta.mlEtiqueta||opcoes.etiqueta.etiquetaMl||opcoes.etiqueta.etiqueta||opcoes.etiqueta.tagMl||opcoes.etiqueta.tag||'').replace(/^.*\/social\//,'').split(/[/?#]/)[0];fetchFn=fetchFn||opcoes.fetchFn||fetch;const resultado=/mercadolivre\.com\.br|meli\.la/i.test(String(termo||''))&&opcoes.etiqueta&&opcoes.cookie?await produtoPorLinkMl(termo,opcoes,fetchFn):await buscarProdutosMercadoLivreInterno(termo,limite,opcoes,fetchFn);return Array.isArray(resultado)?resultado:(resultado.produtos||[]);} async function buscarProdutosMercadoLivreInterno(termo, limite, opcoes) {
+} function numeroMl(v){if(typeof v==='number')return v;if(v&&typeof v==='object')return numeroMl(v.amount||v.value||v.price||0);const n=Number(String(v||'').replace(/[^0-9,.-]/g,'').replace('.','').replace(',','.'));return isFinite(n)?n:0;} function extrairPolycardsMl(dados,etiqueta,limite){const achados=[];const vistos={};function andar(o){if(!o||achados.length>=limite)return;if(Array.isArray(o)){o.forEach(andar);return;}if(typeof o!=='object')return;const nome=(typeof o.title==='string'?o.title:'')||o.name||o.product_title||profundoMl(o,['title','name','product_title','headline'],0);const preco=numeroMl(o.price||o.sale_price||o.current_price)||precoProfundoMl(o,0);const url=o.permalink||o.product_url||o.url||o.link||profundoMl(o,['permalink','product_url','url','link'],0);const id=String(o.item_id||o.product_id||o.id||profundoMl(o,['item_id','product_id'],0)||'');const foto=o.image||o.thumbnail||o.picture||o.photo||o.image_url||profundoMl(o,['image','thumbnail','picture','photo','image_url','src'],0);if(nome&&preco>0&&(url||id)&&!/account verification|gz\//i.test(nome+' '+url)){const chave=id||url||nome;if(!vistos[chave]){vistos[chave]=1;const linkBase=url||('https://produto.mercadolivre.com.br/'+id.replace(/^(MLB)(\d+)$/,'$1-$2'));const link=linkComissaoMl(linkBase,etiqueta);const p={id:id||chave,marketplace:'mercadolivre',nome:String(nome),preco:preco,precoAntigo:(function(){var v=null;(function andar2(x,p){if(v||!x||typeof x!=='object'||p>6)return;['original_price','previous_price','list_price','regular_amount','precoAntigo','precoOriginal'].forEach(function(k){if(!v){var n=numeroMl(x[k]);if(n>preco)v=n;}});Object.keys(x).forEach(function(k){andar2(x[k],p+1);});})(o,0);return v;})(),imagem:fotoMl(o,0)||(typeof foto==='string'?foto:''),link:link,linkAfiliado:link,etiqueta:etiqueta,urlOriginal:linkBase};p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);achados.push(p);}}Object.keys(o).forEach(function(k){andar(o[k]);});}andar(dados);return achados;} async function buscarHubAfiliadosMl(termo,limite,opcoes,fetchFn,offsetHub){const initHub={method:'POST',headers:headersAfiliadosMl(opcoes),body:JSON.stringify({search:termo,sort:'relevance',filters:[],offset:offsetHub||0})};try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)initHub.signal=AbortSignal.timeout(8000);}catch(e){}const r=await fetchFn('https://www.mercadolivre.com.br/affiliate-program/api/hub/search?is_affiliate=true&device=desktop',initHub);console.log('[garimpo-ml] hub status='+r.status+' cookieNomes='+nomesCookieMl(opcoes.cookie).join(',')+' csrf='+(nomesCookieMl(opcoes.cookie).includes('_csrf')?'sim':'nao'));if(r.status===401||r.status===403){const e=new Error('Sessao do Mercado Livre expirada ou bloqueada. Cole um cookie novo em Configuracoes e tente de novo.');e.codigo='ML_COOKIE_EXPIRADO';e.httpStatus=r.status;throw e;}if(!r.ok){const e=new Error('Nao foi possivel buscar no Mercado Livre agora. Tente novamente em instantes.');e.codigo='HUB_HTTP_'+r.status;e.httpStatus=r.status;throw e;}const dados=await r.json().catch(()=>null);let produtos=extrairPolycardsMl(dados,opcoes.etiqueta,limite);console.log('[garimpo-ml] hub produtos='+produtos.length+' comFoto='+produtos.filter(p=>p.imagem).length+' '+resumoSeguroMl(dados)+' chavesPolycard='+Array.from(chavesMl(dados&&dados.polycard_client_model,0)).slice(0,80).join(',')+' fotoTemplate='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.picture_template||'').slice(0,160)+' fotoPrefix='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.url_prefix||'').slice(0,120)+' picturesExemplo='+JSON.stringify(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycards&&dados.polycard_client_model.polycards[0]&&dados.polycard_client_model.polycards[0].pictures||null).slice(0,220));if(!produtos.length){const e=new Error('Nenhum produto encontrado no Mercado Livre. Confira a etiqueta e o cookie salvos em Configuracoes.');e.codigo='HUB_VAZIO_'+r.status;e.httpStatus=r.status;throw e;}const diagKw=[];const identidadesKw={};const alvoKw=function(p){/* Card so-catalogo + item conhecido: pedir createLink do anuncio exato (produto/MLB-item), nao do catalogo. Geracao do catalogo nao prova o item (CTO-03) e o redirect cai em /social sem identidade (logs a01969d: 597 pendentes). */const item=String(p.itemId||'').toUpperCase();if(/^MLB\d{6,}$/.test(item)&&item!==String(p.catalogoId||'').toUpperCase()&&!/pdp_filters|wid=|item_id=|produto\.mercadolivre/i.test(String(p.urlOriginal||'')))return 'https://produto.mercadolivre.com.br/'+item.replace(/^(MLB)(\d+)$/,'$1-$2')+'-_JM';return p.urlOriginal;};produtos.forEach(function(p){p.__alvoCreateLink=alvoKw(p);identidadesKw[p.__alvoCreateLink]={itemId:p.itemId||null,catalogoId:p.catalogoId||null};});const mapa=opcoes&&opcoes.semCriarLinks?{}:await criarLinksAfiliadosMl(produtos.map(p=>p.__alvoCreateLink),Object.assign({},opcoes,{diagnosticoTitularidade:diagKw,identidadesEsperadasPorUrl:identidadesKw}),fetchFn);produtos.forEach(function(p){/* CTO-05: mesmo criterio final do link: titularidade so com atestacao do proprio link/alvo; diagnostico de outro candidato nao prova. */const curtoKw=mapa[p.__alvoCreateLink]||mapa[p.urlOriginal];const atestadoKw=Boolean(curtoKw)&&diagKw.some(function(d){return d.origemAtestada===true&&(d.origemVerificada==='createLink_origem_declarada'||d.origemVerificada==='redirect_regenerado_confere')&&d.linkGerado===curtoKw&&(d.alvoPedido===p.__alvoCreateLink||d.alvoPedido===p.urlOriginal);});if(curtoKw){p.link=curtoKw;p.linkAfiliado=p.link;}p.titularidadeComprovada=atestadoKw;if(!atestadoKw){p.motivoTitularidade='Titularidade do link não comprovada nesta conta: o createLink não atestou a origem deste anúncio exato. Gere o link novamente pelo garimpo da sua conta.';p.mensagemPreview='';/* Tentativa ja feita+diagnosticada: camadas externas nao repetem createLink sem identidades/diagnostico. Keyword com curto sobrescreve com o diag do redirect. */if(!(opcoes&&opcoes.semCriarLinks)){p.diagnosticoTitularidadeDetalhe=[{codigo:curtoKw?'createLink_sem_atestacao_origem':'createLink_sem_curto',origemAtestada:false,origemVerificada:null,redirectDestinoTipo:null,redirectHops:0,registroCodigo:null}];p.diagnosticoTitularidade=[p.diagnosticoTitularidadeDetalhe[0].codigo];}}else{p.mensagemPreview=formatarOfertaMercadoLivre(p,p.link,null);}});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};} function analisarLinkMl(link){const texto=String(link||'').trim();const idMatch=texto.match(/MLB-?(\d{6,})/i);const id=idMatch?('MLB'+idMatch[1]):'';let slug='';try{const u=new URL(texto);const partes=u.pathname.split('/').filter(Boolean);slug=partes.find(p=>p.includes('-')&&!/^MLB/i.test(p))||partes[partes.length-1]||'';if(/^MLB-/i.test(slug))slug=slug.replace(/^MLB-\d+-?/i,'');}catch(e){}slug=slug.replace(/-_JM.*$/i,'').replace(/\.html$/i,'');const nome=slug?slug.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()):'';return{id:id,nome:nome,url:texto};} async function produtoPorLinkMl(link,opcoes,fetchFn){fetchFn=fetchFn||fetch;const info=analisarLinkMl(link);if(!/mercadolivre\.com\.br|meli\.la/i.test(info.url))throw new Error('Cole um link de produto do Mercado Livre.');if(info.nome){try{const busca=await buscarHubAfiliadosMl(info.nome,20,opcoes,fetchFn);const achado=busca.produtos.find(p=>info.id&&String(p.id).replace('-','')===info.id)||(!info.id&&info.nome.includes(' ')?busca.produtos.find(p=>String(p.nome||p.titulo||'').toLowerCase().includes(info.nome.split(' ')[0].toLowerCase())):null);if(achado)return{termo:link,total:1,envioHabilitado:false,produtos:[achado]};}catch(e){console.log('[garimpo-ml] hub por link falhou');}}const mapa=await criarLinksAfiliadosMl([info.url],opcoes,fetchFn);const comissao=mapa[info.url]||linkComissaoMl(info.url,opcoes.etiqueta);const p={id:info.id||info.url,marketplace:'mercadolivre',nome:info.nome||'Produto Mercado Livre',preco:0,precoAntigo:null,imagem:'',link:comissao,linkAfiliado:comissao,etiqueta:opcoes.etiqueta,urlOriginal:info.url};p.mensagemPreview=formatarOfertaMercadoLivre(p,comissao,null);return{termo:link,total:1,envioHabilitado:false,produtos:[p]};} async function buscarApiComCookieMl(termo,limite,opcoes,fetchFn){try{const r=await fetchFn(API+'/sites/MLB/search?q='+encodeURIComponent(termo)+'&limit='+limite,{headers:{Cookie:opcoes.cookie,accept:'application/json','User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'}});console.log('[garimpo-ml] api status='+r.status);if(!r.ok)return null;const dados=await r.json().catch(()=>null);const itens=(dados&&dados.results)||[];if(!itens.length)return null;const produtos=itens.slice(0,limite).map(function(item){const p=normalizarProduto(item);const link=linkComissaoMl(item.permalink||p.link,opcoes.etiqueta);p.link=link;p.linkAfiliado=link;p.etiqueta=opcoes.etiqueta;p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);return p;});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};}catch(e){console.log('[garimpo-ml] api falhou');return null;}} async function buscarProdutosMercadoLivre(termo,limite,opcoes,fetchFn){opcoes=Object.assign({},opcoes||{});if(opcoes.etiqueta&&typeof opcoes.etiqueta==='object')opcoes.etiqueta=String(opcoes.etiqueta.mlEtiqueta||opcoes.etiqueta.etiquetaMl||opcoes.etiqueta.etiqueta||opcoes.etiqueta.tagMl||opcoes.etiqueta.tag||'').replace(/^.*\/social\//,'').split(/[/?#]/)[0];fetchFn=fetchFn||opcoes.fetchFn||fetch;const resultado=/mercadolivre\.com\.br|meli\.la/i.test(String(termo||''))&&opcoes.etiqueta&&opcoes.cookie?await produtoPorLinkMl(termo,opcoes,fetchFn):await buscarProdutosMercadoLivreInterno(termo,limite,opcoes,fetchFn);return Array.isArray(resultado)?resultado:(resultado.produtos||[]);} async function buscarProdutosMercadoLivreInterno(termo, limite, opcoes) {
   opcoes = opcoes || {};
   const busca = String(termo || '').trim();
   if (!busca) { const e = new Error('Informe o termo de busca.'); e.status = 400; throw e; }
@@ -1824,17 +1841,49 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       var cookie = envioSeguro.cookieHeaderMl(opcoes && opcoes.cookie);
       if (cookie) headers.Cookie = cookie;
       var r;
-      try { r = await fetchFn(atual, { redirect: 'manual', headers: headers }); }
-      catch (e) { break; }
+      try {
+        var initRedirect = { redirect: 'manual', headers: headers };
+        try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) initRedirect.signal = AbortSignal.timeout(5000); } catch (e) {}
+        r = await fetchFn(atual, initRedirect);
+      } catch (e) { break; }
       var destino = r && r.headers && r.headers.get
         ? r.headers.get('location') || '' : '';
-      if (!destino) break;
+      if (!destino) {
+        // Pouso social/verificacao 200 sem Location: identidade so
+        // do canonical/og:url/meta-refresh da propria pagina (nunca
+        // qualquer MLB do corpo, que pode ser recomendacao).
+        try {
+          if (r && r.text && Number(r.status || 200) >= 200 && Number(r.status || 200) < 300) {
+            var htmlSocial = String(await r.text() || '').slice(0, 300000);
+            var mCanon = htmlSocial.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
+              htmlSocial.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i) ||
+              htmlSocial.match(/property=["']og:url["'][^>]*content=["']([^"']+)["']/i) ||
+              htmlSocial.match(/content=["']([^"']+)["'][^>]*property=["']og:url["']/i) ||
+              htmlSocial.match(/http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"']+)["']/i);
+            if (mCanon) {
+              var canonUrl = mCanon[1].replace(/&amp;/g, '&');
+              try { canonUrl = new URL(canonUrl, atual).href; } catch (e) { canonUrl = ''; }
+              if (canonUrl && envioSeguro.urlMlAutorizada(canonUrl) &&
+                  !/^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(new URL(canonUrl).pathname)) {
+                var parteCanon = idsDoTexto(canonUrl);
+                if (parteCanon.catalogoId) info.catalogoId = parteCanon.catalogoId;
+                if (parteCanon.itemId) info.itemId = parteCanon.itemId;
+              }
+            }
+          }
+        } catch (e) {}
+        break;
+      }
       try { destino = new URL(destino, atual).href; } catch (e) { break; }
       if (!envioSeguro.urlMlAutorizada(destino)) {
         info.bloqueadoExterno = true;
         break;
       }
       info.hops++;
+      try {
+        var matt = new URL(destino).searchParams.get('matt_word');
+        if (matt) info.mattWord = matt;
+      } catch (e) {}
       var parte = idsDoTexto(destino);
       if (parte.catalogoId) info.catalogoId = parte.catalogoId;
       if (parte.itemId) info.itemId = parte.itemId;
@@ -3018,7 +3067,10 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       .trim().toLowerCase();
     var etiqueta = String((opcoes && opcoes.etiqueta) || '');
     var fetchReal = fetchFn || (opcoes && (opcoes.fetchFn || opcoes.fetch)) || fetch;
-    if (!usuario || !etiqueta || (opcoes && opcoes.semCriarLinks)) return resultado;
+    if (!usuario || !etiqueta || (opcoes && opcoes.semCriarLinks)) {
+      lista.forEach(function (p) { if (p) delete p.__alvoCreateLink; });
+      return resultado;
+    }
     var envioSeguro = require('./envioSeguro');
     // Sem curto gerado ou sem identidade esperada: diagnostico
     // verdadeiro e bloqueio, sem repetir createLink nesta camada.
@@ -3064,6 +3116,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           // exato (quando esperado) ou com catalogo divergente,
           // bloqueia em qualquer destino.
           var confere = !info.bloqueadoExterno &&
+            (!info.mattWord || info.mattWord === etiqueta) &&
             (itemObs || catObs) &&
             (!itemEsperado || itemObs === itemEsperado) &&
             (!catalogoEsperado || !catObs || catObs === catalogoEsperado) &&
@@ -3081,7 +3134,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             usuario: usuario, etiqueta: etiqueta,
             itemId: itemObs, catalogoId: catObs,
             linkGerado: candidato,
-            alvoPedido: p.urlOriginal || p.permalink || p.url || candidato,
+            alvoPedido: p.__alvoCreateLink || p.urlOriginal || p.permalink || p.url || candidato,
             origemVerificada: 'redirect_regenerado_confere',
             verificadoEm: new Date().toISOString(),
             versaoCodigo: 'os001d-cto02' };
@@ -3147,6 +3200,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       }
     }
     await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    lista.forEach(function (p) { if (p) delete p.__alvoCreateLink; });
     // Log agregado sanitizado: so contagens por codigo/destino/
     // registroCodigo; nunca link, etiqueta, cookie ou termo.
     var contagens = { codigos: {}, destinos: {}, registroCodigos: {} };

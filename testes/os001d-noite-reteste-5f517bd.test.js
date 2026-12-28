@@ -57,11 +57,11 @@ test('ambiente classifica identidade nao confirmada como transitorio', () => {
   assert.match(amb, /transitorio: Boolean\(preparadas\.get\(r\.id\)/);
 });
 
-test('reconfirmacao ML nao repete createLink e fallback e paralelo', () => {
+test('reconfirmacao ML nao repete createLink e fallback e sequencial Hub>pagina', () => {
   const wa = ler('whatsappAuto.js');
   assert.match(wa, /semCriarLinks:true/);
   assert.match(wa, /async function recuperarFallbackExato/);
-  assert.match(wa, /Promise\.allSettled\(\[\s*reconfirmarHubExato/);
+  assert.match(wa, /doHub=await reconfirmarHubExato/);
   assert.match(wa, /__titularidadeDuravelInterna:true/);
 });
 

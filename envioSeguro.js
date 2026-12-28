@@ -108,7 +108,9 @@ async function buscarPaginaMlSegura(link, opcoes, fetchFn) {
     };
     const cookieMl = cookieHeaderMl(op.cookie);
     if (cookieMl) headers.Cookie = cookieMl;
-    const resp = await buscar(atual, { redirect: 'manual', headers });
+    const initPagina = { redirect: 'manual', headers };
+    try { if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) initPagina.signal = AbortSignal.timeout(8000); } catch (e) {}
+    const resp = await buscar(atual, initPagina);
     const status = Number(resp && resp.status) || (resp && resp.ok === false ? 500 : 200);
     if (status >= 300 && status < 400) {
       const destino = resp.headers && typeof resp.headers.get === 'function'
