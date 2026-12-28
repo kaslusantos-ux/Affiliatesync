@@ -76,6 +76,12 @@
     var cred = E.credenciais || {};
     var shopee = E.shopeeStatus || {};
     var oauth = E.oauthStatus || {};
+    var mlInd = A.mlIndicadores();
+    function linhaMl(titulo, ind) {
+      return '<div class="line"><div><h3>' + esc(titulo) + '</h3>' +
+        '<p class="muted">' + esc(ind.detalhe) + '</p></div>' +
+        A.statusHtml(ind.rotulo, ind.tom) + '</div>';
+    }
     return '<div class="stack">' +
       '<section class="card"><div class="card-head"><h2>Shopee</h2>' +
       A.statusHtml((shopee.conectada || shopee.conectado || shopee.configurada) ? 'Conectada' : 'Não conectada',
@@ -91,8 +97,12 @@
       ((shopee.propria || shopee.conectada) ? '<button type="button" class="btn danger-btn" data-action="shopee-remover">Remover Shopee</button>' : '') +
       '</div></form></section>' +
       '<section class="card"><div class="card-head"><h2>Mercado Livre e Amazon</h2>' +
-      A.statusHtml(cred.mlEtiqueta && cred.mlCookie ? 'ML conectado' : 'ML pendente',
-        cred.mlEtiqueta && cred.mlCookie ? 'ok' : 'pending') + '</div>' +
+      A.statusHtml(mlInd.operacionalOk ? 'ML operacional'
+          : (cred.mlEtiqueta || cred.mlCookie) ? 'ML não comprovado' : 'ML pendente',
+        mlInd.operacionalOk ? 'ok' : 'pending') + '</div>' +
+      linhaMl('Sessão / cookie', mlInd.sessao) +
+      linhaMl('OAuth (leitura oficial)', mlInd.oauth) +
+      linhaMl('Integração operacional (createLink/titularidade)', mlInd.operacional) +
       '<p class="muted">Salvo nesta conta: etiqueta ' +
       esc(cred.mlEtiquetaMascarada || 'não cadastrada') + ' · cookie ' +
       esc(cred.mlCookieMascarado || 'não cadastrado') + ' · Amazon ' +
@@ -114,7 +124,7 @@
       '</form>' +
       (A.ehAdmin() ? '<div class="line" style="margin-top:14px"><div><h3>OAuth Mercado Livre</h3>' +
         '<p class="muted">' + ((oauth.autorizado || oauth.conectado)
-          ? 'Autorizado para a conta administradora.'
+          ? 'Autorizado para a conta administradora (leitura oficial). Não comprova sessão/cookie nem o link da conta.'
           : 'Ainda não autorizado.') + '</p></div><div class="row">' +
         ((oauth.autorizado || oauth.conectado)
           ? '<button type="button" class="btn danger-btn" data-action="oauth-desconectar">Desconectar OAuth</button>'
@@ -435,14 +445,18 @@
       }
       var r = await A.api('/api/minhas-credenciais', 'POST', corpo);
       E.credenciais = r.status || r.credenciais || r;
+      if (corpo.mlCookie || corpo.mlEtiqueta) E.mlSessaoStatus = null;
       form.reset();
       A.toast('Credenciais salvas com segurança.');
       A.render();
     },
     'ml-testar': async function () {
       var r = await A.api('/api/minhas-credenciais/testar-ml', 'POST', {});
-      A.aviso('Mercado Livre', r.mensagem || (r.ok
-        ? 'Etiqueta e cookie válidos.' : 'Não foi possível confirmar a conexão.'));
+      E.mlSessaoStatus = r;
+      A.render();
+      A.aviso('Mercado Livre — sessão/cookie', r.mensagem || (r.sessaoAtiva
+        ? 'Sessão ativa. Isso não comprova etiqueta nem o link da conta.'
+        : 'Não foi possível confirmar a sessão.'));
     },
     'oauth-desconectar': async function () {
       var ok = await A.confirmar('Desconectar OAuth?',
@@ -624,7 +638,7 @@
     history.replaceState({}, '', location.pathname);
     setTimeout(function () {
       A.aviso('Mercado Livre', parametros.get('ml_oauth') === 'ok'
-        ? 'OAuth autorizado com sucesso.'
+        ? 'OAuth autorizado com sucesso (leitura oficial). Sessão/cookie e link da conta são indicadores separados.'
         : 'A autorização OAuth não foi concluída.');
     }, 800);
   }

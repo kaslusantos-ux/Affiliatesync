@@ -216,6 +216,7 @@
     destino: null, destinoAberto: false, grupos: [], gruposErro: '',
     waStatus: null, meuWa: null, loteAtual: null, log: [],
     credenciais: null, shopeeStatus: null, oauthStatus: null,
+    mlSessaoStatus: null,
     linksServidor: [], bloqueioGlobal: null, labResultado: null,
     labStatus: '', geradorProduto: null, geradorStatus: '', geradorLink: '', geradorSeq: 0, buscaSeq: 0, simulando: false,
     contas: [], expandidos: new Set(), ultimoResultadoLote: null,
@@ -665,6 +666,73 @@
   function statusHtml(texto, tipo) {
     return '<span class="status ' + esc(tipo || '') + '">' + esc(texto) + '</span>';
   }
+  // Mercado Livre em 3 indicadores separados (nunca um unico
+  // "conectado"): 1) sessao/cookie testada no Hub; 2) OAuth
+  // autorizado (leitura oficial, conta administradora);
+  // 3) integracao operacional: createLink gerou e o servidor
+  // registrou/comprovou o link da conta nesta sessao do painel.
+  // Cookie/etiqueta apenas salvos nao provam nenhum dos tres.
+  function mlIndicadores() {
+    var cred = estado.credenciais || {};
+    var sessao = estado.mlSessaoStatus || null;
+    var oauth = estado.oauthStatus || null;
+    var produtos = (estado.produtos || []).concat(
+      estado.geradorProduto ? [estado.geradorProduto] : []);
+    var ml = produtos.filter(function (x) {
+      return x && marketplaceProduto(x) === 'mercadolivre';
+    });
+    var operacionalOk = ml.some(function (x) {
+      return x.titularidadeComprovada === true &&
+        (!x.integracaoOperacionalMl ||
+          x.integracaoOperacionalMl.titularidadeComprovada !== false);
+    });
+    var operacionalFalhou = !operacionalOk && ml.some(function (x) {
+      return x.titularidadeComprovada === false;
+    });
+    var sessaoInd;
+    if (sessao && sessao.sessaoAtiva === true) {
+      sessaoInd = { rotulo: 'Sessão ativa', tom: 'ok',
+        detalhe: 'Cookie válido no último teste do Hub. Não comprova etiqueta nem link da conta.' };
+    } else if (sessao && sessao.estadoSessao === 'desconhecida') {
+      sessaoInd = { rotulo: 'Indisponível', tom: 'pending',
+        detalhe: 'Teste inconclusivo (rede/indisponível). Não prova cookie expirado; não recolete só por isso.' };
+    } else if (sessao && sessao.sessaoAtiva === false) {
+      sessaoInd = { rotulo: sessao.estadoSessao === 'ausente'
+          ? 'Sem cookie' : sessao.estadoSessao === 'incompleta'
+            ? 'Cookie incompleto' : 'Sessão expirada/recusada',
+        tom: 'err',
+        detalhe: sessao.mensagem || 'Atualize o cookie em Configurações.' };
+    } else if (cred.mlCookie) {
+      sessaoInd = { rotulo: 'Não testada', tom: 'pending',
+        detalhe: 'Cookie salvo não é cookie válido: toque em Testar Mercado Livre.' };
+    } else {
+      sessaoInd = { rotulo: 'Sem cookie', tom: 'pending',
+        detalhe: 'Nenhum cookie salvo nesta conta.' };
+    }
+    var oauthOk = Boolean(oauth && (oauth.autorizado || oauth.conectado));
+    var oauthInd = !ehAdmin()
+      ? { rotulo: 'Conta administradora', tom: 'pending',
+          detalhe: 'OAuth é da conta administradora; sua conta usa etiqueta e cookie próprios.' }
+      : oauthOk
+        ? { rotulo: 'OAuth autorizado', tom: 'ok',
+            detalhe: 'Leitura oficial autorizada. Não comprova sessão/cookie nem link da conta.' }
+        : { rotulo: 'OAuth não autorizado', tom: 'pending',
+            detalhe: 'Autorização oficial de leitura ainda não concedida.' };
+    var operacionalInd = operacionalOk
+      ? { rotulo: 'Operacional', tom: 'ok',
+          detalhe: 'createLink gerou e o servidor comprovou o link da conta nesta sessão. O código curto pode ser diferente do colado: vale identidade do anúncio exato + titularidade.' }
+      : operacionalFalhou
+        ? { rotulo: 'Não comprovada', tom: 'err',
+            detalhe: 'Último link bloqueado: identidade exata/titularidade não comprovadas (código diferente do colado, por si só, não é falha). Sessão ativa e OAuth autorizado, sozinhos, não comprovam o link; não recolete o cookie se a sessão estiver ativa.' }
+        : { rotulo: 'Não comprovada', tom: 'pending',
+            detalhe: 'Só é comprovada quando o createLink gera e o servidor registra o link da conta (garimpo/busca pelo link).' };
+    return { sessao: sessaoInd, oauth: oauthInd,
+      operacional: operacionalInd, operacionalOk: operacionalOk,
+      resumo: 'Sessão: ' + sessaoInd.rotulo.toLowerCase() +
+        ' · OAuth: ' + (oauthOk ? 'autorizado' : 'não autorizado') +
+        ' · Link da conta: ' +
+        (operacionalOk ? 'comprovado' : 'não comprovado') };
+  }
   function vazio(titulo, texto, acaoHtml) {
     return '<div class="empty"><h3>' + esc(titulo) + '</h3><p>' + esc(texto) +
       '</p>' + (acaoHtml || '') + '</div>';
@@ -788,6 +856,7 @@
     estado.credenciais = null;
     estado.shopeeStatus = null;
     estado.oauthStatus = null;
+    estado.mlSessaoStatus = null;
     estado.linksServidor = [];
     estado.bloqueioGlobal = null;
     estado.labResultado = null;
@@ -1037,7 +1106,8 @@
     render: render, ir: ir, toast: toast, notificar: notificar,
     abrirModal: abrirModal, fecharModal: fecharModal, confirmar: confirmar,
     aviso: aviso, cabecalhoPagina: cabecalhoPagina, abas: abas,
-    metrica: metrica, statusHtml: statusHtml, vazio: vazio, thumb: thumb,
+    metrica: metrica, statusHtml: statusHtml, mlIndicadores: mlIndicadores,
+    vazio: vazio, thumb: thumb,
     copiar: copiar, baixar: baixar, escaparCsv: escaparCsv,
     lerJson: lerJson, gravarJson: gravarJson, chaveUsuario: chaveUsuario,
     limparEstadoOperacional: limparEstadoOperacional, moedaCentavos: moedaCentavos,

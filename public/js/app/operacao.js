@@ -255,12 +255,14 @@
     var data = new Date().toLocaleDateString('pt-BR', {
       weekday: 'long', day: 'numeric', month: 'long'
     });
-    function integracao(nome, ok, detalhe) {
+    function integracao(nome, ok, detalhe, rotulo, tom) {
       return '<div class="line"><div><h3>' + esc(nome) + '</h3>' +
         '<p class="muted">' + esc(detalhe) + '</p></div>' +
-        A.statusHtml(ok == null ? 'Indisponível' : ok ? 'Conectado' : 'Não conectado',
-          ok == null ? 'pending' : ok ? 'ok' : 'err') + '</div>';
+        A.statusHtml(rotulo || (ok == null ? 'Indisponível'
+            : ok ? 'Conectado' : 'Não conectado'),
+          tom || (ok == null ? 'pending' : ok ? 'ok' : 'err')) + '</div>';
     }
+    var mlInd = A.mlIndicadores();
     var cred = E.credenciais || {};
     var atividade = (E.log || []).slice(0, 5);
     return A.cabecalhoPagina('Olá, ' + A.nomeConta().split(' ')[0],
@@ -296,8 +298,12 @@
       '<button type="button" class="btn plain" data-go="config">Configurar</button></div>' +
       integracao('Shopee', E.shopeeStatus ? Boolean(E.shopeeStatus.conectado || E.shopeeStatus.configurada) : null,
         E.shopeeStatus && E.shopeeStatus.fallbackAdmin ? 'Conta principal configurada' : 'Conta da usuária') +
-      integracao('Mercado Livre', cred.mlEtiqueta && cred.mlCookie ? true : false,
-        cred.mlEtiquetaMascarada ? 'Etiqueta ' + cred.mlEtiquetaMascarada : 'Etiqueta e cookie por conta') +
+      integracao('Mercado Livre', mlInd.operacionalOk,
+        (cred.mlEtiquetaMascarada ? 'Etiqueta ' + cred.mlEtiquetaMascarada + ' · ' : '') +
+          mlInd.resumo,
+        mlInd.operacionalOk ? 'Operacional'
+          : (cred.mlEtiqueta || cred.mlCookie) ? 'Não comprovado' : 'Não conectado',
+        mlInd.operacionalOk ? 'ok' : 'pending') +
       integracao('WhatsApp', E.homologacao ? false :
         Boolean((E.waStatus && E.waStatus.conectado) || (E.meuWa && E.meuWa.conectado)),
         E.homologacao ? 'Desconectado de propósito em homologação' : 'Sessão do lote') +

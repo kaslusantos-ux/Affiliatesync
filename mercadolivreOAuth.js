@@ -166,17 +166,30 @@ function criarServico(opcoes) {
   async function status(usuario) {
     const cfg = configuracao(env);
     const bundle = await bundleSalvo(usuario);
+    // Indicador 2 de 3 (OAuth): autorizado = refresh token salvo ou
+    // access token ainda vigente. Access token expirado sem refresh
+    // NAO e autorizacao vigente. OAuth prova leitura oficial; nao
+    // prova sessao/cookie nem integracao operacional
+    // (createLink/titularidade), por isso integracaoOperacional e
+    // null aqui (nao comprovada por este indicador).
+    const autorizado = Boolean(bundle && (bundle.refreshToken ||
+      (bundle.accessToken && Number(bundle.expiraEm || 0) > agora())));
     return {
       ok: true,
       configurado: Boolean(cfg.clientId && cfg.clientSecret),
       faltaSecretProducao: !cfg.clientSecret,
-      conectado: Boolean(bundle && (bundle.accessToken || bundle.refreshToken)),
+      autorizado,
+      oauthAutorizado: autorizado,
+      conectado: autorizado,
+      integracaoOperacional: null,
       escopos: bundle && bundle.scope ? String(bundle.scope) : "",
       expiraEm: bundle && bundle.expiraEm ? new Date(bundle.expiraEm).toISOString() : null,
       atualizadoEm: bundle && bundle.atualizadoEm ? bundle.atualizadoEm : null,
       mensagem: !cfg.clientSecret
         ? "Falta configurar MERCADOLIVRE_CLIENT_SECRET no Render de produção."
-        : (bundle ? "Mercado Livre autorizado para leitura de produtos." : "Mercado Livre ainda não autorizado. Toque em Autorizar Mercado Livre (Bárbara)."),
+        : (autorizado
+          ? "OAuth do Mercado Livre autorizado para leitura de produtos. Isso não comprova a sessão/cookie nem a geração do link da conta (createLink/titularidade)."
+          : "Mercado Livre ainda não autorizado (OAuth). Toque em Autorizar Mercado Livre (Bárbara)."),
     };
   }
 

@@ -30,6 +30,47 @@ async function obterAsync(u,campo){let remoto=null;try{remoto=await carregarRemo
 async function salvarAsync(u,entrada){if(!idSeguro(u)){const e=new Error("Usuario nao identificado na sessao. Faca login novamente e tente salvar as credenciais. Nada foi confirmado como salvo.");e.codigoTecnico="SEM_USUARIO";e.etapa="autenticacao";throw e;}let atual=null;if(supabaseConfig())atual=await carregarRemoto(u);atual=atual||obter(u);const cred=aplicarEntrada(atual,entrada);cred.atualizadoEm=new Date().toISOString();const cifrado=cifrarObjeto(cred,cred.atualizadoEm);if(supabaseConfig())await salvarRemoto(u,cifrado);gravarArquivo(u,cifrado);cache.set(idSeguro(u),cred);return statusDe(cred,{atualizadoEm:cred.atualizadoEm,persistencia:supabaseConfig()?"supabase":"arquivo"});}
 function salvar(u,entrada){const cred=aplicarEntrada(obter(u),entrada);cred.atualizadoEm=new Date().toISOString();const cifrado=cifrarObjeto(cred,cred.atualizadoEm);if(supabaseConfig())salvarRemoto(u,cifrado).catch(function(){});gravarArquivo(u,cifrado);cache.set(idSeguro(u),cred);return statusDe(cred,{atualizadoEm:cred.atualizadoEm,persistencia:supabaseConfig()?"supabase":"arquivo"});}
 async function linkAmazon(u,url){const tag=await obterAsync(u,"amazonTag");if(!tag)return url;try{const parsed=new URL(String(url));if(!["amazon.com.br","www.amazon.com.br"].includes(parsed.hostname.toLowerCase()))return url;parsed.searchParams.set("tag",tag);return parsed.toString();}catch(e){return url;}}
-async function testarCookieML(u){let cred=null;try{cred=await carregarRemoto(u);}catch(e){}cred=cred||obter(u);if(!cred.mlCookie)return {ok:false,conectado:false,codigo:"sem_credenciais",motivo:"sem-cookie",mensagem:"Cookie do Mercado Livre ainda nao salvo.",etiquetaMascarada:mascarar(cred.mlEtiqueta)};if(!/(?:^|;\s*)ssid=/.test(cred.mlCookie)||!/(?:^|;\s*)_csrf=/.test(cred.mlCookie))return {ok:false,conectado:false,codigo:"cookie_incompleto",motivo:"cookie-incompleto",mensagem:"Cookie salvo incompleto (faltam dados da sessao). Recolete o cookie no tablet em Configuracoes.",etiquetaMascarada:mascarar(cred.mlEtiqueta)};try{const r=await fetch("https://www.mercadolivre.com.br/afiliados/hub",{headers:{Cookie:cred.mlCookie,"User-Agent":"Mozilla/5.0"},redirect:"manual"});const loc=r.headers.get("location")||"";const expirado=r.status===401||r.status===403||/login|lgz/.test(loc);return {ok:!expirado,conectado:!expirado,codigo:expirado?"credenciais_invalidas":"ok",motivo:expirado?"expirado":"ativo",mensagem:expirado?"Sessao do Mercado Livre expirada ou recusada. Conecte novamente e atualize o cookie.":"Sessao do Mercado Livre ativa. A etiqueta so e comprovada quando o garimpo gera o link da conta.",etiquetaMascarada:mascarar(cred.mlEtiqueta),atualizadoEm:cred.atualizadoEm||null};}catch(e){return {ok:false,conectado:false,codigo:"marketplace_indisponivel",motivo:"rede",mensagem:"Nao foi possivel testar a sessao do Mercado Livre agora.",etiquetaMascarada:mascarar(cred.mlEtiqueta)};}}
+async function testarCookieML(u){
+  // Indicador 1 de 3 (sessao/cookie): este teste prova SOMENTE se a
+  // sessao salva esta ativa no Hub. Nao prova etiqueta, OAuth nem
+  // integracao operacional (createLink/titularidade), e falha de
+  // rede nao prova cookie expirado. Campos novos sao explicitos
+  // (true/false/null=desconhecido); ok/conectado/codigo/motivo
+  // antigos sao mantidos para compatibilidade.
+  let cred=null;try{cred=await carregarRemoto(u);}catch(e){}
+  cred=cred||obter(u);
+  const base={etiquetaSalva:!!cred.mlEtiqueta,etiquetaComprovada:false,
+    cookieSalvo:!!cred.mlCookie,integracaoOperacional:null,
+    etiquetaMascarada:mascarar(cred.mlEtiqueta),
+    atualizadoEm:cred.atualizadoEm||null};
+  if(!cred.mlCookie)return Object.assign({},base,{ok:false,conectado:false,
+    sessaoAtiva:false,cookieValido:false,estadoSessao:"ausente",
+    codigo:"sem_credenciais",motivo:"sem-cookie",
+    mensagem:"Cookie do Mercado Livre ainda não salvo. Sem cookie não há sessão para testar; OAuth autorizado, sozinho, não gera o link da conta."});
+  if(!/(?:^|;\s*)ssid=/.test(cred.mlCookie)||!/(?:^|;\s*)_csrf=/.test(cred.mlCookie))
+    return Object.assign({},base,{ok:false,conectado:false,
+      sessaoAtiva:false,cookieValido:false,estadoSessao:"incompleta",
+      codigo:"cookie_incompleto",motivo:"cookie-incompleto",
+      mensagem:"Cookie salvo incompleto (faltam dados da sessão). Recolete o cookie no tablet em Configurações."});
+  try{
+    const r=await fetch("https://www.mercadolivre.com.br/afiliados/hub",
+      {headers:{Cookie:cred.mlCookie,"User-Agent":"Mozilla/5.0"},redirect:"manual"});
+    const loc=r.headers.get("location")||"";
+    const expirado=r.status===401||r.status===403||/login|lgz/.test(loc);
+    return Object.assign({},base,{ok:!expirado,conectado:!expirado,
+      sessaoAtiva:!expirado,cookieValido:!expirado,
+      estadoSessao:expirado?"expirada_ou_recusada":"ativa",
+      codigo:expirado?"credenciais_invalidas":"ok",
+      motivo:expirado?"expirado":"ativo",
+      mensagem:expirado
+        ?"Sessão do Mercado Livre expirada ou recusada no teste do Hub. Atualize o cookie em Configurações; OAuth autorizado não substitui a sessão para gerar o link."
+        :"Sessão do Mercado Livre ativa (cookie válido neste teste). Isso não comprova etiqueta nem integração operacional: ela só é comprovada quando o createLink gera e o servidor registra o link da conta. Se o createLink falhar com a sessão ativa, não recolete o cookie por essa falha."});
+  }catch(e){
+    return Object.assign({},base,{ok:false,conectado:false,
+      sessaoAtiva:null,cookieValido:null,estadoSessao:"desconhecida",
+      codigo:"marketplace_indisponivel",motivo:"rede",
+      mensagem:"Não foi possível testar a sessão do Mercado Livre agora (rede/indisponível). Isso não prova cookie expirado; não recolete o cookie só por esta falha, tente testar novamente."});
+  }
+}
 async function obterOAuthAsync(u){let remoto=null;try{remoto=await carregarRemoto(u);}catch(e){}const c=remoto||obter(u);return c.mlOauth||"";} async function salvarOAuthAsync(u,cifrado){let atual=null;if(supabaseConfig())atual=await carregarRemoto(u);atual=atual||obter(u);const cred=Object.assign({},atual,{mlOauth:String(cifrado||"")});cred.atualizadoEm=new Date().toISOString();const pacote=cifrarObjeto(cred,cred.atualizadoEm);gravarArquivo(u,pacote);cache.set(idSeguro(u),cred);if(supabaseConfig())await salvarRemoto(u,pacote);return statusDe(cred,{atualizadoEm:cred.atualizadoEm,persistencia:supabaseConfig()?"supabase":"arquivo"});} function registrarRotas(app,deps){const sessao=deps&&deps.sessaoValida;const usuarioDe=deps&&deps.usuarioDaSessao;function auth(req,res,next){if(sessao&&sessao(req)===false)return res.status(401).json({ok:false,erro:"Nao autenticado. Faca login novamente."});req.usuarioPainel=usuarioDe?usuarioDe(req):req.usuarioPainel;if(!idSeguro(req.usuarioPainel))return res.status(401).json({ok:false,erro:"Usuario nao identificado na sessao. Faca login novamente."});next();}app.get("/api/minhas-credenciais",auth,async function(req,res){try{res.json({ok:true,status:await statusAsync(req.usuarioPainel)});}catch(e){res.status(500).json({ok:false,erro:"Nao foi possivel carregar suas credenciais salvas."});}});app.post("/api/minhas-credenciais",auth,async function(req,res){try{const st=await salvarAsync(req.usuarioPainel,req.body||{});res.json({ok:true,mensagem:"Credenciais salvas com sucesso",status:st});}catch(e){res.status(400).json({ok:false,erro:e.message||"Nao foi possivel salvar as credenciais. Confira os dados e tente novamente."});}});app.post("/api/minhas-credenciais/testar-ml",auth,async function(req,res){try{res.json(Object.assign({ok:true},await testarCookieML(req.usuarioPainel)));}catch(e){res.status(500).json({ok:false,erro:"Nao foi possivel testar a sessao do Mercado Livre."});}});}
 module.exports={obterOAuthAsync:obterOAuthAsync,salvarOAuthAsync:salvarOAuthAsync,normalizarCookieMl:normalizarCookieMl,salvar:salvar,salvarAsync:salvarAsync,status:status,statusAsync:statusAsync,obterAsync:obterAsync,obter:obter,linkAmazon:linkAmazon,registrarRotas:registrarRotas,extrairEtiquetaML:extrairEtiquetaML,extrairTagAmazon:extrairTagAmazon,mascarar:mascarar,testarCookieML:testarCookieML};

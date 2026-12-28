@@ -51,9 +51,20 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
     ? String(identidadeEsperada.itemId).toUpperCase() : null;
   const catalogoEsperado=/^MLBU?\d{6,}$/i.test(String(identidadeEsperada.catalogoId||''))
     ? String(identidadeEsperada.catalogoId).toUpperCase() : null;
-  // Cache isolado por usuario+etiqueta, com TTL; nunca vaza entre contas.
+  // Cache isolado por usuario+etiqueta+sessao, com TTL; nunca vaza
+  // entre contas nem reutiliza codigo de outra sessao ML (troca de
+  // cookie invalida). So hash em memoria: cookie nunca vai a log,
+  // diagnostico ou registro.
   const TTL=10*60*1000; const agora=Date.now();
-  const chaveCache=u=>usuario+'|'+etiqueta+'|'+u;
+  const sessaoHash=require('crypto').createHash('sha256')
+    .update(cookieValorMl(opcoes.cookie||'','ssid')+'|'+
+      cookieValorMl(opcoes.cookie||'','_csrf')).digest('hex').slice(0,16);
+  const chaveCache=u=>usuario+'|'+etiqueta+'|'+sessaoHash+'|'+u;
+  const tipoAlvo=u=>{try{const t=new URL(u).pathname;
+    if(/^\/up\//i.test(t))return 'up';
+    if(/^\/p\//i.test(t))return /pdp_filters|item_id/i.test(u)?'catalogo_pdp':'catalogo';
+    if(/produto\.mercadolivre/i.test(u))return 'item';
+    return 'permalink';}catch(e){return 'outro';}};
   const catalogoDaUrl=u=>{const m=String(u||'').match(/\/(?:p|up)\/(MLBU?\d{6,})/i);return m?m[1].toUpperCase():null;};
   const itemDaUrl=u=>{
     // Catalogo (/p/MLB15458887) nao e item: item exato vem de
@@ -99,6 +110,10 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         const comprovadaCache=await envioSeguro.titularidadeLinkDuravel(c.link,usuario,'mercadolivre',{itemId:itemDaUrl(u)||itemEsperado,catalogoId:catalogoDaUrl(u)||catalogoEsperado},opcoes.registroOpcoes);
         if(!comprovadaCache)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:'registro_nao_comprova'});
       }catch(e){registrarDiagnostico(e.codigo||'registro_falhou');delete cacheLinksMl[chaveCache(u)];faltando.push(u);continue;}
+      registrarDiagnostico('createLink_cache_sessao_registrado',
+        {alvoTipo:tipoAlvo(u),origemAtestada:true,curtoPresente:true,
+         mesmoCodigoColado:Boolean(opcoes.linkColado&&
+           String(opcoes.linkColado).replace(/\/$/,'')===c.link.replace(/\/$/,''))});
       mapa[u]=c.link;
     }
     else{faltando.push(u);delete cacheLinksMl[chaveCache(u)];}
@@ -134,19 +149,56 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         try{lista=lista.concat(await pedir([alvo]));}catch(e){}
       }
     }
-    for(let i=0;i<lista.length;i++){
-      const u=lista[i]||{};
-      let curto=u.short_url||u.shortUrl||u.shortened_url||u.shortenedUrl||u.meli_url||u.meliUrl||u.affiliate_url||u.affiliateUrl||'';
-      // Origem declarada no retorno manda; indice so com mesmo tamanho.
+    // Resolve a origem de cada entrada ANTES de registrar: string
+    // exata, ou identidade (item/catalogo) unica quando o ML
+    // canonicaliza a origem declarada (slug/pdp_filters recodificado).
+    // Indice so com mesmo tamanho e SEM atestacao. Entradas
+    // conflitantes (mesma origem, curtos diferentes) bloqueiam o alvo.
+    const resolvidas=lista.map((u,i)=>{
+      u=u||{};
+      const curtoBruto=u.short_url||u.shortUrl||u.shortened_url||u.shortenedUrl||u.meli_url||u.meliUrl||u.affiliate_url||u.affiliateUrl||'';
       const origemDeclarada=u.url||u.original_url||u.originalUrl||u.long_url||u.longUrl||null;
-      const origem=origemDeclarada&&faltando.includes(origemDeclarada)?origemDeclarada
-        :(lista.length===faltando.length?faltando[i]:null);
-      if(!origem||!curto){registrarDiagnostico('createLink_sem_origem_ou_curto');continue;}
+      let origem=null; let ambiguo=false;
+      if(origemDeclarada&&faltando.includes(origemDeclarada))origem=origemDeclarada;
+      else if(origemDeclarada){
+        const itemD=itemDaUrl(origemDeclarada); const catD=catalogoDaUrl(origemDeclarada);
+        if(itemD||catD){
+          const candidatos=faltando.filter(f=>{
+            const itemF=itemDaUrl(f); const catF=catalogoDaUrl(f);
+            if(itemD&&itemF&&itemD!==itemF)return false;
+            if(catD&&catF&&catD!==catF)return false;
+            return Boolean((itemD&&itemD===itemF)||(catD&&catD===catF));
+          });
+          if(candidatos.length===1)origem=candidatos[0];
+          else if(candidatos.length>1)ambiguo=true;
+        }
+      }
+      if(!origem&&!ambiguo&&lista.length===faltando.length)origem=faltando[i];
+      return {u:u,curtoBruto:curtoBruto,origemDeclarada:origemDeclarada,
+        origem:origem,ambiguo:ambiguo};
+    });
+    const curtosPorOrigem={};
+    resolvidas.forEach(r=>{if(r.origem&&r.curtoBruto){
+      (curtosPorOrigem[r.origem]=curtosPorOrigem[r.origem]||new Set()).add(r.curtoBruto);}});
+    for(let i=0;i<resolvidas.length;i++){
+      const u=resolvidas[i].u;
+      let curto=resolvidas[i].curtoBruto;
+      const origemDeclarada=resolvidas[i].origemDeclarada;
+      const origem=resolvidas[i].origem;
+      const chavesEntrada=Object.keys(u).filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16);
+      const diagEntrada={lista:lista.length,chavesEntrada:chavesEntrada,
+        origemDeclaradaPresente:Boolean(origemDeclarada),
+        curtoPresente:Boolean(curto),
+        alvoTipo:origem?tipoAlvo(origem):null};
+      if(resolvidas[i].ambiguo){registrarDiagnostico('createLink_origem_ambigua',diagEntrada);continue;}
+      if(!origem||!curto){registrarDiagnostico('createLink_sem_origem_ou_curto',diagEntrada);continue;}
+      if(curtosPorOrigem[origem]&&curtosPorOrigem[origem].size>1){
+        registrarDiagnostico('createLink_origem_conflitante',diagEntrada);continue;}
       let hostOk=false;
       try{const parsed=new URL(curto);const host=parsed.hostname.toLowerCase();
         hostOk=parsed.protocol==='https:'&&(host==='meli.la'||host==='www.meli.la')&&!parsed.username&&!parsed.password;
         if(hostOk)curto='https://meli.la'+parsed.pathname;}catch(e){}
-      if(!hostOk){registrarDiagnostico('createLink_curto_host_invalido');continue;}
+      if(!hostOk){registrarDiagnostico('createLink_curto_host_invalido',diagEntrada);continue;}
       const itemOrigem=itemDaUrl(origem);
       const catalogoOrigem=catalogoDaUrl(origem);
       const itemRetornoBruto=String(u.item_id||u.itemId||'').toUpperCase();
@@ -156,16 +208,31 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         (/^MLBU?\d{6,}$/i.test(String(u.catalog_id||u.catalogId||u.product_id||''))?String(u.catalog_id||u.catalogId||u.product_id).toUpperCase():null);
       const itemRegistro=itemOrigem||itemEsperado;
       const catalogoRegistro=catalogoOrigem||catalogoEsperado;
-      if(itemRetorno&&itemRegistro&&itemRetorno!==itemRegistro){registrarDiagnostico('createLink_item_divergente');continue;}
-      if(catalogoRetorno&&catalogoRegistro&&catalogoRetorno!==catalogoRegistro){registrarDiagnostico('createLink_catalogo_divergente');continue;}
+      if(itemRetorno&&itemRegistro&&itemRetorno!==itemRegistro){registrarDiagnostico('createLink_item_divergente',diagEntrada);continue;}
+      if(catalogoRetorno&&catalogoRegistro&&catalogoRetorno!==catalogoRegistro){registrarDiagnostico('createLink_catalogo_divergente',diagEntrada);continue;}
+      // Atestacao do createLink (contrato real): a origem DECLARADA
+      // na response tem item/catalogo exatamente iguais ao esperado.
+      // E a prova de geracao cookie+etiqueta para o alvo exato; o
+      // codigo regenerado nao precisa ser igual ao colado. Sem
+      // origem declarada (so indice), nao ha atestacao.
+      const itemDeclarado=itemDaUrl(origemDeclarada||'');
+      const catalogoDeclarado=catalogoDaUrl(origemDeclarada||'');
+      const origemAtestada=Boolean(origemDeclarada&&(itemDeclarado||catalogoDeclarado)&&
+        (!itemDeclarado||!itemRegistro||itemDeclarado===itemRegistro)&&
+        (!catalogoDeclarado||!catalogoRegistro||catalogoDeclarado===catalogoRegistro)&&
+        ((itemDeclarado&&itemDeclarado===itemRegistro)||
+         (catalogoDeclarado&&catalogoDeclarado===catalogoRegistro)));
+      diagEntrada.origemIdentidadeConfere=origemAtestada;
       if(!usuario){registrarDiagnostico('usuario_ausente');continue;}
       try{
         const salvo=await envioSeguro.registrarLinkGeradoServidor({link:curto,usuario:usuario,marketplace:'mercadolivre',itemId:itemRegistro,catalogoId:catalogoRegistro,fonte:'createLink-conta-autenticada'},opcoes.registroOpcoes);
         if(!salvo)throw Object.assign(new Error('registro sem identidade'),{codigo:'registro_sem_identidade'});
         const comprovada=await envioSeguro.titularidadeLinkDuravel(curto,usuario,'mercadolivre',{itemId:itemRegistro,catalogoId:catalogoRegistro},opcoes.registroOpcoes);
         if(!comprovada)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:'registro_nao_comprova'});
-      }catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));registrarDiagnostico(e.codigo||'registro_falhou');continue;}
-      if(opcoes.linkColado&&String(opcoes.linkColado).replace(/\/$/,'')===curto.replace(/\/$/,''))registrarDiagnostico('createLink_mesmo_codigo_colado',{mesmoCodigoColado:true});
+      }catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));registrarDiagnostico(e.codigo||'registro_falhou',Object.assign({registroCodigo:e.codigo||'registro_falhou'},diagEntrada));continue;}
+      const mesmoCodigoColado=Boolean(opcoes.linkColado&&String(opcoes.linkColado).replace(/\/$/,'')===curto.replace(/\/$/,''));
+      registrarDiagnostico(origemAtestada?'createLink_origem_atestada':'createLink_sem_atestacao_origem',
+        Object.assign({origemAtestada:origemAtestada,mesmoCodigoColado:mesmoCodigoColado,informativo:true},diagEntrada));
       mapa[origem]=curto;
       cacheLinksMl[chaveCache(origem)]={link:curto,expiraEm:agora+TTL};
     }
@@ -855,6 +922,17 @@ module.exports.__idsExatosMlParaTeste=idsExatosMl;module.exports.__mensagemCurta
       atual = destino;
     }
     if (info.itemId === info.catalogoId) info.itemId = '';
+    try {
+      var fim = new URL(info.urlFinal || '');
+      info.destinoTipo = /account-verification|\/gz\//i.test(fim.pathname)
+        ? 'verificacao'
+        : /^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(fim.pathname)
+        ? 'social'
+        : /^\/up\//i.test(fim.pathname) ? 'up'
+        : /^\/p\//i.test(fim.pathname) ? 'catalogo'
+        : /produto\.mercadolivre/i.test(fim.hostname) ? 'produto'
+        : /meli\.la/i.test(fim.hostname) ? 'curto' : 'outro';
+    } catch (e) { info.destinoTipo = 'outro'; }
     return info;
   }
   async function tituloCatalogo(info, opcoes, fetchFn){
@@ -1332,6 +1410,15 @@ async function enriquecerOfertaMl(oferta, opcoes, fetchFn) {
   if (o.titularidadeComprovada !== false) {
     o.selecionavel = true;
     o.motivoBloqueio = null;
+  } else {
+    // Bloqueado nao tem previa/mensagem apresentavel: a mensagem
+    // montada carregaria link sem titularidade comprovada.
+    o.selecionavel = false;
+    o.motivoBloqueio = o.motivoBloqueio || o.motivoTitularidade ||
+      'Não selecionável: titularidade do link não comprovada nesta conta. O link colado não é apresentado como seu.';
+    o.mensagemProposta = ''; o.mensagemPronta = '';
+    o.mensagemPreview = ''; o.msg = '';
+    if (o.dadosComerciais) o.dadosComerciais.mensagem = '';
   }
   return o;
 }
@@ -1379,6 +1466,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     var envioSeguro = require('./envioSeguro');
     var info = idsDoTexto(link);
     info.urlFinal = String(link || '');
+    info.hops = 0;
     var atual = String(link || '');
     for (var i = 0; i < 8 && atual; i++) {
       if (!envioSeguro.urlMlAutorizada(atual)) break;
@@ -1396,6 +1484,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         info.bloqueadoExterno = true;
         break;
       }
+      info.hops++;
       var parte = idsDoTexto(destino);
       if (parte.catalogoId) info.catalogoId = parte.catalogoId;
       if (parte.itemId) info.itemId = parte.itemId;
@@ -1408,6 +1497,17 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       atual = destino;
     }
     if (info.itemId === info.catalogoId) info.itemId = '';
+    try {
+      var fim = new URL(info.urlFinal || '');
+      info.destinoTipo = /account-verification|\/gz\//i.test(fim.pathname)
+        ? 'verificacao'
+        : /^\/(?:sec|social|perfil|profile)(?:\/|$)/i.test(fim.pathname)
+        ? 'social'
+        : /^\/up\//i.test(fim.pathname) ? 'up'
+        : /^\/p\//i.test(fim.pathname) ? 'catalogo'
+        : /produto\.mercadolivre/i.test(fim.hostname) ? 'produto'
+        : /meli\.la/i.test(fim.hostname) ? 'curto' : 'outro';
+    } catch (e) { info.destinoTipo = 'outro'; }
     return info;
   }
 
@@ -1818,7 +1918,13 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         return resultados[i].value;
       }
     }
-    var sessao = resultados.find(function (r) {
+    // Recoleta so com causa comprovada: cookie ausente/incompleto
+    // (sem ssid/csrf). Hub 401/403 com cookie completo pode ser
+    // etiqueta/conta/permissao e NAO prova expiracao: entra nas
+    // fontes, sem mandar recoletar cookie recem-coletado.
+    var cookieIncompleto = !cookieValorMl(opcoes.cookie || '', 'ssid') ||
+      !cookieValorMl(opcoes.cookie || '', '_csrf');
+    var sessao = cookieIncompleto && resultados.find(function (r) {
       return r && r.status === 'rejected' && r.reason &&
         /expirada ou bloqueada/i.test(String(r.reason.message || ''));
     });
@@ -1935,11 +2041,25 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         var idTxt = [infoErro.itemId && ('item ' + infoErro.itemId),
           infoErro.catalogoId && ('catálogo ' + infoErro.catalogoId)]
           .filter(Boolean).join(', ');
-        // Curta e acionavel (sem termo tecnico): recoletar a
-        // sessao no tablet e buscar de novo; nenhum semelhante.
-        var verdadeiro = new Error(
-          'Não consegui ler o anúncio exato do Mercado Livre. ' +
-          'Recolete a sessão no tablet em Configurações e busque de novo.');
+        // Mensagem por causa: recoletar so com cookie
+        // ausente/incompleto, expirado comprovado ou verificacao
+        // de pagina. Nos demais casos o preco exato nao foi lido
+        // naquela fonte e cookie recem-coletado nao e causa
+        // comprovada: nao mandar recoletar. Nenhum semelhante.
+        var codigoOrigemErro = String((erro && (erro.codigo || erro.code)) || '');
+        var recoletarComprovado =
+          /^(ML_COOKIE_EXPIRADO|ML_VERIFICACAO_PAGINA|cookie_ausente|cookie_incompleto)/.test(codigoOrigemErro) ||
+          !cookieValorMl(opcoes.cookie || '', 'ssid') ||
+          !cookieValorMl(opcoes.cookie || '', '_csrf');
+        var verdadeiro = new Error(recoletarComprovado
+          ? 'Não consegui ler o anúncio exato do Mercado Livre. ' +
+            'Recolete a sessão no tablet em Configurações e busque de novo.'
+          : 'Não consegui ler o preço exato deste anúncio do Mercado Livre' +
+            (idTxt ? ' (' + idTxt + ')' : '') +
+            '. Nenhum semelhante foi usado. O cookie recém-coletado não é ' +
+            'causa comprovada, então não recolete sem diagnóstico; ' +
+            'busque pelo link novamente e, se repetir, avise o suporte ' +
+            'com o código/fontes abaixo.');
         verdadeiro.codigo = 'produto_exato_nao_recuperado_hub';
         verdadeiro.codigoOriginal = String((erro && (erro.codigo || erro.code)) || '')
           .replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) || null;
@@ -2077,16 +2197,31 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
     if (fetchFn && opcoes.etiqueta && alvos.length && typeof criar === 'function') {
       for (var i = 0; i < alvos.length && !regenerado; i++) {
         try {
+          var diagAntes = diagnosticoTitularidade.length;
           var mapa = await criar([alvos[i]], opcoesCriar, fetchFn);
           if (mapa && mapa[alvos[i]] &&
               /^https:\/\/meli\.la\//i.test(mapa[alvos[i]])) {
             var candidato = mapa[alvos[i]];
+            // Mesmo mecanismo central do garimpo por palavra-chave
+            // (criarLinksAfiliadosMl + registro duravel), sem
+            // caminho paralelo: a prova e a geracao cookie+etiqueta
+            // para o alvo exato com origem declarada atestada e
+            // registro relido. O codigo regenerado NAO precisa ser
+            // identico ao colado; identidade exata + titularidade
+            // da conta sao o criterio. Sem atestacao, o redirect
+            // continua precisando mostrar a identidade.
+            var atestado = diagnosticoTitularidade.slice(diagAntes)
+              .some(function (d) { return d.origemAtestada === true; });
             var infoRegenerado = await redirectSeguro(candidato, opcoes, fetchFn);
             var itemEsperado = String(produto.itemId || '').toUpperCase();
             var catalogoEsperado = String(produto.catalogoId || '').toUpperCase();
-            if (!infoRegenerado.itemId && !infoRegenerado.catalogoId) {
-              diagnosticoTitularidade.push(
-                { codigo: 'redirect_regenerado_sem_identidade' });
+            var diagRedirect = {
+              redirectDestinoTipo: infoRegenerado.destinoTipo || null,
+              redirectHops: infoRegenerado.hops || 0,
+              origemAtestada: atestado };
+            if (infoRegenerado.bloqueadoExterno) {
+              diagnosticoTitularidade.push(Object.assign(
+                { codigo: 'redirect_regenerado_externo' }, diagRedirect));
               continue;
             }
             if ((infoRegenerado.itemId && itemEsperado &&
@@ -2094,39 +2229,96 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
                   infoRegenerado.itemId !== catalogoEsperado) ||
                 (infoRegenerado.catalogoId && catalogoEsperado &&
                   infoRegenerado.catalogoId !== catalogoEsperado)) {
-              diagnosticoTitularidade.push(
-                { codigo: 'redirect_regenerado_divergente' });
+              diagnosticoTitularidade.push(Object.assign(
+                { codigo: 'redirect_regenerado_divergente' }, diagRedirect));
               continue; // tenta o proximo alvo; sem semelhante
+            }
+            if (!infoRegenerado.itemId && !infoRegenerado.catalogoId &&
+                !atestado) {
+              diagnosticoTitularidade.push(Object.assign(
+                { codigo: 'redirect_regenerado_sem_identidade' }, diagRedirect));
+              continue;
+            }
+            if (!infoRegenerado.itemId && !infoRegenerado.catalogoId) {
+              // Pouso social/sec sem identidade nao descarta geracao
+              // atestada+registrada do item/catalogo exatos.
+              diagnosticoTitularidade.push(Object.assign(
+                { codigo: 'redirect_sem_identidade_origem_atestada_aceito' },
+                diagRedirect));
             }
             regenerado = candidato;
           }
         } catch (e) { diagnosticoTitularidade.push({ codigo: (e && e.codigo) || 'createLink_excecao' }); }
       }
     }
+    var detalheTitularidade = diagnosticoTitularidade.slice(0, 16).map(function (d) {
+      return { codigo: d.codigo, httpStatus: d.httpStatus || null,
+        codigoResposta: d.codigoResposta || null,
+        lista: d.lista != null ? d.lista : null,
+        alvoTipo: d.alvoTipo || null,
+        chavesEntrada: Array.isArray(d.chavesEntrada) ? d.chavesEntrada : null,
+        origemDeclaradaPresente: d.origemDeclaradaPresente != null
+          ? d.origemDeclaradaPresente : null,
+        origemIdentidadeConfere: d.origemIdentidadeConfere != null
+          ? d.origemIdentidadeConfere : null,
+        origemAtestada: d.origemAtestada === true,
+        curtoPresente: d.curtoPresente != null ? d.curtoPresente : null,
+        registroCodigo: d.registroCodigo || null,
+        redirectDestinoTipo: d.redirectDestinoTipo || null,
+        redirectHops: d.redirectHops != null ? d.redirectHops : null,
+        temSsid: d.temSsid != null ? d.temSsid : null,
+        temCsrf: d.temCsrf != null ? d.temCsrf : null,
+        temEtiqueta: d.temEtiqueta != null ? d.temEtiqueta : null,
+        mesmoCodigoColado: d.mesmoCodigoColado === true };
+    });
+    produto.diagnosticoTitularidade =
+      diagnosticoTitularidade.map(function (d) { return d.codigo; });
+    produto.diagnosticoTitularidadeDetalhe = detalheTitularidade;
     if (regenerado) {
       produto.link = regenerado;
       produto.linkAfiliado = regenerado;
       produto.titularidadeComprovada = true;
+      // RO-002: codigo curto regenerado NAO precisa ser identico
+      // ao colado; igualdade e so diagnostico informativo.
+      // Indicador 3 de 3: operacional so com createLink gerado E
+      // titularidade registrada/comprovada. Codigo regenerado pode
+      // ser DIFERENTE do colado: nao e falha. Criterio: identidade
+      // do anuncio exato + titularidade da conta.
+      var coladoNorm = String(link || '').trim().replace(/\/$/, '');
+      produto.integracaoOperacionalMl = { createLink: 'comprovado',
+        titularidadeComprovada: true,
+        criterio: 'identidade_exata_e_titularidade',
+        codigoIgualAoColado: coladoNorm
+          ? regenerado.replace(/\/$/, '') === coladoNorm : null,
+        codigoRegeneradoDiferenteDoColado: coladoNorm
+          ? regenerado.replace(/\/$/, '') !== coladoNorm : null };
+      ['mensagemProposta', 'mensagemPronta', 'mensagemPreview',
+       'mensagemAprovada', 'msg'].forEach(function (campo) {
+        if (produto[campo]) produto[campo] = String(produto[campo])
+          .replace(/https:\/\/meli\.la\/[A-Za-z0-9_-]+/g, regenerado);
+      });
+      if (produto.dadosComerciais && produto.dadosComerciais.mensagem) {
+        produto.dadosComerciais = Object.assign({},
+          produto.dadosComerciais, { mensagem: String(
+            produto.dadosComerciais.mensagem)
+            .replace(/https:\/\/meli\.la\/[A-Za-z0-9_-]+/g, regenerado) });
+      }
       delete produto.motivoTitularidade;
     } else {
       produto.titularidadeComprovada = false;
-      var codigosDiagnostico = diagnosticoTitularidade.map(function (d) { return d.codigo; });
+      // Igualdade de codigo e informativo, nunca codigo de falha.
+      var codigosDiagnostico = diagnosticoTitularidade
+        .map(function (d) { return d.codigo; })
+        .filter(function (c) { return c !== 'createLink_mesmo_codigo_colado'; });
       produto.diagnosticoTitularidade = codigosDiagnostico;
-      produto.diagnosticoTitularidadeDetalhe = diagnosticoTitularidade.slice(0, 12).map(function (d) {
-        return { codigo: d.codigo, httpStatus: d.httpStatus || null,
-          codigoResposta: d.codigoResposta || null,
-          temSsid: d.temSsid != null ? d.temSsid : null,
-          temCsrf: d.temCsrf != null ? d.temCsrf : null,
-          temEtiqueta: d.temEtiqueta != null ? d.temEtiqueta : null,
-          mesmoCodigoColado: d.mesmoCodigoColado === true };
-      });
+      produto.diagnosticoTitularidadeDetalhe = detalheTitularidade;
       var acaoTitularidade =
         codigosDiagnostico.some(function (c) { return /^cookie_(ausente|incompleto)/.test(c); })
           ? 'o cookie salvo está ausente/incompleto para gerar o link (diagnóstico comprovado). Ação: recolete o cookie no tablet em Configurações (homologação, sem senha, nunca pelo chat) e busque pelo link novamente.'
           : codigosDiagnostico.some(function (c) { return /createLink_http_(401|403)/.test(c); })
-          ? 'o Mercado Livre recusou gerar o link (401/403), sem provar sozinho se é sessão, CSRF, etiqueta de outra conta ou permissão. Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara; só recolete o cookie se o diagnóstico indicar cookie ausente/incompleto/expirado comprovado.'
+          ? 'o Mercado Livre recusou gerar o link (401/403): a falha é da integração operacional (createLink), e este código sozinho não prova cookie expirado. Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara e teste a sessão em Configurações; se a sessão estiver ativa e/ou o OAuth autorizado, não recolete o cookie por esta falha — o problema está na geração do link (etiqueta/permissão/createLink), não na sessão.'
           : codigosDiagnostico.includes('conflito_titularidade_link')
-            ? 'o link regenerado já está registrado para outra conta/anúncio e não foi sobrescrito. Ação: gere o link pelo garimpo da sua conta.'
+            ? 'o link regenerado já está registrado no servidor para outra conta/anúncio e não foi sobrescrito (conflito de registro, não de cookie; não recolete). Ação: gere o link pelo garimpo da sua conta.'
             : codigosDiagnostico.includes('redirect_regenerado_divergente') ||
               codigosDiagnostico.some(function (c) { return /divergente/.test(c); })
               ? 'o link regenerado apontou para outro item/catálogo e foi bloqueado sem usar semelhante. Ação: busque pelo link direto do anúncio exato.'
@@ -2134,18 +2326,41 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
                 ? 'o link foi gerado, mas o registro de titularidade no servidor não comprovou a conta. Ação: tente buscar pelo link novamente; se repetir, não use o link colado e avise o suporte com o código abaixo.'
                 : codigosDiagnostico.includes('etiqueta_ausente') ||
                   codigosDiagnostico.includes('usuario_ausente')
-                  ? 'faltou etiqueta/conta autenticada para gerar o link. Ação: confira etiqueta e cookie salvos em Configurações e busque novamente.'
-                  : 'o createLink da sua conta não regenerou/registrou o link deste item/catálogo (Perfil Social não comprova titularidade). Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara e busque pelo link novamente; recoletar cookie só se o código indicar cookie ausente/incompleto/expirado comprovado.';
+                  ? 'faltou etiqueta/conta autenticada para gerar o link. Ação: confira a etiqueta salva em Configurações e busque novamente; esta falha não indica cookie expirado.'
+                  : 'o createLink da sua conta não regenerou/registrou o link deste item/catálogo (Perfil Social não comprova titularidade): integração operacional não comprovada, mesmo que a sessão esteja ativa e/ou o OAuth autorizado. Ação: confira se a etiqueta salva é a da Central de Afiliados da Bárbara e busque pelo link novamente; não recolete o cookie por esta falha isolada.';
       produto.motivoTitularidade =
         'Titularidade do link não comprovada nesta conta: ' +
         acaoTitularidade +
         (codigosDiagnostico.length
           ? ' Código: ' + codigosDiagnostico.slice(0, 4).join(', ') + '.' : '') +
-        ' O link colado não é apresentado como seu.';
-      if (/meli\.la/i.test(String(link || '')) &&
-          !/^https:\/\/meli\.la\//i.test(String(produto.linkAfiliado || ''))) {
-        produto.link = link;
-        produto.linkAfiliado = link;
+        ' O link colado não é apresentado como seu.' +
+        ' Código curto diferente do colado, por si só, não é falha:' +
+        ' o critério é identidade do anúncio exato + titularidade da conta.';
+      produto.integracaoOperacionalMl = { createLink: 'nao_comprovado',
+        titularidadeComprovada: false,
+        criterio: 'identidade_exata_e_titularidade',
+        codigos: codigosDiagnostico.slice(0, 4) };
+      // Previa bloqueada (limpeza unica, aqui na central):
+      // Qualquer meli.la nao regenerado nesta conta e nao
+      // comprovado sai de link/linkAfiliado/mensagem; link
+      // colado/herdado nao comprovado nunca volta como link da
+      // conta em link/linkAfiliado/mensagem.
+      if (/^https:\/\/meli\.la\//i.test(String(produto.linkAfiliado || ''))) {
+        produto.linkAfiliado = '';
+      }
+      if (/^https:\/\/meli\.la\//i.test(String(produto.link || ''))) {
+        produto.link = '';
+      }
+      ['mensagemProposta', 'mensagemPronta', 'mensagemPreview',
+       'mensagemAprovada', 'msg'].forEach(function (campo) {
+        if (/meli\.la\//i.test(String(produto[campo] || ''))) {
+          produto[campo] = '';
+        }
+      });
+      if (produto.dadosComerciais &&
+          /meli\.la\//i.test(String(produto.dadosComerciais.mensagem || ''))) {
+        produto.dadosComerciais = Object.assign({},
+          produto.dadosComerciais, { mensagem: '' });
       }
     }
     if (resultado && typeof resultado === 'object') {
