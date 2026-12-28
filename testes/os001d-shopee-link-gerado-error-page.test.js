@@ -22,6 +22,13 @@ function comFetch(respostas, fn) {
   const queries = [];
   let i = 0;
   global.fetch = async (url, init) => {
+    if (!init || !init.body) {
+      // Destino real do curto gerado: pousa no anuncio exato.
+      return { status: 302, ok: false,
+        headers: { get: (n) => n.toLowerCase() === 'location'
+          ? 'https://shopee.com.br/produto-i.111.222' : null },
+        text: async () => '' };
+    }
     queries.push(JSON.parse(init.body).query);
     const corpo = respostas[Math.min(i++, respostas.length - 1)];
     return { status: 200, ok: true, json: async () => corpo };
@@ -46,7 +53,10 @@ test('origemGeracaoShopee: canonica limpa, curto/rastreio/wrapper fora', () => {
   for (const origem of casos) {
     const r = envioSeguro.origemGeracaoShopee(origem);
     assert.equal(r.ok, true, origem);
-    assert.equal(r.url, CANONICA, origem);
+    // Slug longo exato preservado limpo; wrapper/canonica canonizam.
+    assert.equal(r.url, origem.includes('-i.111.222') &&
+      !origem.includes('an_redir')
+      ? 'https://shopee.com.br/produto-i.111.222' : CANONICA, origem);
     assert.deepEqual(r.identidade, { shopId: '111', itemId: '222' });
   }
   // Curto sem identidade desembrulhavel: encurtar de novo = error_page.
@@ -103,15 +113,16 @@ test('validarLinkGeradoShopee: longLink exato ou bloqueio', () => {
     'https://shopee.com.br/produto-teste', null).ok, true);
 });
 
-test('gerarLinkCurtoShopee: mutation so com origem canonica limpa', async () => {
+test('gerarLinkCurtoShopee: mutation so com origem slug exata limpa', async () => {
   await comFetch([linkOk('https://s.shopee.com.br/Novo1',
     'https://shopee.com.br/produto-i.111.222?utm_source=an_1')], async (queries) => {
     const r = await shopeeApi.gerarLinkCurtoShopee(
       'https://shopee.com.br/produto-i.111.222?utm_source=an_999&uls_trackid=x',
       ['affiliatesync', 'whatsapp'], CRED);
     assert.equal(r.dados.shortLink, 'https://s.shopee.com.br/Novo1');
-    assert.equal(r.origem, CANONICA);
-    assert.ok(queries[0].includes(JSON.stringify(CANONICA)), queries[0]);
+    assert.equal(r.origem, 'https://shopee.com.br/produto-i.111.222');
+    assert.ok(queries[0].includes(
+      JSON.stringify('https://shopee.com.br/produto-i.111.222')), queries[0]);
     assert.ok(!queries[0].includes('an_999'));
     assert.ok(!queries[0].includes('uls_trackid'));
   });
@@ -155,7 +166,8 @@ test('testarCredenciaisShopee: nunca encurta offerLink curto', async () => {
   await comFetch([busca, linkOk('https://s.shopee.com.br/Novo1',
     'https://shopee.com.br/produto-i.111.222')], async (queries) => {
     assert.deepEqual(await shopeeApi.testarCredenciaisShopee(CRED), { ok: true });
-    assert.ok(queries[1].includes(JSON.stringify(CANONICA)), queries[1]);
+    assert.ok(queries[1].includes(
+      JSON.stringify('https://shopee.com.br/produto-i.111.222')), queries[1]);
     assert.ok(!queries[1].includes('OfferCurto'));
   });
 });
@@ -199,13 +211,12 @@ test('resolver: error_page sem next exato e invalido, nao expirado', async () =>
   }
 });
 
-test('rota encurtar: origem canonica + identidade conferida na geracao', () => {
+test('rota encurtar: slug preservado + destino conferido na geracao', () => {
   const server = fs.readFileSync(
     path.join(__dirname, '..', 'server.js'), 'utf8');
   const trecho = server.slice(server.indexOf("app.post('/api/shopee/encurtar'"));
-  assert.ok(trecho.includes(
-    '.urlProdutoShopeeCanonica(identidade.shopId, identidade.itemId)'));
-  assert.ok(trecho.includes('{ identidade }'));
+  assert.ok(trecho.includes('registroLinkShopeeConta'));
+  assert.ok(trecho.includes('{ identidade, validarDestino: true }'));
   // Registro de titularidade so depois da geracao validada.
   assert.ok(trecho.indexOf('gerarLinkCurtoShopee') <
     trecho.lastIndexOf('registrarLinkGeradoServidor'));

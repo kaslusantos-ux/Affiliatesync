@@ -322,10 +322,19 @@ function identidadeTitularidade(snap, oferta) {
 }
 async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, opcoes) {
   if (!urlMarketplaceAutorizada(link, marketplace)) return false;
-  const reg = await registroOperacional.buscarLink(link, opcoes);
+  const reg = opcoes && typeof opcoes.buscarRegistro === 'function'
+    ? await opcoes.buscarRegistro(link)
+    : await registroOperacional.buscarLink(link, opcoes);
   if (!reg) return false;
   if (reg.usuario !== String(usuario || '').trim().toLowerCase()) return false;
   if (marketplace && reg.marketplace && reg.marketplace !== marketplace) return false;
+  // Shopee: offerLink do Garimpo nasce pendente_conferencia_destino e
+  // nao e titularidade duravel ate o destino exato ser conferido e o
+  // registro promovido. Legado gerado pelo servidor (fonte propria,
+  // sem coluna comprovacao) continua aceito; pendente nunca.
+  if ((marketplace === 'shopee' || reg.marketplace === 'shopee') &&
+      (reg.comprovacao === 'pendente_conferencia_destino' ||
+       reg.fonte === 'shopee-api-offerLink-conta')) return false;
   const id = identidade || {};
   // Link registrado para um produto nao serve para outro produto.
   const itemOk = identidadeCompativel(reg.itemId, id.itemId) ||
@@ -351,6 +360,27 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
       etiqueta: id.etiqueta || null })) return false;
   }
   return true;
+}
+// Estado do registro Shopee da conta para reuso no encurtar:
+// geracao_servidor (reutiliza), pendente (offerLink do Garimpo:
+// reutiliza so apos destino exato + promocao) ou null.
+async function registroLinkShopeeConta(link, usuario, identidade, opcoes) {
+  if (!urlMarketplaceAutorizada(link, 'shopee')) return null;
+  const reg = opcoes && typeof opcoes.buscarRegistro === 'function'
+    ? await opcoes.buscarRegistro(link)
+    : await registroOperacional.buscarLink(link, opcoes);
+  if (!reg || reg.usuario !== String(usuario || '').trim().toLowerCase() ||
+      reg.marketplace !== 'shopee') return null;
+  const id = identidade || {};
+  if (!identidadeCompativel(reg.itemId, id.itemId) ||
+      !identidadeCompativel(reg.shopId, id.shopId)) return null;
+  if (reg.comprovacao === 'pendente_conferencia_destino' ||
+      reg.fonte === 'shopee-api-offerLink-conta') {
+    return { estado: 'pendente', registro: reg };
+  }
+  // Geracao servidor atual ou legado da mesma conta/anuncio sem
+  // marcacao pendente: reutilizavel, sem regenerar outro codigo.
+  return { estado: 'geracao_servidor', registro: reg };
 }
 function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
   const op = opcoes || {};
@@ -477,9 +507,23 @@ function origemGeracaoShopee(originUrl, identidadeEsperada) {
     const canonica = urlProdutoShopeeCanonica(
       identidadeFinal.shopId, identidadeFinal.itemId);
     if (!canonica) return { ok: false, motivo: 'identidade_invalida' };
-    return { ok: true, url: canonica, identidade: {
-      shopId: String(identidadeFinal.shopId),
-      itemId: String(identidadeFinal.itemId) }, forma: 'canonica' };
+    const idFinal = { shopId: String(identidadeFinal.shopId),
+      itemId: String(identidadeFinal.itemId) };
+    // Longo slug exato e a origem que a Shopee conhece: descartar o
+    // slug e gerar da canonica product/shop/item produziu curto
+    // error_page (5q5Wc9gL8r) mesmo com longLink exato. Preserva o
+    // slug limpo (sem rastreio/query) e oferece a canonica como
+    // alternativa se o destino real do curto falhar.
+    const direta = identidadeShopeeDaUrl(u.href);
+    if (direta && mesmaIdentidadeShopee(direta, idFinal) &&
+        /(^|\.)shopee\.com(\.br)?$/i.test(u.hostname) &&
+        /-i\.\d+\.\d+\/?$/i.test(u.pathname)) {
+      return { ok: true,
+        url: 'https://shopee.com.br' + u.pathname.replace(/\/$/, ''),
+        alternativa: canonica, identidade: idFinal, forma: 'slug-exato' };
+    }
+    return { ok: true, url: canonica, alternativa: null,
+      identidade: idFinal, forma: 'canonica' };
   }
   if (hostShopeeCurto(u.hostname)) {
     // Curto sem identidade desembrulhavel: encurtar de novo e a causa
@@ -538,6 +582,27 @@ function validarLinkGeradoShopee(shortLink, longLink, identidadeEsperada) {
     }
   }
   return { ok: true, motivo: null };
+}
+
+// Destino REAL do curto recem-gerado, resolvido sem registro:
+// longLink exato declarado nao basta (curto pode pousar error_page).
+// So devolve ok se pousar no anuncio exato, fora de error_page.
+async function validarDestinoLinkGeradoShopee(shortLink, identidade, opcoes) {
+  try {
+    const destino = await resolverLinkMarketplace(shortLink, {
+      buscarRegistro: async () => null,
+      fetchFn: opcoes && (opcoes.fetchFn || opcoes.fetchDestino) });
+    if (!mesmaIdentidadeShopee(destino, identidade) ||
+        destino.fonteIdentidade === 'error-page-next-exato' ||
+        /\/error_page(?:[/?#]|$)/i.test(
+          new URL(destino.finalUrl || shortLink).pathname)) {
+      return { ok: false, motivo: 'destino_curto_divergente' };
+    }
+    return { ok: true, motivo: null };
+  } catch (e) {
+    return { ok: false, motivo: e && e.codigo === 'link_shopee_invalido'
+      ? 'destino_curto_error_page' : 'destino_curto_indisponivel' };
+  }
 }
 
 // Resolucao de link colado (busca por link): allowlist por dominio
@@ -1381,7 +1446,8 @@ module.exports = {
   urlResolucaoAutorizada,
   resolverLinkMarketplace,
   titularidadeLinkComprovada,
-  titularidadeLinkDuravel, identidadeTitularidade,
+  titularidadeLinkDuravel, registroLinkShopeeConta,
+  validarDestinoLinkGeradoShopee, identidadeTitularidade,
   validarEvidenciaTitularidade,
   formatarOferta,
   registrarAprovacaoServidor,

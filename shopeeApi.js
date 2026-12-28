@@ -350,10 +350,22 @@ async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null, opcoe
         throw erro;
     }
 
-    const query = `
+    // Tenta a origem exata (slug longo preservado) e, se o destino
+    // real do curto falhar, a canonica alternativa. longLink exato
+    // declarado nao basta: curto gerado ja pousou em error_page
+    // (5q5Wc9gL8r). So devolve curto cujo destino, resolvido sem
+    // registro, pousa no anuncio exato; invalido nunca e registrado.
+    const origens = [origem.url];
+    if (origem.alternativa && origem.alternativa !== origem.url) {
+        origens.push(origem.alternativa);
+    }
+    let ultimoErro = null;
+    for (let tentativa = 0; tentativa < origens.length; tentativa++) {
+        const origemTentativa = origens[tentativa];
+        const query = `
       mutation {
         generateShortLink(input: {
-          originUrl: ${JSON.stringify(origem.url)}
+          originUrl: ${JSON.stringify(origemTentativa)}
           subIds: ${JSON.stringify(subIds)}
         }) {
           shortLink
@@ -361,40 +373,44 @@ async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null, opcoe
         }
       }
     `;
-    const resultado = await chamarShopeeGraphQL(query, credenciais);
-    const erroResposta = erroDaRespostaShopee(resultado, 'link_curto');
-    if (erroResposta) throw erroResposta;
-    const link = resultado.dados?.data?.generateShortLink;
-
-    if (!link || typeof link.shortLink !== 'string' || !link.shortLink || typeof link.longLink !== 'string') {
-        const erro = new Error('A resposta da Shopee não contém shortLink e longLink.');
-        erro.codigo = 'SHOPEE_LINK_INVALIDO';
-        erro.etapa = 'link_curto';
-        erro.httpStatus = resultado.httpStatus;
-        throw erro;
-    }
-    const validacao = envioSeguro.validarLinkGeradoShopee(
-        link.shortLink, link.longLink, origem.identidade);
-    // Diagnostico sanitizado: so hosts/forma/motivo, sem codigo do
-    // link, sem affiliate_id, sem credencial.
-    let shortHost = '-', longHost = '-';
-    try { shortHost = new URL(link.shortLink).hostname; } catch (e) {}
-    try { longHost = new URL(link.longLink).hostname; } catch (e) {}
-    console.log('[shopee-link] origemForma=' + origem.forma +
-        ' shortHost=' + shortHost + ' longHost=' + longHost +
-        ' valido=' + (validacao.ok ? 'sim' : 'nao') +
-        (validacao.ok ? '' : ' motivo=' + validacao.motivo));
-    if (!validacao.ok) {
-        const erro = new Error('A Shopee gerou link que nao pousa no anuncio exato (' +
+        const resultado = await chamarShopeeGraphQL(query, credenciais);
+        const erroResposta = erroDaRespostaShopee(resultado, 'link_curto');
+        if (erroResposta) throw erroResposta;
+        const link = resultado.dados?.data?.generateShortLink;
+        if (!link || typeof link.shortLink !== 'string' || !link.shortLink || typeof link.longLink !== 'string') {
+            const erro = new Error('A resposta da Shopee não contém shortLink e longLink.');
+            erro.codigo = 'SHOPEE_LINK_INVALIDO';
+            erro.etapa = 'link_curto';
+            erro.httpStatus = resultado.httpStatus;
+            throw erro;
+        }
+        let validacao = envioSeguro.validarLinkGeradoShopee(
+            link.shortLink, link.longLink, origem.identidade);
+        if (validacao.ok && origem.identidade &&
+            (!opcoes || opcoes.validarDestino !== false)) {
+            validacao = await envioSeguro.validarDestinoLinkGeradoShopee(
+                link.shortLink, origem.identidade, opcoes || {});
+        }
+        let shortHost = '-', longHost = '-';
+        try { shortHost = new URL(link.shortLink).hostname; } catch (e) {}
+        try { longHost = new URL(link.longLink).hostname; } catch (e) {}
+        console.log('[shopee-link] origemForma=' + origem.forma +
+            ' tentativa=' + (tentativa + 1) + '/' + origens.length +
+            ' shortHost=' + shortHost + ' longHost=' + longHost +
+            ' valido=' + (validacao.ok ? 'sim' : 'nao') +
+            (validacao.ok ? '' : ' motivo=' + validacao.motivo));
+        if (validacao.ok) {
+            return { httpStatus: resultado.httpStatus, dados: link,
+                origem: origemTentativa };
+        }
+        ultimoErro = new Error('A Shopee gerou link que nao pousa no anuncio exato (' +
             validacao.motivo + '); link nao registrado nem utilizavel.');
-        erro.codigo = 'SHOPEE_LINK_INVALIDO';
-        erro.etapa = 'link_curto';
-        erro.motivo = validacao.motivo;
-        erro.httpStatus = resultado.httpStatus;
-        throw erro;
+        ultimoErro.codigo = 'SHOPEE_LINK_INVALIDO';
+        ultimoErro.etapa = 'link_curto';
+        ultimoErro.motivo = validacao.motivo;
+        ultimoErro.httpStatus = resultado.httpStatus;
     }
-
-    return { httpStatus: resultado.httpStatus, dados: link, origem: origem.url };
+    throw ultimoErro;
 }
 
 async function buscarLojasShopee({ credenciais = null, keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {

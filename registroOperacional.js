@@ -285,6 +285,13 @@ async function salvarLink(registro, opcoes) {
     } else if (!mesclado.comprovacao) {
       mesclado.comprovacao = reg.comprovacao || null;
     }
+    // Shopee: offerLink pendente promovido apos destino exato
+    // conferido (mesma conta/anuncio, conflito ja bloqueado acima).
+    if (existente.comprovacao === 'pendente_conferencia_destino' &&
+        reg.comprovacao === 'geracao_servidor') {
+      mesclado.comprovacao = 'geracao_servidor';
+      mesclado.fonte = reg.fonte || mesclado.fonte;
+    }
     if (configSupabase((opcoes || {}).env)) {
       try {
         await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
@@ -292,7 +299,8 @@ async function salvarLink(registro, opcoes) {
           item_id: mesclado.itemId, catalogo_id: mesclado.catalogoId || null,
           etiqueta: mesclado.etiqueta || null,
           evidencia_titularidade: mesclado.evidencia || null,
-          comprovacao: mesclado.comprovacao || null
+          comprovacao: mesclado.comprovacao || null,
+          fonte: mesclado.fonte || null
         });
       } catch (e) {
         // Schema sem as colunas CTO-02 (migracao nao aplicada):

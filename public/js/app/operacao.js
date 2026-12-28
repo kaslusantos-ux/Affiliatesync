@@ -205,7 +205,9 @@
               titulo: A.tituloProduto(p), preco: p.preco != null ? p.preco : p.price,
               priceMin: p.priceMin, priceMax: p.priceMax,
               imagem: A.imagemProduto(p),
-              variacaoId: p.variacaoId || p.modelId || null
+              variacaoId: p.variacaoId || p.modelId || null,
+              offerLink: p.offerLink || null,
+              linkAfiliado: p.linkAfiliado || null
             }
           });
           if (!r.shortLink) throw new Error('link curto não retornado');

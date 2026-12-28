@@ -848,12 +848,11 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     if ((itemCliente && String(itemCliente) !== identidade.itemId) || (shopCliente && String(shopCliente) !== identidade.shopId)) {
       return res.status(400).json({ erro: 'identidade_divergente', mensagem: 'Identidade informada diverge do anuncio da URL de origem; link nao gerado.' });
     }
-    // Origem de geracao/proposta e sempre a URL canonica limpa do
-    // anuncio exato: curto colado, offerLink, finalUrl rastreado ou
-    // wrapper universal-link geravam link que pousava em error_page.
-    originUrl = require('./envioSeguro')
-      .urlProdutoShopeeCanonica(identidade.shopId, identidade.itemId) ||
-      originUrl;
+    // Origem de geracao: longo slug exato preservado (descartar o
+    // slug pela canonica product/shop/item gerou curto error_page
+    // 5q5Wc9gL8r); curto/wrapper/rastreado e canonizado na geracao
+    // (origemGeracaoShopee), com canonica como alternativa e destino
+    // real do curto conferido antes de devolver/registrar.
     // Link ja registrado para esta conta/anuncio e imutavel:
     // reutiliza o mesmo codigo (Gerador = fila = aprovacao = payload).
     const linkExistente = linkRegistradoConta || String((req.body && (req.body.linkExistente ||
@@ -869,11 +868,12 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     // error_page de forma intermitente e gerava codigo novo.
     // Resolver destino so quando nao ha registro duravel comprovado
     // (ex.: offerLink do Garimpo, que nascia invalido).
-    const duravelExistente = linkExistente
-      ? await require('./envioSeguro').titularidadeLinkDuravel(
-          linkExistente, loginAtual(req), 'shopee',
-          { itemId: identidade.itemId, shopId: identidade.shopId })
-      : false;
+    const registroExistente = linkExistente
+      ? await require('./envioSeguro').registroLinkShopeeConta(
+          linkExistente, loginAtual(req), identidade)
+      : null;
+    const duravelExistente = Boolean(registroExistente &&
+      registroExistente.estado === 'geracao_servidor');
     let destinoExistenteExato = duravelExistente;
     if (linkExistente && !duravelExistente) {
       try {
@@ -887,10 +887,13 @@ app.post('/api/shopee/encurtar', async (req, res) => {
       console.log('[shopee-link] reuso destinoExato=' +
         (destinoExistenteExato ? 'sim' : 'nao'));
     }
-    if (linkExistente && destinoExistenteExato && !duravelExistente &&
-        req.body && req.body.oferta &&
-        linkExistente === String(req.body.oferta.offerLink ||
-          req.body.oferta.linkAfiliado || '').trim()) {
+    const ofertaLinkExistente = Boolean(req.body && req.body.oferta &&
+      linkExistente === String(req.body.oferta.offerLink ||
+        req.body.oferta.linkAfiliado || '').trim());
+    const podeReutilizarExistente = Boolean(linkExistente &&
+      destinoExistenteExato && (duravelExistente || registroExistente ||
+        ofertaLinkExistente));
+    if (podeReutilizarExistente && !duravelExistente) {
       // Destino exato comprovado sem registro: registrar e reutilizar
       // o mesmo codigo, em vez de gerar outro a cada intermitencia
       // do resolvedor (codigo mudando quebra fila/aprovacao).
@@ -900,10 +903,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
         shopId: identidade.shopId,
         fonte: 'generateShortLink-conta-autenticada' }).catch(() => null);
     }
-    if (linkExistente && destinoExistenteExato &&
-        (duravelExistente || (req.body && req.body.oferta &&
-          linkExistente === String(req.body.oferta.offerLink ||
-            req.body.oferta.linkAfiliado || '').trim()))) {
+    if (podeReutilizarExistente) {
       const propostaReuso = garimpoPlataformas.propostaComLinkShopee(
         req.body && req.body.oferta, linkExistente, originUrl, identidade);
       return res.status(200).json(Object.assign(
@@ -914,7 +914,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     const credShopee = await credenciaisShopee(req);
     console.log('[shopee-link] credencialOrigem=' +
       String(credShopee.origem || '-').replace(/[^A-Za-z0-9_.-]/g, ''));
-    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], credShopee.credenciais, { identidade });
+    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], credShopee.credenciais, { identidade, validarDestino: true });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return responderErroDadosShopee(res, resultado);
     }
