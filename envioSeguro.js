@@ -268,7 +268,9 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
       : (d.etiqueta != null ? String(d.etiqueta) : null),
     evidencia: evidenciaValida ? normalizarEvidencia(d.evidencia) : null,
     comprovacao: evidenciaValida ? 'comprovada'
-      : (d.marketplace === 'mercadolivre' ? 'sem_comprovacao' : 'geracao_servidor'),
+      : (d.marketplace === 'mercadolivre' ? 'sem_comprovacao'
+        : (d.fonte === 'shopee-api-offerLink-conta'
+          ? 'pendente_conferencia_destino' : 'geracao_servidor')),
     fonte: d.fonte || 'geracao-servidor',
     geradoEm: new Date().toISOString()
   };
@@ -517,6 +519,21 @@ function validarLinkGeradoShopee(shortLink, longLink, identidadeEsperada) {
     if (!mesmaIdentidadeShopee(identidadeLongo, identidadeEsperada)) {
       return { ok: false, motivo: 'longlink_identidade_divergente' };
     }
+    // Identidade direta exata nao mascara origin_link/next aninhado
+    // divergente (longos 3/5 divergentes no reteste).
+    for (const chave of ['origin_link', 'next', 'link', 'url',
+        'fallback_url', 'af_web_dp', 'deep_link']) {
+      const valor = longo.searchParams.get(chave);
+      if (!valor) continue;
+      let aninhada = null;
+      try {
+        aninhada = identidadeShopeeDesembrulhada(
+          new URL(valor, longo.href).href);
+      } catch (e) { aninhada = null; }
+      if (aninhada && !mesmaIdentidadeShopee(aninhada, identidadeEsperada)) {
+        return { ok: false, motivo: 'longlink_identidade_divergente' };
+      }
+    }
   }
   return { ok: true, motivo: null };
 }
@@ -611,6 +628,8 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
         : await registroOperacional.buscarLink(url, op);
     } catch (e) { reg = null; /* registro fora nao bloqueia resolver */ }
     if (reg && reg.usuario === usuario && reg.marketplace === 'shopee' &&
+        reg.comprovacao === 'geracao_servidor' &&
+        reg.fonte === 'generateShortLink-conta-autenticada' &&
         /^\d+$/.test(String(reg.itemId || '')) &&
         /^\d+$/.test(String(reg.shopId || ''))) {
       return {

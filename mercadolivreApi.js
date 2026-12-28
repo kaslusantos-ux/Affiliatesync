@@ -434,7 +434,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         const salvo=await envioSeguro.registrarLinkGeradoServidor({link:curto,usuario:usuario,marketplace:'mercadolivre',itemId:itemRegistro,catalogoId:catalogoRegistro,etiqueta:etiqueta,evidencia:evidencia,fonte:'createLink-conta-autenticada'},opcoes.registroOpcoes);
         if(!salvo)throw Object.assign(new Error('registro sem identidade'),{codigo:'registro_sem_identidade'});
         const comprovada=await envioSeguro.titularidadeLinkDuravel(curto,usuario,'mercadolivre',{itemId:itemRegistro,catalogoId:catalogoRegistro,etiqueta:etiqueta},opcoes.registroOpcoes);
-        if(!comprovada)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:'registro_nao_comprova'});
+        if(!comprovada)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:(salvo&&salvo.schemaFallback)?'registro_schema_sem_evidencia':'registro_nao_comprova'});
       }catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));registrarDiagnostico(e.codigo||'registro_falhou',Object.assign({registroCodigo:e.codigo||'registro_falhou'},diagEntrada));continue;}
       registrarDiagnostico('createLink_origem_atestada',
         Object.assign({alvoPedido:origem,linkGerado:curto,
@@ -3083,7 +3083,9 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
                   etiqueta: etiqueta },
                 opcoes && opcoes.registroOpcoes);
             if (salvo && !relido) {
-              diagKw.registroCodigo = 'registro_nao_comprova';
+              diagKw.registroCodigo = salvo.schemaFallback
+                ? 'registro_schema_sem_evidencia'
+                : 'registro_nao_comprova';
             }
           } catch (e) {
             relido = false;

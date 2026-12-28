@@ -298,6 +298,7 @@ async function salvarLink(registro, opcoes) {
         // Schema sem as colunas CTO-02 (migracao nao aplicada):
         // grava o restante; sem evidencia persistida o registro
         // relido fica sem_comprovacao e bloqueia (fail-closed).
+        mesclado.schemaFallback = true;
         logSchemaFallback('patch', e);
         await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
           shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
@@ -322,6 +323,7 @@ async function salvarLink(registro, opcoes) {
         link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
       }, 'return=representation,resolution=ignore-duplicates');
     } catch (e) {
+      reg.schemaFallback = true;
       logSchemaFallback('post', e);
       linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
         hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,

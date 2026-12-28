@@ -830,7 +830,26 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     // reutiliza o mesmo codigo (Gerador = fila = aprovacao = payload).
     const linkExistente = linkRegistradoConta || String((req.body && (req.body.linkExistente ||
       (req.body.oferta && (req.body.oferta.offerLink || req.body.oferta.linkAfiliado)))) || '').trim();
-    if (linkExistente && await require('./envioSeguro').titularidadeLinkDuravel(
+    // Reuso nunca pela tupla do registro sozinha: offerLink do
+    // Garimpo era registrado sem conferir destino e pousava em
+    // error_page (5/5 no reteste 5016a6e), contornando a geracao
+    // validada. So reutiliza se o destino, resolvido SEM registro,
+    // pousar no anuncio exato; senao gera novo canonico validado.
+    let destinoExistenteExato = false;
+    if (linkExistente) {
+      try {
+        const destino = await require('./envioSeguro')
+          .resolverLinkMarketplace(linkExistente, {
+            usuario: loginAtual(req), buscarRegistro: async () => null });
+        destinoExistenteExato =
+          String(destino.shopId) === identidade.shopId &&
+          String(destino.itemId) === identidade.itemId;
+      } catch (e) { destinoExistenteExato = false; }
+      console.log('[shopee-link] reuso destinoExato=' +
+        (destinoExistenteExato ? 'sim' : 'nao'));
+    }
+    if (linkExistente && destinoExistenteExato &&
+        await require('./envioSeguro').titularidadeLinkDuravel(
         linkExistente, loginAtual(req), 'shopee',
         { itemId: identidade.itemId, shopId: identidade.shopId })) {
       const propostaReuso = garimpoPlataformas.propostaComLinkShopee(
@@ -840,7 +859,10 @@ app.post('/api/shopee/encurtar', async (req, res) => {
         { linkAfiliado: linkExistente, itemId: identidade.itemId,
           shopId: identidade.shopId, titularidadeRegistrada: true }));
     }
-    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais, { identidade });
+    const credShopee = await credenciaisShopee(req);
+    console.log('[shopee-link] credencialOrigem=' +
+      String(credShopee.origem || '-').replace(/[^A-Za-z0-9_.-]/g, ''));
+    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], credShopee.credenciais, { identidade });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return responderErroDadosShopee(res, resultado);
     }

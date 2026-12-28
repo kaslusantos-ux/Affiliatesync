@@ -66,7 +66,9 @@ test('resolver: link gerado pela propria conta resolve pelo registro, sem rede',
     { usuario: 'lucas-barbara',
       buscarRegistro: async () => ({
         usuario: 'lucas-barbara', marketplace: 'shopee',
-        itemId: '222', shopId: '111' }),
+        itemId: '222', shopId: '111',
+        comprovacao: 'geracao_servidor',
+        fonte: 'generateShortLink-conta-autenticada' }),
       fetchFn: async () => { buscou = true; throw new Error('rede'); } });
   assert.equal(buscou, false);
   assert.equal(r.itemId, '222');
@@ -305,7 +307,9 @@ async function chamar(metodo, rota, contaId, corpo) {
 test.before(async () => {
   await require('../registroOperacional').salvarLink({
     link: 'https://s.shopee.com.br/4LDXy5I5u5', usuario: 'lucas-barbara',
-    marketplace: 'shopee', itemId: '222', shopId: '111' },
+    marketplace: 'shopee', itemId: '222', shopId: '111',
+    comprovacao: 'geracao_servidor',
+    fonte: 'generateShortLink-conta-autenticada' },
     { arquivo: path.join(tmp, 'registro.json'), env: {} });
   filho = spawn(process.execPath, ['server.js'], {
     cwd: raiz,
