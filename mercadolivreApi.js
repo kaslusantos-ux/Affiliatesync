@@ -170,8 +170,21 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       .replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64);
     // Diagnostico sanitizado: status/forma/codigo, nunca etiqueta,
     // cookie, URL com parametros ou resposta bruta.
+    const formaSegura=(v)=>String(v==null||v===''?'':v).replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64)||'-';
+    const hostsCurto=[...new Set(lista.map(u=>{
+      const bruto=u&&(u.short_url||u.shortUrl||u.shortened_url||u.url);
+      try{return new URL(bruto).hostname.toLowerCase();}catch(e){return '-';}
+    }))].join(',');
+    const errosIndividuais=lista.map(u=>u&&(u.error_code!=null?u.error_code:u.errorCode))
+      .filter(v=>v!=null&&v!=='').map(formaSegura).join(',');
     console.log('[ml-createLink] status='+r.status+' alvos='+alvos.length+
       ' lista='+lista.length+' codigo='+(codigoResposta||'-')+
+      ' totalSucesso='+(d&&d.total_success!=null?formaSegura(d.total_success):'-')+
+      ' totalErro='+(d&&d.total_error!=null?formaSegura(d.total_error):'-')+
+      ' errosIndividuais='+(errosIndividuais||'-')+
+      ' hostsCurto='+(hostsCurto||'-')+
+      ' chavesEntrada='+[...new Set(lista.flatMap(u=>u&&typeof u==='object'?Object.keys(u):[]))]
+        .filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16).join(',')+
       ' item='+(itemEsperado||'-')+' catalogo='+(catalogoEsperado||'-')+' ms='+(Date.now()-inicioPedir)+' tagPresente='+Boolean(etiqueta)+' alvoTipos='+alvos.map(tipoAlvo).join(','));
     registrarDiagnostico(r.ok?(lista.length?'createLink_ok':'createLink_vazio')
       :'createLink_http_'+r.status,{httpStatus:r.status,lista:lista.length,codigoResposta:codigoResposta||null,
@@ -260,7 +273,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       u=u||{};
       const urlEntrada=typeof u.url==='string'?u.url:'';
       const curtoBruto=u.short_url||u.shortUrl||u.shortened_url||u.shortenedUrl||u.meli_url||u.meliUrl||u.affiliate_url||u.affiliateUrl||u.affiliate_link||u.affiliateLink||u.generated_url||u.generatedUrl||u.short_link||u.shortLink||(/meli\.la\//i.test(urlEntrada)?urlEntrada:'')||'';
-      const origemDeclarada=(urlEntrada&&!/meli\.la\//i.test(urlEntrada)?urlEntrada:null)||u.original_url||u.originalUrl||u.long_url||u.longUrl||u.source_url||u.sourceUrl||u.target_url||u.targetUrl||u.destination_url||u.destinationUrl||u.permalink||null;
+      const origemDeclarada=(urlEntrada&&!/meli\.la\//i.test(urlEntrada)?urlEntrada:null)||u.origin_url||u.originUrl||u.original_url||u.originalUrl||u.long_url||u.longUrl||u.source_url||u.sourceUrl||u.target_url||u.targetUrl||u.destination_url||u.destinationUrl||u.permalink||null;
       let origem=null; let ambiguo=false;
       if(u._alvoPedido&&faltando.includes(u._alvoPedido))origem=u._alvoPedido;
       else if(origemDeclarada&&pedidos.includes(origemDeclarada))origem=origemDeclarada;
@@ -347,13 +360,28 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         curtoPresente:Boolean(curto),
         alvoTipo:origem?tipoAlvo(origem):null,alvoIndice:origem?faltando.indexOf(origem):null};
       if(resolvidasFinais[i].ambiguo){registrarDiagnostico('createLink_origem_ambigua',diagEntrada);continue;}
+      const erroIndividual=u.error_code!=null?u.error_code:u.errorCode;
+      if(!curto&&erroIndividual!=null&&erroIndividual!==''){
+        registrarDiagnostico('createLink_erro_individual',
+          Object.assign({codigoResposta:String(erroIndividual)
+            .replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64)},diagEntrada));
+        continue;
+      }
       if(!origem||!curto){registrarDiagnostico('createLink_sem_origem_ou_curto',diagEntrada);continue;}
       if(curtosPorOrigem[origem]&&curtosPorOrigem[origem].size>1){
         registrarDiagnostico('createLink_origem_conflitante',diagEntrada);continue;}
       let hostOk=false;
       try{const parsed=new URL(curto);const host=parsed.hostname.toLowerCase();
-        hostOk=parsed.protocol==='https:'&&(host==='meli.la'||host==='www.meli.la')&&!parsed.username&&!parsed.password;
-        if(hostOk)curto='https://meli.la'+parsed.pathname;}catch(e){}
+        // Formato real do createLink: short_url em
+        // mercadolivre.com/sec/<codigo> (logs fc06316: 18/18
+        // rejeitados pelo host). Mesmo codigo, normalizado para
+        // meli.la/<codigo>; host parecido/sec sem codigo bloqueia.
+        const sec=parsed.pathname.match(/^\/sec\/([A-Za-z0-9_-]+)\/?$/);
+        hostOk=parsed.protocol==='https:'&&!parsed.username&&!parsed.password&&
+          ((host==='meli.la'||host==='www.meli.la')||
+           (sec&&(host==='mercadolivre.com'||host==='www.mercadolivre.com'||
+             host==='mercadolivre.com.br'||host==='www.mercadolivre.com.br')));
+        if(hostOk)curto='https://meli.la/'+(sec?sec[1]:parsed.pathname.replace(/^\//,''));}catch(e){}
       if(!hostOk){registrarDiagnostico('createLink_curto_host_invalido',diagEntrada);continue;}
       const itemOrigem=itemDaUrl(origem);
       const catalogoOrigem=catalogoDaUrl(origem);
