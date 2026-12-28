@@ -136,8 +136,55 @@ async function marcarPreviaAprovada(id, aprovacaoId, opcoes) {
   return null;
 }
 // --- Titularidade de links ---
+function logSchemaFallback(operacao, erro) {
+  // Sanitizado: so operacao/status; nunca etiqueta, link ou segredo.
+  // Sem as colunas CTO-02 a evidencia nao persiste e a releitura
+  // bloqueia (fail-closed); o log distingue migracao ausente de
+  // outra falha de registro.
+  const http = /HTTP (\d{3})/.exec(String((erro && erro.message) || ''));
+  console.log('[link-registro] schema_fallback=' + operacao +
+    ' http=' + (http ? http[1] : '-') + ' evidenciaPersistida=nao');
+}
 function conflitoLink(existente, novo) {
   if (!existente) return null;
+  // Evidencia duravel nunca troca de anuncio/conta: divergencia
+  // explicita entre a tupla registrada e a nova (ou o topo novo)
+  // e conflito, mesmo compartilhando o catalogo. So-catalogo ->
+  // item exato do mesmo catalogo nao e divergencia (fortalece).
+  const evExistente = existente.evidencia || null;
+  const evNovo = novo.evidencia || null;
+  const mesmo = (a, b) => a != null && a !== '' && b != null && b !== '' &&
+    String(a).toUpperCase() === String(b).toUpperCase();
+  const catalogos = [existente.catalogoId, novo.catalogoId,
+    evExistente && evExistente.catalogoId, evNovo && evNovo.catalogoId]
+    .filter((v) => v != null && v !== '');
+  const ehCatalogo = (v) => catalogos.some((c) => mesmo(v, c));
+  if (evExistente && evNovo) {
+    if (evExistente.itemId && evNovo.itemId &&
+        !mesmo(evExistente.itemId, evNovo.itemId)) return 'evidenciaItemId';
+    if (evExistente.catalogoId && evNovo.catalogoId &&
+        !mesmo(evExistente.catalogoId, evNovo.catalogoId)) {
+      return 'evidenciaCatalogoId';
+    }
+    if (evExistente.usuario && evNovo.usuario &&
+        String(evExistente.usuario).toLowerCase() !==
+          String(evNovo.usuario).toLowerCase()) return 'evidenciaUsuario';
+    if (evExistente.etiqueta && evNovo.etiqueta &&
+        String(evExistente.etiqueta) !== String(evNovo.etiqueta)) {
+      return 'evidenciaEtiqueta';
+    }
+    if (evExistente.linkGerado && evNovo.linkGerado &&
+        String(evExistente.linkGerado) !== String(evNovo.linkGerado)) {
+      return 'evidenciaLink';
+    }
+  }
+  if (evExistente && evExistente.itemId && novo.itemId &&
+      !mesmo(evExistente.itemId, novo.itemId) && !ehCatalogo(novo.itemId)) {
+    return 'evidenciaItemId';
+  }
+  if (evNovo && evNovo.itemId && existente.itemId &&
+      !mesmo(evNovo.itemId, existente.itemId) &&
+      !ehCatalogo(existente.itemId)) return 'evidenciaItemId';
   const idsExistente = [existente.itemId, existente.catalogoId]
     .filter((v) => v != null && v !== '').map((v) => String(v).toUpperCase());
   const idsNovo = [novo.itemId, novo.catalogoId]
@@ -194,7 +241,41 @@ async function salvarLink(registro, opcoes) {
     // reconfirmacao com evidencia valida, preservando a auditoria
     // original (geradoEm/fonte). Evidencia ja registrada e imutavel:
     // registro novo sem evidencia nunca apaga nem rebaixa a prova.
-    if (!existente.evidencia && reg.evidencia) {
+    // Fortalecer so-catalogo -> item exato: mesma conta, etiqueta,
+    // link e catalogo, com item observado em origem verificada e
+    // topo coerente. Qualquer divergencia ja virou conflito acima;
+    // evidencia com item nunca rebaixa para so-catalogo.
+    const evAntiga = existente.evidencia || null;
+    const evNova = reg.evidencia || null;
+    const mesmoId = (a, b) => a != null && a !== '' && b != null && b !== '' &&
+      String(a).toUpperCase() === String(b).toUpperCase();
+    const fortalece = Boolean(evAntiga && evNova && !evAntiga.itemId &&
+      evNova.itemId &&
+      // Catalogo compativel: o observado novo, quando presente, e
+      // o mesmo da evidencia antiga; o topo registra o par do card.
+      (!evNova.catalogoId ||
+        mesmoId(evAntiga.catalogoId, evNova.catalogoId)) &&
+      mesmoId(evAntiga.catalogoId, reg.catalogoId) &&
+      evAntiga.usuario && evNova.usuario &&
+      String(evAntiga.usuario).toLowerCase() ===
+        String(evNova.usuario).toLowerCase() &&
+      evAntiga.etiqueta && evNova.etiqueta &&
+      String(evAntiga.etiqueta) === String(evNova.etiqueta) &&
+      evAntiga.linkGerado && evNova.linkGerado &&
+      String(evAntiga.linkGerado) === String(evNova.linkGerado) &&
+      (evNova.origemVerificada === 'createLink_origem_declarada' ||
+        evNova.origemVerificada === 'redirect_regenerado_confere') &&
+      mesmoId(reg.itemId, evNova.itemId));
+    if (fortalece) {
+      // Tupla fortalecida: item recem-observado + catalogo ja
+      // provado na evidencia antiga (mesmo link/conta/etiqueta);
+      // nada e inventado nem completado com esperado nao provado.
+      mesclado.evidencia = Object.assign({}, evNova,
+        { catalogoId: evNova.catalogoId || evAntiga.catalogoId });
+      mesclado.comprovacao = 'comprovada';
+      mesclado.itemId = reg.itemId;
+      mesclado.catalogoId = reg.catalogoId;
+    } else if (!existente.evidencia && reg.evidencia) {
       mesclado.evidencia = reg.evidencia;
       mesclado.comprovacao = reg.comprovacao || 'comprovada';
       if (!mesclado.etiqueta && reg.etiqueta) mesclado.etiqueta = reg.etiqueta;
@@ -217,6 +298,7 @@ async function salvarLink(registro, opcoes) {
         // Schema sem as colunas CTO-02 (migracao nao aplicada):
         // grava o restante; sem evidencia persistida o registro
         // relido fica sem_comprovacao e bloqueia (fail-closed).
+        logSchemaFallback('patch', e);
         await chamarSupabase(opcoes, 'links_afiliado_registro?hash=eq.' + chave, 'PATCH', {
           shop_id: mesclado.shopId, vendedor: mesclado.vendedor, variacao: mesclado.variacao,
           item_id: mesclado.itemId
@@ -240,6 +322,7 @@ async function salvarLink(registro, opcoes) {
         link: reg.link, fonte: reg.fonte, gerado_em: reg.geradoEm
       }, 'return=representation,resolution=ignore-duplicates');
     } catch (e) {
+      logSchemaFallback('post', e);
       linhas = await chamarSupabase(opcoes, 'links_afiliado_registro?on_conflict=hash', 'POST', {
         hash: chave, usuario: reg.usuario, marketplace: reg.marketplace, item_id: reg.itemId,
         shop_id: reg.shopId, vendedor: reg.vendedor, variacao: reg.variacao,

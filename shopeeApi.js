@@ -298,18 +298,38 @@ async function buscarOfertasShopee({ credenciais = null, itemId = null, shopId =
     return resultado;
 }
 
-async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
+async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null, opcoes = null) {
     if (typeof originUrl !== 'string' || originUrl.trim() === '') {
         throw new TypeError('originUrl deve ser uma string não vazia.');
     }
-    if (!Array.isArray(subIds) || subIds.some(id => typeof id !== 'string')) {
-        throw new TypeError('subIds deve ser um array de strings.');
+    if (!Array.isArray(subIds) || subIds.length > 5 ||
+        subIds.some(id => typeof id !== 'string' || id.trim() === '')) {
+        throw new TypeError('subIds deve ser um array de ate 5 strings nao vazias.');
+    }
+    // Origem canonica limpa (envioSeguro): nunca encurtar link curto
+    // de afiliado nem URL rastreada/wrapper — destino virava
+    // error_page. Identidade esperada divergente bloqueia sem chamar
+    // a Shopee; link gerado so volta se o longLink pousa no anuncio
+    // exato (nunca error_page/outro anuncio), senao nada e registrado.
+    const envioSeguro = require('./envioSeguro');
+    const identidadeEsperada = opcoes && opcoes.identidade
+        ? opcoes.identidade : null;
+    const origem = envioSeguro.origemGeracaoShopee(
+        originUrl.trim(), identidadeEsperada);
+    if (!origem.ok) {
+        const erro = new Error('Origem nao utilizavel para gerar link Shopee (' +
+            origem.motivo + '); gere a partir do anuncio exato do Garimpo.');
+        erro.codigo = 'SHOPEE_LINK_INVALIDO';
+        erro.etapa = 'link_curto';
+        erro.motivo = origem.motivo;
+        console.log('[shopee-link] geracao_bloqueada motivo=' + origem.motivo);
+        throw erro;
     }
 
     const query = `
       mutation {
         generateShortLink(input: {
-          originUrl: ${JSON.stringify(originUrl)}
+          originUrl: ${JSON.stringify(origem.url)}
           subIds: ${JSON.stringify(subIds)}
         }) {
           shortLink
@@ -329,8 +349,28 @@ async function gerarLinkCurtoShopee(originUrl, subIds, credenciais = null) {
         erro.httpStatus = resultado.httpStatus;
         throw erro;
     }
+    const validacao = envioSeguro.validarLinkGeradoShopee(
+        link.shortLink, link.longLink, origem.identidade);
+    // Diagnostico sanitizado: so hosts/forma/motivo, sem codigo do
+    // link, sem affiliate_id, sem credencial.
+    let shortHost = '-', longHost = '-';
+    try { shortHost = new URL(link.shortLink).hostname; } catch (e) {}
+    try { longHost = new URL(link.longLink).hostname; } catch (e) {}
+    console.log('[shopee-link] origemForma=' + origem.forma +
+        ' shortHost=' + shortHost + ' longHost=' + longHost +
+        ' valido=' + (validacao.ok ? 'sim' : 'nao') +
+        (validacao.ok ? '' : ' motivo=' + validacao.motivo));
+    if (!validacao.ok) {
+        const erro = new Error('A Shopee gerou link que nao pousa no anuncio exato (' +
+            validacao.motivo + '); link nao registrado nem utilizavel.');
+        erro.codigo = 'SHOPEE_LINK_INVALIDO';
+        erro.etapa = 'link_curto';
+        erro.motivo = validacao.motivo;
+        erro.httpStatus = resultado.httpStatus;
+        throw erro;
+    }
 
-    return { httpStatus: resultado.httpStatus, dados: link };
+    return { httpStatus: resultado.httpStatus, dados: link, origem: origem.url };
 }
 
 async function buscarLojasShopee({ credenciais = null, keyword = '', page = 1, limit = 10, sortType = 1 } = {}) {
@@ -382,7 +422,12 @@ async function testarCredenciaisShopee(credenciais) {
     const erroBusca = erroDaRespostaShopee(busca, 'autenticacao');
     if (erroBusca) throw erroBusca;
     const nodes = busca && busca.dados && busca.dados.data && busca.dados.data.productOfferV2 ? busca.dados.data.productOfferV2.nodes || [] : [];
-    const url = nodes[0] && (nodes[0].offerLink || nodes[0].productLink) ? nodes[0].offerLink || nodes[0].productLink : "https://shopee.com.br";
+    // Nunca encurtar o offerLink (curto de afiliado -> error_page):
+    // productLink do anuncio, canonica shop/item, ou pagina inicial.
+    const no = nodes[0] || {};
+    const canonica = require('./envioSeguro')
+      .urlProdutoShopeeCanonica(no.shopId, no.itemId);
+    const url = no.productLink || canonica || "https://shopee.com.br";
     const curto = await gerarLinkCurtoShopee(url, [], credenciais);
     const link = curto && curto.dados && curto.dados.shortLink ? curto.dados.shortLink : "";
     if (!link) {

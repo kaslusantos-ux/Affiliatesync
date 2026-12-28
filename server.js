@@ -820,6 +820,12 @@ app.post('/api/shopee/encurtar', async (req, res) => {
     if ((itemCliente && String(itemCliente) !== identidade.itemId) || (shopCliente && String(shopCliente) !== identidade.shopId)) {
       return res.status(400).json({ erro: 'identidade_divergente', mensagem: 'Identidade informada diverge do anuncio da URL de origem; link nao gerado.' });
     }
+    // Origem de geracao/proposta e sempre a URL canonica limpa do
+    // anuncio exato: curto colado, offerLink, finalUrl rastreado ou
+    // wrapper universal-link geravam link que pousava em error_page.
+    originUrl = require('./envioSeguro')
+      .urlProdutoShopeeCanonica(identidade.shopId, identidade.itemId) ||
+      originUrl;
     // Link ja registrado para esta conta/anuncio e imutavel:
     // reutiliza o mesmo codigo (Gerador = fila = aprovacao = payload).
     const linkExistente = linkRegistradoConta || String((req.body && (req.body.linkExistente ||
@@ -834,7 +840,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
         { linkAfiliado: linkExistente, itemId: identidade.itemId,
           shopId: identidade.shopId, titularidadeRegistrada: true }));
     }
-    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais);
+    const resultado = await shopeeApi.gerarLinkCurtoShopee(originUrl, ["affiliatesync", "whatsapp"], (await credenciaisShopee(req)).credenciais, { identidade });
     if (resultado.httpStatus < 200 || resultado.httpStatus >= 300) {
       return responderErroDadosShopee(res, resultado);
     }

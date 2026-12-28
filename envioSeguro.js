@@ -162,11 +162,14 @@ function idsDoAlvoPedido(alvo) {
   try { s = decodeURIComponent(s); } catch (e) {}
   const catalogo = ((s.match(/\/(?:p|up)\/(MLBU?\d{6,})/i) || [])[1] || '')
     .toUpperCase() || null;
-  const m = s.match(/pdp_filters=[^&#\s]*item_id[:=](MLB\d{6,})/i) ||
-    s.match(/[?&#]wid=(MLB\d{6,})/i) ||
-    s.match(/[?&#]item_id=(MLB\d{6,})/i) ||
+  // item_id/wid tambem numericos (sem prefixo MLB): o parametro
+  // explicito identifica o item; numero solto no caminho, nao.
+  const m = s.match(/pdp_filters=[^&#\s]*item_id[:=](MLB\d{6,}|\d{6,})/i) ||
+    s.match(/[?&#]wid=(MLB\d{6,}|\d{6,})/i) ||
+    s.match(/[?&#]item_id=(MLB\d{6,}|\d{6,})/i) ||
     s.match(/\/(MLB)-?(\d{6,})(?:[-/?#]|$)/i);
-  let item = m ? (m[2] ? 'MLB' + m[2] : m[1]).toUpperCase() : null;
+  let item = m ? (m[2] ? 'MLB' + m[2]
+    : (/^MLB/i.test(m[1]) ? m[1] : 'MLB' + m[1])).toUpperCase() : null;
   if (item && item === catalogo) item = null;
   return { itemId: item, catalogoId: catalogo };
 }
@@ -405,6 +408,119 @@ function identidadeShopeeDaUrl(url) {
   return null;
 }
 
+// Geracao de link Shopee (error_page): generateShortLink NUNCA recebe
+// link curto de afiliado (s.shopee/shp.ee/offerLink — encurtar o curto
+// gera destino que a Shopee resolve para error_page), nem URL com
+// rastreio de outra conta (utm_source=an_*, uls_trackid, sp_atk vindos
+// do finalUrl do resolver), nem wrapper universal-link/opaanlp. Com
+// identidade shop/item comprovada, a origem e sempre a URL canonica
+// limpa do anuncio; sem identidade, so pagina Shopee sem rastreio.
+function urlProdutoShopeeCanonica(shopId, itemId) {
+  if (!/^\d+$/.test(String(shopId || '')) ||
+      !/^\d+$/.test(String(itemId || ''))) return null;
+  return 'https://shopee.com.br/product/' + String(shopId) + '/' +
+    String(itemId);
+}
+// Identidade direta ou desembrulhada de origin_link/next/link/url,
+// somente destinos da allowlist Shopee (an_redir, verify, error_page
+// com next exato). Sem identidade exata, null — nunca semelhante.
+function identidadeShopeeDesembrulhada(url, nivel) {
+  const direta = identidadeShopeeDaUrl(url);
+  if (direta) return direta;
+  if ((nivel || 0) >= 3) return null;
+  let u;
+  try { u = new URL(String(url || '')); } catch (e) { return null; }
+  if (!hostResolucaoAutorizado(u.hostname) ||
+      !/(^|\.)shopee\.com(\.br)?$/i.test(u.hostname) &&
+      !hostShopeeCurto(u.hostname)) return null;
+  for (const chave of ['origin_link', 'next', 'link', 'url',
+      'fallback_url', 'af_web_dp', 'deep_link']) {
+    const valor = u.searchParams.get(chave);
+    if (!valor) continue;
+    const deep = destinoDeepShopee(valor);
+    if (deep && deep.identidade) return deep.identidade;
+    let destino = null;
+    try {
+      destino = urlResolucaoAutorizada(new URL(
+        deep && deep.url ? deep.url : valor, u.href).href);
+    } catch (e) { destino = null; }
+    if (!destino) continue;
+    const identidade = identidadeShopeeDesembrulhada(
+      destino.href, (nivel || 0) + 1);
+    if (identidade) return identidade;
+  }
+  return null;
+}
+function mesmaIdentidadeShopee(a, b) {
+  return Boolean(a && b && String(a.shopId) === String(b.shopId) &&
+    String(a.itemId) === String(b.itemId));
+}
+// Origem segura para generateShortLink ou motivo de bloqueio.
+// identidadeEsperada (comprovada pelo servidor) divergente bloqueia.
+function origemGeracaoShopee(originUrl, identidadeEsperada) {
+  const u = urlResolucaoAutorizada(originUrl);
+  if (!u || !(/(^|\.)shopee\.com(\.br)?$/i.test(u.hostname) ||
+      hostShopeeCurto(u.hostname))) {
+    return { ok: false, motivo: 'host_nao_autorizado' };
+  }
+  const identidade = identidadeShopeeDesembrulhada(u.href);
+  if (identidadeEsperada && identidade &&
+      !mesmaIdentidadeShopee(identidade, identidadeEsperada)) {
+    return { ok: false, motivo: 'identidade_divergente' };
+  }
+  const identidadeFinal = identidade || identidadeEsperada || null;
+  if (identidadeFinal) {
+    const canonica = urlProdutoShopeeCanonica(
+      identidadeFinal.shopId, identidadeFinal.itemId);
+    if (!canonica) return { ok: false, motivo: 'identidade_invalida' };
+    return { ok: true, url: canonica, identidade: {
+      shopId: String(identidadeFinal.shopId),
+      itemId: String(identidadeFinal.itemId) }, forma: 'canonica' };
+  }
+  if (hostShopeeCurto(u.hostname)) {
+    // Curto sem identidade desembrulhavel: encurtar de novo e a causa
+    // do error_page; gerar so a partir do anuncio exato comprovado.
+    return { ok: false, motivo: 'origem_curta_sem_identidade' };
+  }
+  if (/\/error_page(?:[/?#]|$)/i.test(u.pathname)) {
+    return { ok: false, motivo: 'origem_error_page' };
+  }
+  const limpa = new URL(u.href);
+  for (const chave of Array.from(limpa.searchParams.keys())) {
+    if (/^(utm_|uls_trackid$|sp_atk$|affiliate_id$|sub_id$)/i.test(chave)) {
+      limpa.searchParams.delete(chave);
+    }
+  }
+  limpa.hash = '';
+  return { ok: true, url: limpa.href, identidade: null, forma: 'pagina' };
+}
+// Link recem-gerado so e utilizavel/registravel se o shortLink e de
+// host curto Shopee e o longLink pousa no anuncio exato esperado
+// (nunca error_page, nunca outro anuncio). Sem identidade esperada
+// (pagina generica), longLink Shopee sem error_page basta.
+function validarLinkGeradoShopee(shortLink, longLink, identidadeEsperada) {
+  const curto = urlSegura(shortLink);
+  if (!curto || !hostShopeeCurto(curto.hostname) ||
+      /\/error_page(?:[/?#]|$)/i.test(curto.pathname)) {
+    return { ok: false, motivo: 'shortlink_host_invalido' };
+  }
+  const longo = urlResolucaoAutorizada(longLink);
+  if (!longo || !(/(^|\.)shopee\.com(\.br)?$/i.test(longo.hostname) ||
+      hostShopeeCurto(longo.hostname))) {
+    return { ok: false, motivo: 'longlink_host_invalido' };
+  }
+  if (/\/error_page(?:[/?#]|$)/i.test(longo.pathname)) {
+    return { ok: false, motivo: 'longlink_error_page' };
+  }
+  if (identidadeEsperada) {
+    const identidadeLongo = identidadeShopeeDesembrulhada(longo.href);
+    if (!mesmaIdentidadeShopee(identidadeLongo, identidadeEsperada)) {
+      return { ok: false, motivo: 'longlink_identidade_divergente' };
+    }
+  }
+  return { ok: true, motivo: null };
+}
+
 // Resolucao de link colado (busca por link): allowlist por dominio
 // registravel legitimo + subdominios, validada hop a hop ANTES de
 // buscar. Host com ponto final e o mesmo host; hop http em host
@@ -575,8 +691,23 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       atual = prox.href;
       visitadas.push(atual);
       if (/\/error_page(?:[/?#]|$)/i.test(new URL(atual).pathname)) {
-        throw erroCodigo('link_shopee_expirado',
-          'Este link curto da Shopee expirou ou foi desativado pela Shopee (error_page). Gere um novo link pelo Garimpo da sua conta; nenhum semelhante foi usado.',
+        // error_page com next/origin_link exato na allowlist ainda
+        // comprova o anuncio (titularidade NAO: link novo e gerado
+        // pela conta a partir da identidade). Sem identidade exata,
+        // o curto e invalido/nao encontrado na Shopee (error_page)
+        // — sem evidencia, nunca classificar como expirado.
+        const idErro = identidadeShopeeDesembrulhada(atual);
+        if (idErro) {
+          return {
+            finalUrl: urlProdutoShopeeCanonica(idErro.shopId, idErro.itemId),
+            urlsVisitadas: visitadas,
+            shopId: idErro.shopId, itemId: idErro.itemId,
+            titularidadeComprovada: false, linkAfiliado: null,
+            fonteIdentidade: 'error-page-next-exato'
+          };
+        }
+        throw erroCodigo('link_shopee_invalido',
+          'Este link curto da Shopee é inválido ou não foi encontrado (error_page). Gere um novo link pelo Garimpo da sua conta; nenhum semelhante foi usado.',
           { status: 422 });
       }
       const identidade = identidadeShopeeDaUrl(atual);
@@ -1212,6 +1343,10 @@ module.exports = {
   canonicalizarJson,
   snapshotsIguais,
   identidadeShopeeDaUrl,
+  urlProdutoShopeeCanonica,
+  identidadeShopeeDesembrulhada,
+  origemGeracaoShopee,
+  validarLinkGeradoShopee,
   hostResolucaoAutorizado,
   hostShopeeCurto,
   urlResolucaoAutorizada,
