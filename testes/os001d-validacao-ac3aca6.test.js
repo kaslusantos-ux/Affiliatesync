@@ -12,7 +12,7 @@ test('413 round-trip: oferta divergente so por carimbo/chaves ainda compacta 62'
  assert.ok(Buffer.byteLength(corpo)<512*1024,Buffer.byteLength(corpo));
  assert.ok(JSON.parse(corpo).fila.every(i=>!('oferta' in i)));
  const html=fs.readFileSync(path.join(__dirname,'..','public/index.html'),'utf8');
- assert.match(html,/fila-usuario\.js\?v=os001d-integral-29/);
+ assert.match(html,/fila-usuario\.js\?v=os001d-integral-30/);
 });
 test('Shopee resolver canonical vence estruturado recomendado',async()=>{
  const html='<link rel="canonical" href="https://shopee.com.br/produto-i.111.222">'+

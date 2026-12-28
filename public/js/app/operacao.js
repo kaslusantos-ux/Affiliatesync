@@ -589,7 +589,7 @@
       }
       return listaMl[0];
     }
-    if (/(^|\.)shopee\.com(\.br)?$/.test(host.toLowerCase()) || /^(shp|shope)\.ee$/.test(host.toLowerCase()) || ['app.appsflyer.com','onelink.me'].indexOf(host.toLowerCase()) >= 0) {
+    if (/(^|\.)shopee\.com(\.br)?$/.test(host.toLowerCase()) || /^([a-z]{2}\.)?(shp|shope)\.ee$/.test(host.toLowerCase()) || host.toLowerCase() === 'app.appsflyer.com' || /(^|\.)onelink\.me$/.test(host.toLowerCase())) {
       var resolvido = await A.api('/api/resolver-link', 'POST', { url: url });
       if (!resolvido.itemId) {
         throw new Error('Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.');

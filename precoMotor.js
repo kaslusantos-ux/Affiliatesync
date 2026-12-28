@@ -74,7 +74,9 @@ function valorMonetario(oferta, camposCentavos, camposReais) {
 }
 function hostDe(url) { try { return new URL(String(url || '')).hostname.toLowerCase(); } catch (e) { return ''; } }
 function ehLinkCurtoConta(url) {
-  return ['s.shopee.com.br', 'shp.ee', 'meli.la'].includes(hostDe(url));
+  const host = hostDe(url);
+  return ['s.shopee.com.br', 'shp.ee', 'meli.la'].includes(host) ||
+    /^[a-z]{2}\.(?:shp|shope)\.ee$/.test(host);
 }
 
 function formatarCentavos(centavos) {
@@ -108,7 +110,8 @@ function marketplaceDaOferta(oferta, link) {
   if (/amazon/.test(bruto)) return 'amazon';
   const host = hostDe(link);
   if (host === 'meli.la' || host === 'mercadolivre.com.br' || host.endsWith('.mercadolivre.com.br')) return 'mercadolivre';
-  if (host === 'shp.ee' || host === 'shopee.com.br' || host.endsWith('.shopee.com.br')) return 'shopee';
+  if (host === 'shp.ee' || /^[a-z]{2}\.(?:shp|shope)\.ee$/.test(host) ||
+      host === 'shopee.com.br' || host.endsWith('.shopee.com.br')) return 'shopee';
   if (host === 'amazon.com.br' || host.endsWith('.amazon.com.br') || host === 'amzn.to' || host === 'a.co') return 'amazon';
   return bruto || null;
 }

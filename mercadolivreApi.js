@@ -2947,13 +2947,12 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             (!catalogoEsperado || !catObs || catObs === catalogoEsperado) &&
             (itemEsperado ? itemObs === itemEsperado
               : catObs === catalogoEsperado);
-          p.diagnosticoTitularidadeDetalhe = [{
-            codigo: confere ? 'redirect_regenerado_confere'
-              : 'redirect_regenerado_sem_item_exato',
-            origemAtestada: confere,
-            origemVerificada: confere ? 'redirect_regenerado_confere' : null,
+          var diagKw = {
+            codigo: 'redirect_regenerado_sem_item_exato',
+            origemAtestada: false, origemVerificada: null,
             redirectDestinoTipo: info.destinoTipo || null,
-            redirectHops: info.hops || 0 }];
+            redirectHops: info.hops || 0 };
+          p.diagnosticoTitularidadeDetalhe = [diagKw];
           if (!confere) continue;
           var evidencia = {
             usuario: usuario, etiqueta: etiqueta,
@@ -2963,17 +2962,41 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             origemVerificada: 'redirect_regenerado_confere',
             verificadoEm: new Date().toISOString(),
             versaoCodigo: 'os001d-cto02' };
-          var salvo = await envioSeguro.registrarLinkGeradoServidor({
-            link: candidato, usuario: usuario, marketplace: 'mercadolivre',
-            itemId: itemObs, catalogoId: catObs, etiqueta: etiqueta,
-            evidencia: evidencia, fonte: 'createLink-conta-autenticada' },
-            opcoes && opcoes.registroOpcoes);
-          var relido = salvo && await envioSeguro.titularidadeLinkDuravel(
-            candidato, usuario, 'mercadolivre',
-            { itemId: itemObs, catalogoId: catObs, etiqueta: etiqueta },
-            opcoes && opcoes.registroOpcoes);
-          if (!relido) continue;
+          /* Card real: permalink so-catalogo (/p/MLB<cat> sem
+             pdp_filters) + item exato em campo do card; redirect
+             resolve so para o item. Evidencia continua so com o
+             observado (item), mas registro/releitura precisam do
+             par esperado do card: sem catalogoEsperado, a
+             correspondencia alvo-catalogo de
+             validarEvidenciaTitularidade rejeitava e o registro
+             nascia sem_comprovacao (0 selecionaveis com diag
+             'confere'). Par esperado nao completa a evidencia. */
+          var catalogoRegistro = catObs || catalogoEsperado || null;
+          var relido = false;
+          try {
+            var salvo = await envioSeguro.registrarLinkGeradoServidor({
+              link: candidato, usuario: usuario, marketplace: 'mercadolivre',
+              itemId: itemObs, catalogoId: catalogoRegistro,
+              etiqueta: etiqueta,
+              evidencia: evidencia, fonte: 'createLink-conta-autenticada' },
+              opcoes && opcoes.registroOpcoes);
+            relido = Boolean(salvo) &&
+              await envioSeguro.titularidadeLinkDuravel(
+                candidato, usuario, 'mercadolivre',
+                { itemId: itemObs, catalogoId: catalogoRegistro,
+                  etiqueta: etiqueta },
+                opcoes && opcoes.registroOpcoes);
+          } catch (e) { relido = false; }
+          if (!relido) {
+            diagKw.codigo = 'redirect_confere_registro_falhou';
+            continue;
+          }
+          diagKw.codigo = 'redirect_regenerado_confere';
+          diagKw.origemAtestada = true;
+          diagKw.origemVerificada = 'redirect_regenerado_confere';
           p.titularidadeComprovada = true;
+          p.prontoParaEnviar = true;
+          delete p.erroLink;
           delete p.motivoTitularidade;
           p.mensagemPreview = formatarOfertaMercadoLivre(p, candidato, null);
         } catch (e) { /* sem prova: continua bloqueado */ }

@@ -148,7 +148,17 @@ function responderErroDadosShopee(res, resultado) {
   const erros = (resultado && resultado.dados && resultado.dados.errors) || [];
   const texto = erros.map((e) => (e && (e.message || e.extensions && e.extensions.code)) || '').join(' ');
   const c = ambienteHomologacao.classificarErroMarketplace('shopee', { message: texto, httpStatus: resultado && resultado.httpStatus });
-  return res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem });
+  // Erro registrado sem resposta bruta/credencial: so classe, HTTP
+  // e codigo tecnico sanitizado da API.
+  const tecnico = String((erros[0] && erros[0].extensions &&
+    erros[0].extensions.code) || '').replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64);
+  console.log('[shopee] erro_dados codigo=' + c.codigo +
+    ' http=' + (Number(resultado && resultado.httpStatus) || 0) +
+    ' tecnico=' + (tecnico || '-') +
+    ' codigoExato=' + ((resultado && resultado.codigoExato) || '-'));
+  return res.status(c.httpStatus).json({ ok: false, codigo: c.codigo,
+    codigoExato: (resultado && resultado.codigoExato) || undefined,
+    erro: c.mensagem });
 }
 
 const tentativasLogin = new Map();
@@ -613,8 +623,15 @@ app.post('/api/resolver-link', async (req, res) => {
     // sem identidade comprovada bloqueia sem produto semelhante.
     const resolvido = await require('./envioSeguro').resolverLinkMarketplace(
       String((req.body && req.body.url) || ''), { usuario: loginAtual(req) });
+    console.log('[resolver-link] ok fonte=' + (resolvido.fonteIdentidade || '-') +
+      ' shopId=' + (resolvido.shopId || '-') + ' itemId=' + (resolvido.itemId || '-'));
     return res.json(Object.assign({}, resolvido, { titulo: '', imagem: '', preco: '' }));
   } catch (e) {
+    // So host colado (sem codigo do link) + codigo do erro.
+    let hostColado = '-';
+    try { hostColado = new URL(String((req.body && req.body.url) || '')).hostname; } catch (_) {}
+    console.log('[resolver-link] falhou codigo=' + (e.codigo || 'resolucao_falhou') +
+      ' host=' + hostColado + ' status=' + (e.status || 400));
     return res.status(e.status || 400).json({
       ok: false, codigo: e.codigo || 'resolucao_falhou', erro: e.message });
   }
@@ -734,6 +751,20 @@ app.get('/api/shopee/buscar', async (req, res) => {
     } catch (e) { console.log('[shopee-buscar] normalizacao falhou codigo=' + (e.codigo || 'erro')); }
     if (nodesFinaisShopee > 0 || tentativaShopee === tentativasShopee.length - 1) break;
     }
+    if (itemId) {
+      // Codigo exato nao se perde entre shopeeApi e a resposta.
+      if (resultado.codigoExato && resultado.dados &&
+          typeof resultado.dados === 'object') {
+        resultado.dados.codigoExato = resultado.codigoExato;
+      }
+      const nodesResp = resultado.dados && resultado.dados.data &&
+        resultado.dados.data.productOfferV2 &&
+        resultado.dados.data.productOfferV2.nodes;
+      console.log('[shopee-buscar] exato itemId=' + itemId +
+        ' shopId=' + (shopId || '-') +
+        ' nodes=' + (Array.isArray(nodesResp) ? nodesResp.length : 0) +
+        ' codigoExato=' + (resultado.codigoExato || '-'));
+    }
     return res.status(resultado.httpStatus).json(resultado.dados);
   } catch (erro) {
     return responderErroShopee(res, erro);
@@ -754,7 +785,8 @@ app.post('/api/shopee/encurtar', async (req, res) => {
   const origemNormalizada = originUrl
     ? require('./envioSeguro').urlResolucaoAutorizada(originUrl) : null;
   if (originUrl && (!origemNormalizada ||
-      !(/(^|\.)shopee\.com(\.br)?$/.test(origemNormalizada.hostname) || /^(shp|shope)\.ee$/.test(origemNormalizada.hostname)))) {
+      !(/(^|\.)shopee\.com(\.br)?$/.test(origemNormalizada.hostname) ||
+        require('./envioSeguro').hostShopeeCurto(origemNormalizada.hostname)))) {
     return res.status(400).json({ erro: 'originUrl fora do dominio autorizado da Shopee.' });
   }
   if (!originUrl) {

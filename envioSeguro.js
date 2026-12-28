@@ -17,6 +17,13 @@ const HOSTS_ML = new Set([
 ]);
 const HOSTS_SHOPEE_CURTO = new Set(['s.shopee.com.br', 'shp.ee', 'shope.ee']);
 const HOSTS_SHOPEE = new Set(['shopee.com.br', 'www.shopee.com.br', 's.shopee.com.br', 'shp.ee', 'shope.ee']);
+// Compartilhamento atual da Shopee usa subdominio de pais no curto
+// (br.shp.ee); so esse formato exato, nunca subdominio arbitrario.
+const RE_HOST_SHOPEE_CURTO_PAIS = /^[a-z]{2}\.(?:shp|shope)\.ee$/;
+function hostShopeeCurto(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
+  return HOSTS_SHOPEE_CURTO.has(h) || RE_HOST_SHOPEE_CURTO_PAIS.test(h);
+}
 const HOSTS_AMAZON = new Set(['amazon.com.br', 'www.amazon.com.br', 'amzn.to', 'a.co']);
 
 function erroCodigo(codigo, mensagem, extra) {
@@ -43,11 +50,12 @@ function urlMlAutorizada(valor) {
 }
 function urlShopeeAutorizada(valor) {
   const u = urlSegura(valor);
-  return Boolean(u && hostAutorizado(u.hostname, HOSTS_SHOPEE, ['.shopee.com.br']));
+  return Boolean(u && (hostAutorizado(u.hostname, HOSTS_SHOPEE, ['.shopee.com.br']) ||
+    hostShopeeCurto(u.hostname)));
 }
 function linkCurtoShopeeValido(valor) {
   const u = urlSegura(valor);
-  return Boolean(u && HOSTS_SHOPEE_CURTO.has(u.hostname.toLowerCase()));
+  return Boolean(u && hostShopeeCurto(u.hostname));
 }
 function linkMlValido(valor) { return urlMlAutorizada(valor); }
 function urlMarketplaceAutorizada(valor, marketplace) {
@@ -409,7 +417,11 @@ const DOMINIOS_RESOLUCAO = [
 function hostResolucaoAutorizado(hostname) {
   const h = String(hostname || '').toLowerCase().replace(/\.$/, '');
   const exatos = new Set(['shp.ee', 'shope.ee', 'meli.la', 'app.appsflyer.com', 'onelink.me']);
-  if (exatos.has(h)) return true;
+  if (exatos.has(h) || hostShopeeCurto(h)) return true;
+  // OneLink (AppsFlyer) usa subdominio da marca (<marca>.onelink.me);
+  // o destino de cada hop continua validado antes de buscar e a
+  // identidade precisa pousar no anuncio Shopee exato.
+  if (/^[a-z0-9-]+\.onelink\.me$/.test(h)) return true;
   return DOMINIOS_RESOLUCAO.some((d) => !exatos.has(d) &&
     (h === d || h.endsWith('.' + d)));
 }
@@ -425,15 +437,41 @@ function urlResolucaoAutorizada(valor) {
   u.protocol = 'https:';
   return u;
 }
-function identidadeDaPagina(html) {
+// Deep link shopee:// ou intent://: identidade direta do anuncio ou
+// fallback_url/browser_fallback_url em host autorizado (o intent sem
+// identidade caia em dominio_nao_permitido mesmo com fallback exato).
+function destinoDeepShopee(bruto) {
+  const texto = String(bruto || '');
+  if (!/^(?:shopee|intent):\/\//i.test(texto)) return null;
+  const identidade = identidadeShopeeDaUrl(
+    'https://shopee.com.br/' + texto.replace(/^(?:shopee|intent):\/\//i, '')
+      .replace(/^.*?(?:shopee\.com\.br\/|product\/)/i, 'product/'));
+  if (identidade) return { identidade };
+  const m = texto.match(/(?:S\.browser_fallback_url|fallback_url)=([^;&\s]+)/i);
+  if (m) {
+    try {
+      const fb = urlResolucaoAutorizada(decodeURIComponent(m[1]));
+      if (fb) return { url: fb.href, identidade: identidadeShopeeDaUrl(fb.href) };
+    } catch (e) { /* fallback invalido nao prova nada */ }
+  }
+  return {};
+}
+function identidadeDaPagina(html, baseUrl) {
   // Somente canonical/og:url da propria pagina; nunca o primeiro
   // -i.<shop>.<item> do HTML (poderia ser produto semelhante).
+  // Canonical relativo resolve contra a pagina buscada e o host
+  // precisa ser Shopee: canonical de outro dominio nao prova.
   const texto = String(html || '');
   const m = texto.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)["']/i) ||
     texto.match(/<link[^>]+href=["']([^"']+)["'][^>]+rel=["']canonical["']/i) ||
     texto.match(/property=["']og:url["'][^>]*content=["']([^"']+)["']/i) ||
     texto.match(/content=["']([^"']+)["'][^>]*property=["']og:url["']/i);
-  return m ? identidadeShopeeDaUrl(m[1].replace(/&amp;/g, '&')) : null;
+  if (!m) return null;
+  try {
+    const u = new URL(m[1].replace(/&amp;/g, '&'), baseUrl || undefined);
+    if (!/(^|\.)shopee\.com(\.br)?$/i.test(u.hostname)) return null;
+    return identidadeShopeeDaUrl(u.href);
+  } catch (e) { return null; }
 }
 // Resolve link Shopee/ML colado ate a identidade exata shop/item.
 // Link curto gerado pela propria conta (registro de titularidade do
@@ -512,13 +550,21 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
           'Redirecionamento inválido deste link; busca bloqueada.',
           { status: 400 });
       }
-      if (/^(?:shopee|intent):\/\//i.test(destino)) {
-        const idDeep = identidadeShopeeDaUrl(
-          'https://shopee.com.br/' + destino.replace(/^(?:shopee|intent):\/\//i, '').replace(/^.*?(?:shopee\.com\.br\/|product\/)/i, 'product/'));
-        if (idDeep) return { finalUrl: atual, urlsVisitadas: visitadas,
-          shopId: idDeep.shopId, itemId: idDeep.itemId,
+      const deep = destinoDeepShopee(destino);
+      if (deep) {
+        if (deep.identidade) return { finalUrl: deep.url || atual,
+          urlsVisitadas: visitadas,
+          shopId: deep.identidade.shopId, itemId: deep.identidade.itemId,
           titularidadeComprovada: false, linkAfiliado: null,
           fonteIdentidade: 'deep-link-shopee' };
+        if (deep.url && !visitadas.includes(deep.url)) {
+          atual = deep.url;
+          visitadas.push(atual);
+          continue;
+        }
+        throw erroCodigo('identidade_nao_comprovada',
+          'Não consegui comprovar o anúncio exato deste link da Shopee. Nada foi preenchido manualmente ou com semelhante.',
+          { status: 422 });
       }
       const prox = urlResolucaoAutorizada(proxBruta.href);
       if (!prox) {
@@ -544,8 +590,62 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       }
       continue;
     }
-    if (status >= 200 && status < 300 && resp && resp.text) {
+    // Pagina de erro/verify (403 etc.) tambem carrega canonical/next
+    // do anuncio exato; ler o corpo nao flexibiliza a identidade.
+    if (resp && resp.text) {
       try { html = String(await resp.text()).slice(0, 400000); } catch (e) {}
+    }
+    if (status >= 200 && status < 300 && html) {
+      const idPagina = identidadeDaPagina(html, atual);
+      if (idPagina) {
+        return {
+          finalUrl: atual, urlsVisitadas: visitadas,
+          shopId: idPagina.shopId, itemId: idPagina.itemId,
+          titularidadeComprovada: false, linkAfiliado: null,
+          fonteIdentidade: 'canonical-pagina'
+        };
+      }
+      // Meta-refresh para outro curto legitimo sem identidade:
+      // seguir o hop (validado) em vez de desistir. window.location
+      // de bundle nao desvia da pagina (so vale com identidade, no
+      // pos-loop).
+      const mRefreshHop = html.match(
+        /http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"']+)/i);
+      if (mRefreshHop) {
+        const brutoRefresh = (mRefreshHop[1] || '')
+          .replace(/&amp;/g, '&').trim();
+        const deepRefresh = destinoDeepShopee(brutoRefresh);
+        if (deepRefresh && deepRefresh.identidade) {
+          return {
+            finalUrl: deepRefresh.url || atual, urlsVisitadas: visitadas,
+            shopId: deepRefresh.identidade.shopId,
+            itemId: deepRefresh.identidade.itemId,
+            titularidadeComprovada: false, linkAfiliado: null,
+            fonteIdentidade: 'meta-refresh-pagina'
+          };
+        }
+        let destinoRefresh = null;
+        try {
+          destinoRefresh = urlResolucaoAutorizada(
+            new URL(deepRefresh && deepRefresh.url ? deepRefresh.url
+              : brutoRefresh, atual).href);
+        } catch (e) { destinoRefresh = null; }
+        if (destinoRefresh && !visitadas.includes(destinoRefresh.href)) {
+          const idRefresh = identidadeShopeeDaUrl(destinoRefresh.href);
+          if (idRefresh) {
+            return {
+              finalUrl: destinoRefresh.href, urlsVisitadas: visitadas,
+              shopId: idRefresh.shopId, itemId: idRefresh.itemId,
+              titularidadeComprovada: false, linkAfiliado: null,
+              fonteIdentidade: 'meta-refresh-pagina'
+            };
+          }
+          atual = destinoRefresh.href;
+          visitadas.push(atual);
+          html = '';
+          continue;
+        }
+      }
     }
     break;
   }
@@ -586,9 +686,14 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
           const v = params.get(k);
           if (!v) return;
           try {
-            const bruto = /^shopee:\/\//i.test(v)
-              ? 'https://shopee.com.br/' + v.replace(/^shopee:\/\//i, '')
-              : v;
+            const deepParam = destinoDeepShopee(v);
+            if (deepParam && deepParam.identidade) {
+              fila.push('https://shopee.com.br/product/' +
+                deepParam.identidade.shopId + '/' +
+                deepParam.identidade.itemId);
+              return;
+            }
+            const bruto = deepParam && deepParam.url ? deepParam.url : v;
             const destino = urlResolucaoAutorizada(
               new URL(bruto, atualUrl).href);
             if (destino) fila.push(destino.href);
@@ -600,8 +705,24 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
   const mRefresh = String(html || '').match(
     /(?:http-equiv=["']refresh["'][^>]*content=["'][^"']*url=([^"']+)|window\.location(?:\.href)?\s*=\s*["']([^"']+))/i);
   if (mRefresh) {
-    const destinoRefresh = urlResolucaoAutorizada(
-      new URL((mRefresh[1] || mRefresh[2] || '').replace(/&amp;/g, '&'), atual).href);
+    const brutoRefresh = (mRefresh[1] || mRefresh[2] || '')
+      .replace(/&amp;/g, '&').trim();
+    const deepRefresh = destinoDeepShopee(brutoRefresh);
+    if (deepRefresh && deepRefresh.identidade) {
+      return {
+        finalUrl: deepRefresh.url || atual, urlsVisitadas: visitadas,
+        shopId: deepRefresh.identidade.shopId,
+        itemId: deepRefresh.identidade.itemId,
+        titularidadeComprovada: false, linkAfiliado: null,
+        fonteIdentidade: 'meta-refresh-pagina'
+      };
+    }
+    let destinoRefresh = null;
+    try {
+      destinoRefresh = urlResolucaoAutorizada(new URL(
+        deepRefresh && deepRefresh.url ? deepRefresh.url : brutoRefresh,
+        atual).href);
+    } catch (e) { destinoRefresh = null; }
     const idRefresh = destinoRefresh &&
       identidadeShopeeDaUrl(destinoRefresh.href);
     if (idRefresh) {
@@ -613,7 +734,7 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
       };
     }
   }
-  const identidadePagina = identidadeDaPagina(html);
+  const identidadePagina = identidadeDaPagina(html, atual);
   if (identidadePagina) {
     return {
       finalUrl: atual, urlsVisitadas: visitadas,
@@ -1092,6 +1213,7 @@ module.exports = {
   snapshotsIguais,
   identidadeShopeeDaUrl,
   hostResolucaoAutorizado,
+  hostShopeeCurto,
   urlResolucaoAutorizada,
   resolverLinkMarketplace,
   titularidadeLinkComprovada,
