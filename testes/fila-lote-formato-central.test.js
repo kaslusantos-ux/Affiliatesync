@@ -13,8 +13,8 @@ const FONE = 'https://meli.la/1CqM2Hn';
 function conferirFone(texto) {
   assert.match(texto, /^\*Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo\*/);
   assert.doesNotMatch(texto, /Roxo - R\$/);
-  assert.match(texto, /~De R\$ 169,00~\nPor R\$ 67,60/);
-  assert.equal((texto.match(/Por R\$/g) || []).length, 1);
+  assert.match(texto, /~De R\$ 169,00~\n\nPor \*R\$ 67,60\*/);
+  assert.equal((texto.match(/Por \*R\$/g) || []).length, 1);
   assert.equal((texto.match(/R\$/g) || []).length, 2);
   assert.ok(texto.includes(FONE));
   assert.match(texto, new RegExp('_' + URGENCIA.replace(/!/g, '!') + '_$'));
@@ -24,7 +24,7 @@ test('fila lote (mensagemPronta): titulo sem preco, De real do fone, Por uma vez
   const p = wa.montarPayloadOferta({
     titulo: 'Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo - R$ 67,60',
     preco: 67.6,
-    precoAntigo: 169,
+    precoAntigo: 169, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card',
     link: FONE,
     imagem: 'https://http2.mlstatic.com/D_NQ_NP_fone.jpg',
     mensagemPronta: 'Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo - R$ 67,60\n\nPor R$ 67,60!\n\n' + FONE + '\n\n' + URGENCIA,
@@ -37,7 +37,7 @@ test('fila lote (msg/mensagemPreview): mesmo formato central do Gerador', () => 
   const p = wa.montarPayloadOferta({
     titulo: 'Fone de Ouvido Bluetooth Inova Clip-ear com Microfone e IPX5 Roxo',
     preco: 67.6,
-    precoOriginal: 169,
+    precoOriginal: 169, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card',
     linkAfiliado: FONE,
     imagem: 'https://http2.mlstatic.com/D_NQ_NP_fone.jpg',
     msg: base,
@@ -50,13 +50,13 @@ test('fila lote Shopee: titulo sem preco e Por uma vez', () => {
   const p = wa.montarPayloadOferta({
     titulo: 'Kit Panos de Copa',
     preco: 39.9,
-    precoAntigo: 79.9,
+    precoAntigo: 79.9, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card',
     link: 'https://s.shopee.com.br/abc123',
     imagem: 'https://down-br.img.susercontent.com/file/panos.jpg',
     mensagemPronta: 'Kit Panos de Copa - R$ 39,90\nPor R$ 39,90!\nhttps://s.shopee.com.br/abc123\n' + URGENCIA,
   }, { textoPuro: true });
   const t = p.text || p.caption || '';
   assert.doesNotMatch(t, /Copa - R\$/);
-  assert.equal((t.match(/Por R\$/g) || []).length, 1);
-  assert.match(t, /Por R\$ 39,90/);
+  assert.equal((t.match(/Por \*R\$/g) || []).length, 1);
+  assert.match(t, /Por \*R\$ 39,90\*/);
 });

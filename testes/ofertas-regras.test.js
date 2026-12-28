@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const R = require('../public/js/ofertas-regras.js');
+const R = require('../ofertasRegras.js');
 
 const oferta = { id: 'p1', produto: 'Fone X', preco: 80, precoCheio: 100, link: 'https://exemplo.test/p1', loja: 'Loja A', lojaOficial: true, cupom: 'OFICIAL10', cupomOficialRegistrado: true };
 const tpl = '{produto}\nDe: {precoCheio}\nPor: {precoComDesconto} ({desconto})\nCupom: {cupom}\nLoja: {lojaOficial}\n{link}';

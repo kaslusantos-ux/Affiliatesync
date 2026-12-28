@@ -1,6 +1,15 @@
 (function (global) {
   "use strict";
   var CHAVE = "affiliatesyncProdutosEnviadosV1";
+  var usuarioAtual = "";
+  function definirUsuario(usuario) {
+    usuarioAtual = String(usuario || "").trim().toLowerCase();
+  }
+  function chavePara(storage) {
+    if (storage) return CHAVE;
+    return usuarioAtual
+      ? CHAVE + ":" + encodeURIComponent(usuarioAtual) : null;
+  }
   function texto(v) { return String(v == null ? "" : v).trim(); }
   function urlProduto(p) { p = p || {}; return texto(p.offerLink || p.productLink || p.url || p.link); }
   function chaveProduto(p) {
@@ -29,8 +38,10 @@
     };
   }
   function ler(storage) {
+    var chave = chavePara(storage);
+    if (!chave) return [];
     try {
-      var bruto = (storage || global.localStorage).getItem(CHAVE);
+      var bruto = (storage || global.localStorage).getItem(chave);
       var lista = bruto ? JSON.parse(bruto) : [];
       return Array.isArray(lista) ? lista.filter(function (p) { return chaveProduto(p); }) : [];
     } catch (e) { return []; }
@@ -44,7 +55,10 @@
     });
     var lista = Object.keys(mapa).map(function (k) { return mapa[k]; });
     lista.sort(function (a, b) { return String(b.enviadoEm).localeCompare(String(a.enviadoEm)); });
-    try { (storage || global.localStorage).setItem(CHAVE, JSON.stringify(lista.slice(0, 1000))); } catch (e) {}
+    var chave = chavePara(storage);
+    if (chave) {
+      try { (storage || global.localStorage).setItem(chave, JSON.stringify(lista.slice(0, 1000))); } catch (e) {}
+    }
     return lista;
   }
   function filtrarNovos(produtos, enviados) {
@@ -58,7 +72,7 @@
     });
     return { novos: novos, pulados: pulados };
   }
-  var api = { CHAVE: CHAVE, chaveProduto: chaveProduto, normalizar: normalizar, ler: ler, marcarEnviados: marcarEnviados, filtrarNovos: filtrarNovos };
+  var api = { CHAVE: CHAVE, definirUsuario: definirUsuario, chaveProduto: chaveProduto, normalizar: normalizar, ler: ler, marcarEnviados: marcarEnviados, filtrarNovos: filtrarNovos };
   global.GarimpoEnviados = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

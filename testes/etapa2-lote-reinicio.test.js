@@ -78,8 +78,8 @@ function criarBancoFalso() {
   assert.strictEqual(banco.itens["oferta-1"].status, "enviada");
   assert.strictEqual(banco.itens["oferta-2"].status, "enviando");
   assert.strictEqual(banco.itens["oferta-3"].status, "pendente");
-  assert.strictEqual(banco.contador["2026-12-15"], 2);
-  console.log("antes do reinicio:", JSON.stringify(Object.values(banco.itens).map((i) => i.id + "=" + i.status)), "contador=2");
+  assert.strictEqual(banco.contador["2026-12-15"], 1); // contador so apos transporte confirmado/duvidoso
+  console.log("antes do reinicio:", JSON.stringify(Object.values(banco.itens).map((i) => i.id + "=" + i.status)), "contador=1");
 
   // Reinicio: novo repositorio sobre o mesmo banco, como um processo novo.
   const repo2 = criarRepositorioSupabase({ env, fetch: fetchFalso });
@@ -96,8 +96,8 @@ function criarBancoFalso() {
   assert.strictEqual(saida.resultados[1].status, "duvidosa");
   assert.strictEqual(saida.resultados[1].pulada, true);
   assert.strictEqual(saida.resultados[2].status, "enviada");
-  assert.strictEqual(saida.contadorDiario, 3);
-  assert.strictEqual(await repo2.contador("2026-12-15"), 3);
+  assert.strictEqual(saida.contadorDiario, 2);
+  assert.strictEqual(await repo2.contador("2026-12-15"), 2);
   console.log("depois do reinicio:", JSON.stringify(saida.resultados), "contador=3");
   console.log("OK etapa2-lote-reinicio: sem reenvio apos reinicio");
 })().catch((erro) => { console.error(erro); process.exit(1); });

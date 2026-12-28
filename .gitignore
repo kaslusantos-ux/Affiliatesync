@@ -4,3 +4,6 @@ node_modules/
 .whatsapp-auto/
 backups/
 contas-shopee.local.json
+.link-origem-registro.json
+.whatsapp-usuario-estado.json
+whatsapp-usuario-estado.json

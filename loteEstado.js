@@ -134,6 +134,20 @@ function criarRepositorioSupabase(opcoes) {
 
 // Processa o lote contra um repositorio (Supabase ou fake de teste).
 // enviar(item) e o unico ponto que fala com o WhatsApp; nos testes e falso.
+//
+// Ciclo unico de reserva/processamento (OS-001C fechamento): cada item
+// tem exatamente um desfecho terminal e o item do lote e a reserva de
+// idempotencia terminam no mesmo estado:
+//   reivindicado (pendente -> enviando) ANTES de autorizar, para nenhuma
+//   reserva nascer orfa se a reivindicacao falhar;
+//   bloqueado na autorizacao  -> item pendente, reserva cancelada;
+//   falha antes do transporte -> item pendente, reserva cancelada;
+//   falha no transporte       -> item duvidosa, reserva duvidosa;
+//   sucesso                   -> item enviada, reserva enviada.
+// O contador diario so incrementa quando o transporte foi acionado
+// (sucesso ou duvidosa); bloqueado/falha previa nao consome limite.
+// opcoes.aoTerminarItem(item, desfecho) finaliza a reserva e devolve
+// { estadoReserva } ou { aviso } sem mascarar o desfecho do item.
 async function processarLote(opcoes) {
   const repo = opcoes.repositorio;
   const dia = opcoes.dia || diaSaoPaulo();
@@ -142,53 +156,194 @@ async function processarLote(opcoes) {
   const aguardar = opcoes.aguardar || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const existentes = await repo.garantirItens(opcoes.itens);
   const statusPorId = {};
-  const donoPorId = {}; existentes.forEach((linha) => { statusPorId[linha.id] = linha.status; donoPorId[linha.id] = linha.usuario || (linha.oferta && linha.oferta._usuario) || null; });
+  const donoPorId = {};
+  existentes.forEach((linha) => {
+    statusPorId[linha.id] = linha.status;
+    donoPorId[linha.id] = linha.usuario || (linha.oferta && linha.oferta._usuario) || null;
+  });
   let contador = simulacao ? 0 : await repo.contador(dia);
   const resultados = [];
+  let parado = null; // 'pausado' | 'cancelado' apos pausa/cancelamento
+  async function estadoParada() {
+    if (parado) return parado;
+    if (!opcoes.deveParar) return null;
+    const v = await opcoes.deveParar();
+    if (v === 'cancelado' || v === 'cancelar') return 'cancelado';
+    if (v) return 'pausado';
+    return null;
+  }
+  function idMensagemDe(payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const bruto = payload.mensagemId || payload.messageId ||
+      (payload.key && payload.key.id) || payload.id || null;
+    return bruto ? String(bruto) : null;
+  }
+
+  async function terminar(item, resultado) {
+    if (opcoes.aoTerminarItem) {
+      try {
+        const fim = await opcoes.aoTerminarItem(item, resultado);
+        if (fim && fim.estadoReserva) resultado.estadoReserva = fim.estadoReserva;
+        if (fim && fim.aviso) resultado.aviso = fim.aviso;
+      } catch (e) {
+        resultado.aviso = 'auditoria_pendente';
+      }
+    }
+    resultados.push(resultado);
+    if (opcoes.registrar) {
+      try { await opcoes.registrar(item, resultado.status); } catch (e) {}
+    }
+    return resultado;
+  }
+
   for (let i = 0; i < opcoes.itens.length; i++) {
     const item = opcoes.itens[i];
     const anterior = statusPorId[item.id];
-    const donoAnterior = donoPorId[item.id]; const donoAtual = item.oferta && item.oferta._usuario; if (donoAnterior && donoAtual && donoAnterior !== donoAtual && anterior !== "enviada") { resultados.push({ id: item.id, status: "duvidosa", pulada: true, motivo: "item de outro usuario" }); continue; } if (anterior === "enviada" || anterior === "enviando" || anterior === "duvidosa") {
-      resultados.push({ id: item.id, status: anterior, pulada: true, motivo: "ja consta como " + anterior });
+    const donoAnterior = donoPorId[item.id];
+    const donoAtual = item.oferta && item.oferta._usuario;
+    if (donoAnterior && donoAtual && donoAnterior !== donoAtual && anterior !== "enviada") {
+      await terminar(item, { id: item.id, status: "duvidosa", pulada: true,
+        codigo: "isolamento_usuario", motivo: "item de outro usuario" });
+      continue;
+    }
+    if (anterior === "enviada" || anterior === "enviando" || anterior === "duvidosa") {
+      await terminar(item, { id: item.id, status: anterior, pulada: true,
+        codigo: anterior === "duvidosa" ? "envio_duvidoso" : "duplicado",
+        motivo: "ja consta como " + anterior + " para esta aprovacao/destino" });
       continue;
     }
     if (!simulacao && limite > 0 && contador >= limite) {
-      resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "limite diario atingido" });
+      await terminar(item, { id: item.id, status: "pendente", pulada: true,
+        codigo: "limite_diario", motivo: "limite diario atingido" });
       continue;
     }
-    if (opcoes.deveParar && opcoes.deveParar()) {
-      resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "pausado" });
+    const paradaAntes = await estadoParada();
+    if (paradaAntes) {
+      parado = paradaAntes;
+      await terminar(item, { id: item.id,
+        status: paradaAntes === 'cancelado' ? 'cancelado' : 'pendente',
+        pulada: true, codigo: paradaAntes, motivo: paradaAntes });
       continue;
     }
-    let verificacao = null; if (opcoes.antesDeEnviar) {
-      verificacao = await opcoes.antesDeEnviar(item); const pode = verificacao === true || Boolean(verificacao && verificacao.ok);
+    // Reivindica antes de autorizar: a reserva de idempotencia (criada
+    // na autorizacao) nunca fica orfa por falha de reivindicacao.
+    const reivindicado = await repo.reivindicar(item.id);
+    if (!reivindicado) {
+      await terminar(item, { id: item.id, status: "duvidosa", pulada: true,
+        codigo: "nao_reivindicado",
+        motivo: "outro processamento reivindicou este item; nao repetir sem reconciliar" });
+      continue;
+    }
+    let verificacao = null;
+    if (opcoes.antesDeEnviar) {
+      try {
+        verificacao = await opcoes.antesDeEnviar(item);
+      } catch (erro) {
+        await repo.atualizarItem(item.id, "pendente", "falha na autorizacao: " + String((erro && erro.message) || erro));
+        await terminar(item, { id: item.id, status: "erro", pulada: true,
+          codigo: (erro && erro.codigo) || "autorizacao_falhou",
+          motivo: String((erro && erro.message) || erro) });
+        continue;
+      }
+      const pode = verificacao === true || Boolean(verificacao && verificacao.ok === true);
       if (!pode) {
-        resultados.push({ id: item.id, status: "pendente", pulada: true, motivo: "preco_nao_confirmado", motivoDetalhe: (verificacao && verificacao.motivo) || "Preço não confirmado na Shopee agora; oferta não enviada para não anunciar preço desatualizado.", codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
+        await repo.atualizarItem(item.id, "pendente",
+          (verificacao && (verificacao.motivoDetalhe || verificacao.motivo)) || "bloqueado na autorizacao");
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          codigo: (verificacao && verificacao.codigo) || "preco_nao_confirmado",
+          motivo: (verificacao && verificacao.motivo) || "preco_nao_confirmado",
+          motivoDetalhe: (verificacao && (verificacao.motivoDetalhe || verificacao.motivo)) ||
+            "Preço não confirmado agora; oferta não enviada para não anunciar preço desatualizado.",
+          divergencias: (verificacao && verificacao.divergencias) || null,
+          novaVersaoSomentePor: (verificacao && verificacao.novaVersaoSomentePor) || null,
+          precoSalvo: verificacao && verificacao.precoSalvo,
+          precoAtualMin: verificacao && verificacao.precoAtualMin,
+          precoAtualMax: verificacao && verificacao.precoAtualMax,
+          itemId: verificacao && verificacao.itemId,
+          shopId: verificacao && verificacao.shopId });
         continue;
       }
     }
-    const reivindicado = await repo.reivindicar(item.id);
-    if (!reivindicado) {
-      resultados.push({ id: item.id, status: "duvidosa", pulada: true, motivo: "nao reivindicado" });
+    // Reverifica pausa/cancelamento imediatamente antes do transporte.
+    const paradaAntesTransporte = simulacao ? null : await estadoParada();
+    if (paradaAntesTransporte) {
+      parado = paradaAntesTransporte;
+      try { await repo.atualizarItem(item.id, "pendente", paradaAntesTransporte + " antes do envio"); } catch (e) {}
+      await terminar(item, { id: item.id,
+        status: paradaAntesTransporte === 'cancelado' ? 'cancelado' : 'pendente',
+        pulada: true, codigo: paradaAntesTransporte, motivo: paradaAntesTransporte });
       continue;
     }
-    if (!simulacao) contador = await repo.incrementarContador(dia);
+    let payloadEnvio = null;
+    let transporteConcluido = false;
     try {
-      await opcoes.enviar(item);
-      const statusFinal = simulacao ? "simulada" : "enviada";
-      await repo.atualizarItem(item.id, statusFinal, simulacao ? "simulacao" : null);
-      resultados.push({ id: item.id, status: statusFinal, precoConfirmado: verificacao ? verificacao.motivo : undefined, codigo: verificacao && verificacao.codigo, precoSalvo: verificacao && verificacao.precoSalvo, precoAtualMin: verificacao && verificacao.precoAtualMin, precoAtualMax: verificacao && verificacao.precoAtualMax, itemId: verificacao && verificacao.itemId, shopId: verificacao && verificacao.shopId });
-      if (opcoes.registrar) await opcoes.registrar(item, statusFinal);
+      payloadEnvio = await opcoes.enviar(item);
+      transporteConcluido = true;
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
       // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
-        if (erro && erro.codigo === "PAUSADO_ANTES_DO_ENVIO") { resultados.push({ id: item.id, status: "pausado", motivo: String(erro.message || erro) }); break; }
       if (erro && erro.simularQueda) throw erro;
-      await repo.atualizarItem(item.id, "erro", String(erro && erro.message || erro));
-      resultados.push({ id: item.id, status: "erro", motivo: String(erro && erro.message || erro) });
-      if (opcoes.registrar) await opcoes.registrar(item, "erro");
+      const transporteIniciado = Boolean(erro && erro.transporteIniciado);
+      if (erro && (erro.codigo === "PAUSADO_ANTES_DO_ENVIO" || erro.codigo === "CANCELADO_ANTES_DO_ENVIO")) {
+        const cancelado = erro.codigo === "CANCELADO_ANTES_DO_ENVIO";
+        parado = cancelado ? 'cancelado' : 'pausado';
+        try { await repo.atualizarItem(item.id, "pendente", parado + " antes do envio"); } catch (e) {}
+        await terminar(item, { id: item.id, status: cancelado ? "cancelado" : "pendente", pulada: true,
+          codigo: parado, motivo: String(erro.message || erro) });
+        continue;
+      }
+      if (transporteIniciado && !simulacao) {
+        // Transporte acionado e falhou: pode ter entregue. Duvidosa nos
+        // dois registros, consome limite, nunca repete automaticamente.
+        let aviso = null;
+        try { contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
+        try { await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro)); }
+        catch (e) { aviso = 'auditoria_pendente'; }
+        await terminar(item, { id: item.id, status: "duvidosa",
+          aviso: aviso || undefined,
+          codigo: (erro && erro.codigo) || "envio_duvidoso",
+          motivo: String((erro && erro.message) || erro) });
+      } else {
+        // Nada saiu: item volta a pendente e a reserva e cancelada,
+        // permitindo nova tentativa explicita.
+        await repo.atualizarItem(item.id, "pendente", String((erro && erro.message) || erro));
+        await terminar(item, { id: item.id, status: "erro",
+          codigo: (erro && erro.codigo) || "falha_antes_transporte",
+          motivo: String((erro && erro.message) || erro) });
+      }
     }
-    if (opcoes.intervaloMs && i < opcoes.itens.length - 1) await aguardar(opcoes.intervaloMs);
+    if (transporteConcluido) {
+      // Transporte e persistencia separados: se sendMessage resolveu,
+      // falha de contador/atualizacao nunca volta para pendente nem
+      // cancela reserva; fica enviada + auditoria_pendente (ou
+      // duvidosa se nem isso gravar), com id da mensagem se houver.
+      const statusFinal = simulacao ? "simulada" : "enviada";
+      const mensagemId = idMensagemDe(payloadEnvio);
+      let avisoPersistencia = null;
+      try {
+        if (!simulacao) contador = await repo.incrementarContador(dia);
+      } catch (e) { avisoPersistencia = 'auditoria_pendente'; }
+      try {
+        await repo.atualizarItem(item.id, statusFinal,
+          simulacao ? "simulacao" : (mensagemId ? 'mensagem:' + mensagemId : null));
+      } catch (e) {
+        avisoPersistencia = 'auditoria_pendente';
+        try { await repo.atualizarItem(item.id, "duvidosa", "enviada sem persistencia confirmada"); } catch (e2) {}
+      }
+      await terminar(item, { id: item.id, status: statusFinal,
+        mensagemId: mensagemId || undefined,
+        aviso: avisoPersistencia || undefined,
+        persistenciaPendente: Boolean(avisoPersistencia),
+        payload: payloadEnvio && typeof payloadEnvio === 'object'
+          ? { text: payloadEnvio.text || payloadEnvio.caption || '' } : null,
+        codigo: verificacao && verificacao.codigo,
+        precoSalvo: verificacao && verificacao.precoSalvo,
+        precoAtualMin: verificacao && verificacao.precoAtualMin,
+        precoAtualMax: verificacao && verificacao.precoAtualMax,
+        itemId: verificacao && verificacao.itemId,
+        shopId: verificacao && verificacao.shopId });
+    }
+    if (opcoes.intervaloMs && i < opcoes.itens.length - 1 && !parado) await aguardar(opcoes.intervaloMs);
   }
   return { resultados, contadorDiario: contador, dia };
 }

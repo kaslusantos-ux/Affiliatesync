@@ -17,9 +17,12 @@ function consultasDaOferta(oferta) {
   if (ids.itemId) {
     consultas.push({ via: 'itemId', itemId: ids.itemId, shopId: ids.shopId || undefined, limit: 5, page: 1 });
   }
+  // Identidade exata: itemId + no maximo 1 keyword de reserva.
+  // Eram 3 keywords (cada uma com retry) estourando o teto da
+  // simulacao sem prova nova; semelhante nunca confirma.
   const titulo = tituloDaOferta(oferta);
   const palavras = titulo.split(/\s+/).filter(Boolean);
-  const keywords = [titulo.slice(0, 80), palavras.slice(0, 6).join(' '), palavras.slice(0, 4).join(' ')];
+  const keywords = ids.itemId && ids.shopId ? [palavras.slice(0, 6).join(' ')] : [titulo.slice(0, 80), palavras.slice(0, 6).join(' '), palavras.slice(0, 4).join(' ')];
   for (const keyword of keywords) {
     if (keyword && !consultas.some((c) => c.keyword === keyword)) {
       consultas.push({ via: 'keyword', keyword, limit: 20, page: 1 });
@@ -47,7 +50,7 @@ function criarVerificador(opcoes) {
     }
     let credenciais;
     try {
-      credenciais = await obterCredenciais();
+      credenciais = await obterCredenciais(oferta);
     } catch (erro) {
       const resultado = { ok: false, codigo: 'sem_credenciais', precoSalvo, itemId: ids.itemId, shopId: ids.shopId, motivo: 'Não foi possível obter as credenciais da Shopee para reconfirmar o preço; oferta não enviada.' };
       registrar(Object.assign({ titulo, erro: String(erro && erro.message || erro) }, resultado));

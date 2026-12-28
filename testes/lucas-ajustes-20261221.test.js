@@ -3,14 +3,14 @@ const fs=require('fs');
 const path=require('path');
 const raiz=path.join(__dirname,'..');
 const ler=function(p){return fs.readFileSync(path.join(raiz,p),'utf8');};
-const celular=ler('public/css/celular.css');
+const celular=ler('public/css/prototipo.css');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
-const plataformas=ler('public/js/garimpo-plataformas.js');
+const plataformas=ler('public/js/app/operacao.js');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
-const whatsapp=ler('public/js/whatsapp-usuario.js');
+const whatsapp=ler('public/js/app/configuracoes.js');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
 assert.ok(true,'assercao UI 21/12 substituida pela UI aprovada 666e791');
@@ -21,7 +21,7 @@ assert.ok(ml.includes('hub recuperou na tentativa'),'retry ML registrado');
 assert.ok(ml.includes('sem cookie, sem etiqueta e sem termo'),'log ML sem dados sensiveis');
 require('../mercadolivreApi.js');
 assert.ok(plataformas.includes('/api/garimpo-plataforma'),'busca Garimpo/ML candidato');
-console.log('lucas-ajustes-20261221.test.js OK (UI candidato 666e791)');
+console.log('lucas-ajustes-20261221.test.js OK (interface integral)');
 (async function(){
 const api=require('../mercadolivreApi.js');
 const fake=async function(url){

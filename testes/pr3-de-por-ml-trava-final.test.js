@@ -1,8 +1,7 @@
-const assert=require('assert');
-const fs=require('fs');
-const wa=require('../whatsappAuto');
-assert.strictEqual(typeof wa.__completarDeMlFinal,'function');
-const codigo=fs.readFileSync(require('path').join(__dirname,'..','whatsappAuto.js'),'utf8');
-assert.ok(/de-por-pr3/.test(codigo));
-assert.ok(/buscarPrecoAntigoReal/.test(codigo));
-(async()=>{const t=await wa.__completarDeMlFinal('Produto Shopee\nPor R$ 10,00');assert.ok(!/De R\$/.test(t));console.log('pr3 ok');})();
+'use strict';
+// OS-001C saneamento: comportamento no motor central, sem travas legadas.
+
+const assert=require('assert');const wa=require('../whatsappAuto');
+assert.strictEqual(wa.__completarDeMlFinal,undefined);
+const t=wa.normalizarTextoOferta('Produto Shopee\nPor R$ 10,00\nhttps://s.shopee.com.br/p',{titulo:'Produto Shopee',preco:10,linkAfiliado:'https://s.shopee.com.br/p'});
+assert.ok(!/De R\$/.test(t),t);console.log('pr3 central ok');
