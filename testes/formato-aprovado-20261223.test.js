@@ -35,7 +35,7 @@ const ml = {
 };
 
 test('formato aprovado Shopee: formatador central preserva cupom', () => {
-  const t = fmt.formatarMensagemOferta(shopee.texto);
+  const t = fmt.formatarMensagemOferta(shopee.texto, { marketplace: 'shopee', _usuario: 'lucas-barbara', cupom: 'PANO10', cupomInfo: { codigo: 'PANO10', marketplace: 'shopee', usuario: 'lucas-barbara', validade: '2099-12-31' } });
   assertPadrao(t, shopee.titulo, 'Por *R$ 39,90*', shopee.link, 'Esta oferta pode acabar a qualquer momento!');
   assert.ok(t.includes('Cupom: PANO10'));
 });

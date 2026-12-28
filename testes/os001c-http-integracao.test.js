@@ -33,6 +33,9 @@ async function chamar(metodo, rota, contaId, corpo) {
 }
 
 test.before(async () => {
+  await require('../registroOperacional').salvarLink({ link: 'https://s.shopee.com.br/relogio-http',
+    usuario: 'lucas-barbara', marketplace: 'shopee', itemId: '123456789', shopId: '987654' },
+    { arquivo: path.join(tmp, 'registro.json'), env: {} });
   filho = spawn(process.execPath, ['server.js'], {
     cwd: path.join(__dirname, '..'),
     env: Object.assign({}, process.env, {
@@ -70,7 +73,11 @@ test('HTTP: salvar fila nao aprova; aprovar explicito registra; outra sessao iso
   const gravado = JSON.stringify(salva.json);
   assert.ok(!gravado.includes('aprovacaoId'), 'salvar nao pode aprovar: ' + gravado.slice(0, 400));
 
-  const aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara', { oferta: ofertaShopee });
+  const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaShopee, escolhaModelo: { tipo: 'sem' } });
+  assert.equal(previa.status, 200, previa.texto);
+  const aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
+    { oferta: ofertaShopee, escolhaModelo: { tipo: 'sem' }, previaId: previa.json.previaId });
   assert.equal(aprovacao.status, 200, aprovacao.texto);
   assert.ok(aprovacao.json.oferta.aprovacaoId);
   assert.match(aprovacao.json.oferta.mensagemAprovada, /A partir de \*R\$ 13,99\*/);

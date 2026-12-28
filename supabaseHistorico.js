@@ -42,22 +42,130 @@ async function chamar(caminho, opcoes, deps) {
 async function registrar(evento, deps) {
   const e = evento || {};
   const corpo = {
+    ...(e.id ? { id: e.id } : {}),
+    ...(e.chaveIdempotencia ? { chave_idempotencia: e.chaveIdempotencia } : {}),
     tipo: String(e.tipo || "evento"),
     status: e.status || null,
     oferta_id: e.ofertaId || e.oferta_id || null,
     grupo_jid: e.grupoJid || e.grupo_jid || null,
     usuario: e.usuario || null, detalhe: Object.assign({}, e.detalhe || {}, { usuario: e.usuario || null }),
   };
-  try { return await chamar(TABELA, {
+  const post = (c, conflito) => chamar(TABELA + (conflito ? "?on_conflict=" + conflito : ""), {
     method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify(corpo),
-  }, deps); } catch (erro) { if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro; delete corpo.usuario; return chamar(TABELA, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(corpo) }, deps); }
+    headers: { Prefer: "return=representation,resolution=ignore-duplicates" },
+    body: JSON.stringify(c),
+  }, deps);
+  try { return await post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null)); }
+  catch (erro) {
+    const msg = String((erro && erro.message) || erro);
+    if (/chave_idempotencia/i.test(msg)) { delete corpo.chave_idempotencia; return post(corpo, corpo.id ? "id" : null); }
+    if (!/usuario/i.test(msg)) throw erro;
+    delete corpo.usuario; return post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null));
+  }
+}
+
+// Duplicatas antigas (pre-migration, sem chave_idempotencia) sao
+// deduplicadas somente na EXIBICAO: nenhum dado e apagado. Chave
+// forte = evento/chave; legado = usuario+status+titulo+aprovacao+
+// motivo+grupo em janela curta (retry do mesmo evento).
+function deduplicarEventos(eventos) {
+  const vistosChave = new Set();
+  const legados = [];
+  const saida = [];
+  for (const e of Array.isArray(eventos) ? eventos : []) {
+    const d = (e && e.detalhe) || {};
+    const chave = d.chaveEvento || d.eventoId || e.chave_idempotencia || null;
+    if (chave) {
+      if (vistosChave.has(chave)) continue;
+      vistosChave.add(chave);
+      saida.push(e);
+      continue;
+    }
+    const item = {
+      usuario: d.usuario || e.usuario || '',
+      status: e.status || d.status || '',
+      titulo: d.titulo || d.tipo || e.tipo || '',
+      aprovacaoId: d.aprovacaoId || '',
+      grupoNome: d.grupoNome || e.grupo_jid || '',
+      motivo: d.motivo || '',
+      em: Date.parse(d.em || e.criado_em || '')
+    };
+    const dup = legados.some((l) =>
+      l.usuario === item.usuario && l.status === item.status &&
+      l.titulo === item.titulo && l.aprovacaoId === item.aprovacaoId &&
+      l.grupoNome === item.grupoNome && l.motivo === item.motivo &&
+      Number.isFinite(l.em) && Number.isFinite(item.em) &&
+      Math.abs(l.em - item.em) <= 120000);
+    if (dup) continue;
+    legados.push(item);
+    saida.push(e);
+  }
+  return saida;
+}
+
+// Dedupe UNICO de exibicao sobre a lista ja mesclada (local +
+// Supabase normalizados). Nenhum registro de auditoria e apagado:
+// duplicata antiga some so da resposta. Aprovada x simulada do mesmo
+// item sao eventos distintos (tipo/status na chave); duas execucoes
+// com identidade forte disjunta nunca colapsam no fuzzy legado.
+function deduplicarExibicao(itens) {
+  const norm = (v) => String(v == null ? '' : v).trim().toLowerCase()
+    .replace(/\s*[-–—|]\s*r\$\s*[\d.]+(?:,\d{2})?\s*$/i, '')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+  const aliasesDe = (e) => [e.chaveEvento, e.eventoId, e.id,
+    e.chave_idempotencia].filter(Boolean).map(String);
+  const vistosAlias = new Set();
+  const mantidos = [];
+  const saida = [];
+  for (const e of Array.isArray(itens) ? itens : []) {
+    if (!e || typeof e !== 'object') continue;
+    const aliases = aliasesDe(e);
+    if (aliases.some((a) => vistosAlias.has(a))) continue;
+    const item = {
+      usuario: norm(e.usuario), status: norm(e.status),
+      tipo: norm(e.tipo), titulo: norm(e.titulo),
+      aprovacaoId: String(e.aprovacaoId || ''),
+      grupo: norm(e.grupoNome || e.grupoJid || e.grupo_jid),
+      motivo: norm(e.motivo),
+      em: Date.parse(e.em || e.criado_em || ''),
+      forte: aliases.length > 0
+    };
+    const dup = mantidos.some((l) => {
+      // Identidade forte disjunta nao prova execucao distinta quando
+      // o mesmo evento foi registrado por duas rotas (local/Supabase,
+      // retry, duplo toque) com UUID/chave diferentes: a semantica
+      // completa dentro da janela curta e duplicata de EXIBICAO.
+      // Registros originais de auditoria nunca sao apagados.
+      if (l.status !== item.status) return false;
+      if (l.tipo && item.tipo && l.tipo !== item.tipo) return false;
+      if (l.usuario && item.usuario && l.usuario !== item.usuario) return false;
+      if (l.titulo !== item.titulo) return false;
+      if (l.aprovacaoId && item.aprovacaoId &&
+          l.aprovacaoId !== item.aprovacaoId) return false;
+      if (l.grupo && item.grupo && l.grupo !== item.grupo) return false;
+      if (l.motivo !== item.motivo) return false;
+      // Aprovacao registrada e unica por aprovacaoId+usuario, sem janela.
+      if (item.status === 'aprovada' && item.aprovacaoId &&
+          l.aprovacaoId === item.aprovacaoId) return true;
+      return Number.isFinite(l.em) && Number.isFinite(item.em) &&
+        Math.abs(l.em - item.em) <= 120000;
+    });
+    if (dup) continue;
+    aliases.forEach((a) => vistosAlias.add(a));
+    mantidos.push(item);
+    saida.push(e);
+  }
+  return saida;
 }
 
 async function listar(limite, deps) {
   const n = Math.min(Math.max(parseInt(limite, 10) || 20, 1), 100);
-  return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  try {
+    return await chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,usuario,chave_idempotencia,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  } catch (e) {
+    if (!/chave_idempotencia|usuario|column/i.test(String((e && e.message) || e))) throw e;
+    return chamar(TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,detalhe,criado_em&order=criado_em.desc&limit=" + n, { method: "GET" }, deps);
+  }
 }
 
 async function buscarPorMarcador(marcador, deps) {
@@ -65,4 +173,4 @@ async function buscarPorMarcador(marcador, deps) {
   return chamar(caminho, { method: "GET" }, deps);
 }
 
-module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador };
+module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador, deduplicarEventos, deduplicarExibicao };

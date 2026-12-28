@@ -1,4 +1,5 @@
 'use strict';
+const { evidenciaTeste } = require('./evidencia-teste'); // CTO-02
 // OS-001B bloqueios criticos (CTO 26/12): regressao de cada falha
 // reproduzida na auditoria independente do patch 9741011.
 const os = require('node:os');
@@ -36,12 +37,13 @@ const loteEstado = require('../loteEstado');
 
 const galaxyHtml = `<div class="ui-pdp-price"><span class="andes-money-amount andes-money-amount--previous"><span class="andes-money-amount__fraction">1.499</span><span class="andes-money-amount__cents">00</span></span><span class="andes-money-amount"><span class="andes-money-amount__fraction">920</span><span class="andes-money-amount__cents">55</span></span><span class="ui-pdp-price__discount">38% OFF</span><p>no Pix</p><p>ou R$ 969,00</p><p>em 10x de R$ 96,90 sem juros</p></div>`;
 const galaxy = () => ({ titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto', marketplace: 'mercadolivre',
-  preco: 920.55, precoAntigo: 1499, percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
+  preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', percentualOff: 38, percentualComprovado: true, fontePercentual: 'pagina-ml',
   condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
   precoAlternativo: 969, itemId: 'MLB1234567890', linkAfiliado: 'https://meli.la/galaxy-teste', _usuario: 'lucas-barbara' });
 async function aprovada(usuario) {
-  const o = await envioSeguro.registrarAprovacaoServidor(galaxy(), usuario || 'lucas-barbara');
-  await envioSeguro.registrarLinkGeradoServidor({ link: o.precoSnapshot.linkAfiliado, usuario: o._usuario, marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor' });
+  const entrada = galaxy();
+  await envioSeguro.registrarLinkGeradoServidor({ link: entrada.linkAfiliado, usuario: usuario || 'lucas-barbara', marketplace: 'mercadolivre', itemId: 'MLB1234567890', fonte: 'teste-servidor', ...evidenciaTeste(entrada.linkAfiliado, usuario || 'lucas-barbara', 'MLB1234567890') });
+  const o = await envioSeguro.registrarAprovacaoServidor(entrada, usuario || 'lucas-barbara');
   return o;
 }
 const verificarOk = async (o) => ({ ok: true, snapshotAtual: o.precoSnapshot });
@@ -89,7 +91,7 @@ test('P0 centavos: reais x centavos separados e normalizacao idempotente', () =>
   const faixa = motor.normalizarOferta({ titulo: 'Relogio', marketplace: 'shopee', precoMinCentavos: 1399, precoMaxCentavos: 2899, link: 'https://s.shopee.com.br/x' });
   assert.equal(faixa.precoCentavos, 1399);
   assert.deepEqual(motor.normalizarOferta(faixa), faixa);
-  const variacao = motor.normalizarOferta({ titulo: 'X', variacaoId: 'v1', precoVariacaoCentavos: 1234, precoOriginalCentavos: 2000, deComprovado: true, link: 'https://meli.la/x' });
+  const variacao = motor.normalizarOferta({ titulo: 'X', marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', variacaoId: 'v1', precoVariacaoCentavos: 1234, precoOriginalCentavos: 2000, link: 'https://meli.la/x' });
   assert.equal(variacao.precoCentavos, 1234);
   assert.equal(variacao.precoOriginalCentavos, 2000);
 });
@@ -119,8 +121,8 @@ test('P0 enriquecimento nao modifica oferta aprovada', async () => {
 });
 
 test('P0 disparo: alternativo 969 -> 999 bloqueia na reconfirmacao ML', async () => {
-  const buscar = async () => ({ preco: 920.55, precoAntigo: 1499, itemId: 'MLB1234567890', percentualOff: 38,
-    condicaoPagamento: { tipo: 'pix', precoAlternativo: 999, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
+  const buscar = async () => ({ titulo: 'Celular Samsung Galaxy A17, 128GB, 4GB RAM - Preto', preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', itemId: 'MLB1234567890', percentualOff: 38, fontePercentual: 'pagina-ml',
+    condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 999, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } },
     precoAlternativo: 999 });
   await assert.rejects(whatsappAuto.__reconfirmarMlParaTeste(await aprovada(), buscar, 'lucas-barbara'),
     (e) => e.codigo === 'preco_alternativo_alterado' || e.codigo === 'exige_nova_aprovacao');
@@ -185,8 +187,8 @@ test('P0 whatsappUsuario: texto solto oficial bloqueia; aprovada envia byte a by
     assert.equal(enviados.length, 0);
     const o = await aprovada();
     const r = await whatsappUsuario.enviar('lucas-barbara', 'admin', '999@g.us', o.mensagemAprovada, true,
-      { oferta: o, buscarMl: async () => ({ preco: 920.55, precoAntigo: 1499, itemId: 'MLB1234567890', percentualOff: 38,
-        condicaoPagamento: { tipo: 'pix', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 }) });
+      { oferta: o, buscarMl: async () => ({ titulo: o.titulo, preco: 920.55, precoAntigo: 1499, fonteDe: 'pagina-ml-bloco', itemId: 'MLB1234567890', percentualOff: 38, fontePercentual: 'pagina-ml',
+        condicaoPagamento: { tipo: 'pix', fonte: 'pagina-ml', precoAlternativo: 969, parcelas: { quantidade: 10, valor: 96.9, semJuros: true } }, precoAlternativo: 969 }) });
     assert.equal(r.ok, true);
     assert.equal(enviados.length, 1);
     assert.equal(enviados[0].conteudo.text, o.mensagemAprovada);

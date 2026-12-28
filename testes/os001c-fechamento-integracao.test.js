@@ -88,14 +88,14 @@ test('2 Shopee: cupom/Pix/percentual antigos nao sao prova atual', async () => {
     reconfirmarMl: async () => { throw new Error('nao deveria chamar ML'); }
   });
   // Aprovada com cupom que a plataforma nao reconfirmou: bloqueia.
-  const comCupom = await aprovada({ cupom: 'ABC10' });
+  const comCupom = await aprovada({ cupom: 'ABC10', cupomInfo: { codigo: 'ABC10', marketplace: 'shopee', usuario: 'lucas-barbara', validade: '2099-12-31' } });
   const rCupom = await verificar(comCupom);
   assert.equal(rCupom.ok, false);
   assert.ok(rCupom.divergencias.includes('cupom'), JSON.stringify(rCupom));
   assert.equal(rCupom.snapshotAtual.cupom, null);
   // Aprovada com Pix que a plataforma nao reconfirmou: bloqueia.
   const comPix = await aprovada({
-    condicaoPagamento: { tipo: 'pix', fonte: 'pagina', precoAlternativo: 27.99 },
+    condicaoPagamento: { tipo: 'pix', fonte: 'shopee-api', precoAlternativo: 27.99 },
     precoAlternativo: 27.99
   });
   const rPix = await verificar(comPix);
@@ -103,11 +103,11 @@ test('2 Shopee: cupom/Pix/percentual antigos nao sao prova atual', async () => {
   assert.ok(rPix.divergencias.includes('condicao_pagamento'), JSON.stringify(rPix));
   // Percentual afirmado diferente do oficial atual: bloqueia.
   const comPct = await aprovada({ percentualOff: 30, percentualComprovado: true,
-    fontePercentual: 'shopee-garimpo' });
+    fontePercentual: 'shopee-api' });
   const rPct = await verificar(comPct);
   assert.equal(rPct.ok, false);
   assert.ok(rPct.divergencias.includes('percentual_off'), JSON.stringify(rPct));
-  assert.equal(rPct.snapshotAtual.percentualOff, 20);
+  assert.equal(rPct.snapshotAtual.percentualOff, 20); // CTO RO-001: priceDiscountRate e o desconto oficial do mesmo anuncio; divergente do aprovado bloqueia
   // Oferta limpa com preco/identidade reconfirmados: confirma, e a
   // evidencia nao carrega nenhuma condicao herdada.
   const limpa = await aprovada();
@@ -324,8 +324,11 @@ test('HTTP: destino, aprovacao, simulacao Shopee e bloqueio sem sucesso falso', 
     itemId: '555', shopId: '987',
     linkAfiliado: 'https://s.shopee.com.br/http-fechamento'
   };
+  const previa = await chamar('POST', '/api/modelos-mensagens/previsualizar-oferta',
+    'lucas-barbara', { oferta: ofertaBase, escolhaModelo: { tipo: 'sem' } });
+  assert.equal(previa.status, 200, previa.texto);
   const aprovacao = await chamar('POST', '/api/ofertas/aprovar', 'lucas-barbara',
-    { oferta: ofertaBase });
+    { oferta: ofertaBase, escolhaModelo: { tipo: 'sem' }, previaId: previa.json.previaId });
   assert.equal(aprovacao.status, 200, aprovacao.texto);
   const oferta = aprovacao.json.oferta;
   assert.ok(oferta.aprovacaoId);
@@ -368,7 +371,6 @@ test('HTTP: destino, aprovacao, simulacao Shopee e bloqueio sem sucesso falso', 
   assert.equal(simFila.json.resultados[0].status, 'simulada');
   const simFilaInvalida = await chamar('POST', '/api/homologacao/simular-fila',
     'lucas-barbara', { grupoJid: '999@g.us' });
-  assert.equal(simFilaInvalida.json.simuladas, 0, simFilaInvalida.texto);
-  assert.equal(simFilaInvalida.json.resultados[0].status, 'bloqueada');
-  assert.equal(simFilaInvalida.json.resultados[0].codigo, 'destino_invalido');
+  assert.equal(simFilaInvalida.status, 403, simFilaInvalida.texto);
+  assert.equal(simFilaInvalida.json.codigo, 'destino_invalido');
 });

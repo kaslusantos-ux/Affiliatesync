@@ -80,7 +80,8 @@ function formatarMensagemOferta(texto, opcoes) {
   // texto divergente nunca reescreve o aprovado.
   if (op.precoSnapshot && op.mensagemAprovada) {
     const esperada = motor.montarMensagem(op.precoSnapshot);
-    if (op.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(op.precoSnapshot, null, { ordemLegada: true });
+    if (op.mensagemAprovada !== esperada && op.mensagemAprovada !== esperadaLegada) {
       const e = new Error('Mensagem aprovada diverge do snapshot aprovado; exige nova aprovacao.');
       e.codigo = 'aprovacao_divergente'; throw e;
     }
@@ -110,18 +111,14 @@ function formatarMensagemOferta(texto, opcoes) {
   }
   const ehMl = op.ehMl || /meli\.la|mercadolivre/i.test(link || '');
   if (ehMl && !oferta.marketplace && !oferta.plataforma) oferta.marketplace = 'mercadolivre';
-  if (oferta.precoAntigo == null && oferta.precoOriginal == null && analise.deCentavos != null) {
-    oferta.precoAntigo = analise.deCentavos / 100;
-    // De vindo do texto aprovado: ML comprovado pelo anuncio exato;
-    // Shopee somente com prova explicita nos campos da oferta.
-    if (ehMl) oferta.deComprovado = true;
-  }
+  // De vindo do texto nunca vira prova estruturada: somente campo
+  // estruturado com fonte conhecida do mesmo anuncio (motor) exibe De.
   // Percentual de texto antigo nao vira oficial: sem campo comprovado,
   // o motor calcula com floor a partir de De/Por estruturados.
-  if (!temPrecoEstruturado && !oferta.condicaoPagamento && analise.condicaoPix) {
-    oferta.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
-      precoAlternativo: analise.alternativoCentavos != null ? analise.alternativoCentavos / 100 : oferta.precoAlternativo,
-      parcelas: analise.parcelas };
+  if (!oferta.condicaoPagamento && analise.condicaoPix) {
+    // Pix so no texto: condicao indeterminada bloqueia, nunca vira
+    // condicao comprovada nem preco incondicional.
+    oferta.condicaoIndeterminada = true;
   }
   oferta.linkAfiliado = link || oferta.linkAfiliado;
   if (!Array.isArray(oferta.extras)) oferta.extras = analise.extras;
@@ -135,7 +132,8 @@ function aplicarFormatoOferta(oferta) {
   if (!oferta || typeof oferta !== 'object' || !formatoAtivo()) return oferta;
   if (oferta.precoSnapshot && oferta.mensagemAprovada && oferta.reaprovar !== true) {
     const esperada = motor.montarMensagem(oferta.precoSnapshot);
-    if (oferta.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(oferta.precoSnapshot, null, { ordemLegada: true });
+    if (oferta.mensagemAprovada !== esperada && oferta.mensagemAprovada !== esperadaLegada) {
       oferta.exigeNovaAprovacao = true;
       oferta.motivoNovaAprovacao = 'aprovacao_divergente';
       return oferta;
@@ -170,25 +168,23 @@ function aplicarFormatoOferta(oferta) {
     // preenche o que falta) e a aprovada e montarMensagem(snapshot).
     const analiseFinal = analisarTexto(mensagem);
     const baseSnap = Object.assign({}, opcoes, { linkAfiliado: link || oferta.linkAfiliado });
-    if (analiseFinal.titulo) baseSnap.titulo = analiseFinal.titulo;
+    // Com modelo, a primeira linha e o cabecalho do usuario, nao o
+    // titulo: titulo estruturado da oferta manda.
+    if (analiseFinal.titulo && !(baseSnap.modeloMensagem && baseSnap.modeloMensagem.cabecalho)) baseSnap.titulo = analiseFinal.titulo;
     const temPreco = [baseSnap.precoCentavos, baseSnap.preco, baseSnap.precoPor, baseSnap.precoAtual, baseSnap.price, baseSnap.precoMin, baseSnap.faixaCentavos]
       .some((v) => v != null && v !== '' && Number(v && v.min != null ? v.min : v) > 0);
     if (!temPreco && analiseFinal.aPartirDeCentavos != null) {
       baseSnap.precoMin = analiseFinal.aPartirDeCentavos / 100;
       baseSnap.precoMax = (analiseFinal.aPartirDeCentavos + 1) / 100;
       baseSnap.preco = analiseFinal.aPartirDeCentavos / 100;
-    } else if (analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
+    } else if (!temPreco && analiseFinal.porCentavos != null && !(Number(baseSnap.priceMax||baseSnap.precoMax||0) > Number(baseSnap.priceMin||baseSnap.precoMin||0))) {
       baseSnap.preco = analiseFinal.porCentavos / 100;
       delete baseSnap.precoCentavos;
     }
-    if (baseSnap.precoAntigo == null && baseSnap.precoOriginal == null && analiseFinal.deCentavos != null) {
-      baseSnap.precoAntigo = analiseFinal.deCentavos / 100;
-      if (/meli\.la|mercadolivre/i.test(link || '')) baseSnap.deComprovado = true;
-    }
+    // De/Pix do texto nao sao prova: De so estruturado com fonte do
+    // mesmo anuncio; Pix so no texto bloqueia como indeterminado.
     if (!baseSnap.condicaoPagamento && analiseFinal.condicaoPix) {
-      baseSnap.condicaoPagamento = { tipo: 'pix', fonte: 'texto-nao-comprovado',
-        precoAlternativo: analiseFinal.alternativoCentavos != null ? analiseFinal.alternativoCentavos / 100 : baseSnap.precoAlternativo,
-        parcelas: analiseFinal.parcelas };
+      baseSnap.condicaoIndeterminada = true;
     }
     if (!Array.isArray(baseSnap.extras)) baseSnap.extras = analiseFinal.extras;
     oferta.precoSnapshot = motor.normalizarOferta(baseSnap);
@@ -210,7 +206,8 @@ function aplicarFormatoPayload(payload, oferta) {
   if (!payload || typeof payload !== 'object' || !formatoAtivo()) return payload;
   if (oferta && oferta.precoSnapshot && oferta.mensagemAprovada) {
     const esperada = motor.montarMensagem(oferta.precoSnapshot);
-    if (oferta.mensagemAprovada !== esperada) {
+    const esperadaLegada = motor.montarMensagem(oferta.precoSnapshot, null, { ordemLegada: true });
+    if (oferta.mensagemAprovada !== esperada && oferta.mensagemAprovada !== esperadaLegada) {
       const e = new Error('Mensagem aprovada diverge do snapshot aprovado; payload bloqueado.');
       e.codigo = 'aprovacao_divergente'; throw e;
     }

@@ -88,9 +88,9 @@ test('6. manual em simulacao nao fala com WhatsApp', async () => {
 
 test('7. interface: script homologacao e Shopee sem retry de credencial', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
-  assert.match(html, /homologacao-simulacao\.js/);
-  assert.match(html, /sem_credenciais.*credenciais_invalidas/s);
-  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'homologacao-simulacao.js'), 'utf8');
+  assert.match(html, /js\/app\/operacao\.js/);
+  const script = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'app', 'operacao.js'), 'utf8');
+  assert.match(script, /sem_credenciais.*credenciais_invalidas/s);
   assert.match(script, /Laboratório de Testes/);
   assert.match(script, /carregar-simuladas/);
 });

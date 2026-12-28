@@ -1,4 +1,5 @@
 'use strict';
+const crypto = require('crypto');
 // OS-001A (decisao CTO 2026-12-26): homologacao e simulacao.
 // - Envio real bloqueado em todos os caminhos quando HOMOLOGACAO=1.
 // - Ofertas simuladas claramente identificadas, sem API externa e sem
@@ -9,6 +10,14 @@
 
 function ehHomologacao(env) {
   return String((env || process.env).HOMOLOGACAO || '') === '1';
+}
+
+// Destino explicito da simulacao em homologacao: nao e grupo real, nao
+// usa WhatsApp e so e aceito com HOMOLOGACAO=1 + simulacao (ver
+// envioSeguro.autorizarEnvio). Producao exige destino real @g.us.
+const DESTINO_SIMULACAO = 'homologacao-simulacao';
+function ehDestinoSimulacao(destino) {
+  return String(destino || '') === DESTINO_SIMULACAO;
 }
 
 function erroEnvioRealBloqueado(rota) {
@@ -23,8 +32,21 @@ function bloquearEnvioRealSeHomologacao(rota, env) {
   if (ehHomologacao(env)) throw erroEnvioRealBloqueado(rota);
 }
 
+// Somente oferta gerada pelo servidor em homologacao: id conhecido,
+// link example.invalid e titulo identificado. Flag/origem vindos da
+// fila numa oferta real nao contornam aprovacao/titularidade/
+// reconfirmacao.
+const IDS_SIMULADOS_SERVIDOR = new Set([
+  'simulacao-homologacao-shopee-1',
+  'simulacao-homologacao-ml-1',
+  'simulacao-homologacao-sem-preco-1'
+]);
 function ehOfertaSimulada(oferta) {
-  return Boolean(oferta && (oferta.simuladaHomologacao === true || oferta.origem === 'simulacao-homologacao'));
+  if (!oferta || typeof oferta !== 'object') return false;
+  const link = String(oferta.linkAfiliado || oferta.link || oferta.productLink || '');
+  return IDS_SIMULADOS_SERVIDOR.has(String(oferta.id || '')) &&
+    /^https:\/\/example\.invalid\/afiliatesync-simulacao\//.test(link) &&
+    /^\[SIMULAÇÃO\]/.test(String(oferta.titulo || oferta.nome || ''));
 }
 
 function ofertasSimuladas() {
@@ -58,7 +80,14 @@ function ofertasSimuladas() {
       mensagemPronta: '*[SIMULAÇÃO] Produto sem preço confirmado (deve ser pulado)*\n\nhttps://example.invalid/afiliatesync-simulacao/sim-3'
     }
   ];
+  const snapshots = {
+    'simulacao-homologacao-shopee-1': { precoCentavos: 3990, precoOriginalCentavos: null, percentualOff: null, tipoPreco: 'por', fonte: 'simulacao-homologacao' },
+    'simulacao-homologacao-ml-1': { precoCentavos: 6760, precoOriginalCentavos: 14500, percentualOff: 53, tipoPreco: 'por', fonte: 'simulacao-homologacao' },
+    'simulacao-homologacao-sem-preco-1': { precoCentavos: null, precoOriginalCentavos: null, percentualOff: null, tipoPreco: 'por', fonte: 'simulacao-homologacao', erroPreco: 'preco_nao_confirmado' }
+  };
   return base.map((o) => Object.assign({}, o, {
+    precoSnapshot: Object.assign({ titulo: o.titulo, marketplace: o.marketplace, linkAfiliado: o.link }, snapshots[o.id]),
+    dadosComerciais: Object.assign({}, snapshots[o.id], { mensagem: o.mensagemPronta }),
     // Mensagem unica aprovada: Gerador, Lotes (Ver mensagem) e disparo
     // simulado leem exatamente este texto, sem divergencia.
     msg: o.mensagemPronta,
@@ -116,6 +145,19 @@ async function simularLote(usuario) {
 // operacional (reconfirmacao estruturada + formatador central/motor de
 // precos), sem transporte real. Nao confirmada pula sem parar o lote.
 async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulacao) {
+  opcoesSimulacao = Object.assign({}, opcoesSimulacao || {});
+  // Sem destino real escolhido, a simulacao usa o destino simulado
+  // explicito (nunca inventa grupo); fora de homologacao ele e
+  // recusado em autorizarEnvio, igual a qualquer destino invalido.
+  if (!opcoesSimulacao.destinoJid && ehHomologacao(opcoesSimulacao.env)) {
+    opcoesSimulacao.destinoJid = DESTINO_SIMULACAO;
+  }
+  if (ehDestinoSimulacao(opcoesSimulacao.destinoJid)) {
+    const validos = (opcoesSimulacao.destinosValidos || []).map(String);
+    if (!validos.includes(DESTINO_SIMULACAO)) {
+      opcoesSimulacao.destinosValidos = validos.concat(DESTINO_SIMULACAO);
+    }
+  }
   const loteEstado = require('./loteEstado');
   const ofertaFormato = require('./ofertaFormato');
   // Exatamente as selecionadas pelo usuario autenticado: sem campo
@@ -123,7 +165,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
   const selecionadasEntrada = (Array.isArray(ofertas) ? ofertas : [])
     .filter((o) => o && o.selecionada === true && o.estado !== 'enviada');
   if (!selecionadasEntrada.length) {
-    return { ok: true, simulacao: true, filaSelecionada: true, selecionadas: 0, produtos: [],
+    return { ok: true, simulacao: true, filaSelecionada: true,
+      destinoJid: opcoesSimulacao.destinoJid, selecionadas: 0, produtos: [],
       simuladas: 0, puladas: 0, resultados: [],
       mensagem: 'Nenhuma oferta selecionada para simular. Marque pelo menos uma oferta em Lotes; nenhuma oferta fictícia foi usada e nada foi enviado ao WhatsApp.' };
   }
@@ -136,6 +179,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     delete mesclada.p; delete mesclada.oferta;
     if (!mesclada.titulo && base.productName) mesclada.titulo = base.productName;
     mesclada.__mensagemAnterior = (o && o.msg) || base.msg || null;
+    mesclada.__simulacaoHomologacao = true;
     return mesclada;
   });
   const itens = lista.map((o, i) => ({ id: 'simulacao-fila:' + i + ':' + String(o.id || o.itemId || o.link || o.titulo || i), oferta: o }));
@@ -147,10 +191,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
     async contador() { return 0; },
     async incrementarContador() { return 0; }
   };
-  const saida = await loteEstado.processarLote({
-    itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
-    aguardar: async () => {},
-    antesDeEnviar: async (item) => {
+  const prepararAutorizacao = async (item) => {
       if (ehOfertaSimulada(item.oferta)) {
         return Number(item.oferta.preco || item.oferta.price) > 0
           ? { ok: true }
@@ -176,32 +217,123 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       if (snapPre.marketplace === 'shopee' && !envioSeguro.linkCurtoShopeeValido(snapPre.linkAfiliado)) {
         return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Vinculo do link de afiliado Shopee com a conta nao comprovado (sem link curto aprovado); oferta bloqueada e exige nova aprovacao.' };
       }
-      const comprovar = opcoesSimulacao && opcoesSimulacao.comprovarLink;
-      let titularidadeOk = false;
-      try {
-        titularidadeOk = await envioSeguro.titularidadeLinkDuravel(snapPre.linkAfiliado, usuario, snapPre.marketplace,
-          { itemId: snapPre.anuncioId, shopId: snapPre.shopId, variacao: snapPre.variacaoId }, opcoesSimulacao || {});
-      } catch (e) { return { ok: false, codigo: e.codigo || 'registro_indisponivel', motivo: e.message }; }
-      if (!titularidadeOk && typeof comprovar === 'function') {
-        titularidadeOk = envioSeguro.titularidadeLinkComprovada(snapPre.linkAfiliado, usuario, snapPre.marketplace, { comprovarLink: comprovar });
+      // Link apresentado divergente do link do snapshot aprovado
+      // bloqueia localmente (sem rede): a pre-checagem antiga pegava
+      // isso via titularidade do link apresentado; sem ela, item
+      // adulterado passaria com o payload aprovado sem ninguem notar
+      // a divergencia de identidade na fila.
+      const linkAprovado = item.oferta.precoSnapshot &&
+        item.oferta.precoSnapshot.linkAfiliado;
+      if (linkAprovado && snapPre.linkAfiliado &&
+          String(snapPre.linkAfiliado) !== String(linkAprovado)) {
+        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Link apresentado diverge do link aprovado registrado; oferta bloqueada e exige nova aprovacao.' };
       }
-      if (snapPre.marketplace && !titularidadeOk) {
-        return { ok: false, codigo: 'link_afiliado_nao_comprovado', motivo: 'Titularidade do link nao comprovada pela geracao/registro do servidor nesta conta; oferta bloqueada e exige nova aprovacao.' };
-      }
+      // Titularidade NAO e pre-checada aqui: autorizarEnvio ja exige a
+      // titularidade duravel (mesma identidade) antes da reconfirmacao,
+      // e pre-checar repetia a consulta ao registro por item (latencia
+      // sem prova nova). O portao continua unico e identico ao envio
+      // real; comprovarLink/registro seguem repassados a ele.
       // Mesmas regras do envio real, so muda o transporte: aprovacao
       // explicita registrada, titularidade e reconfirmacao comparavel.
       const aut = await envioSeguro.autorizarEnvio({
         usuario, oferta: item.oferta, simulacao: true,
-        destinoJid: opcoesSimulacao && opcoesSimulacao.destinoJid,
-        destinosValidos: opcoesSimulacao && opcoesSimulacao.destinosValidos,
+        destinoJid: opcoesSimulacao.destinoJid,
+        destinosValidos: opcoesSimulacao.destinosValidos,
+        env: opcoesSimulacao.env,
         verificar: typeof verificar === 'function' ? verificar : null,
+        comprovarLink: opcoesSimulacao && opcoesSimulacao.comprovarLink,
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
       });
-      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
+      if (!aut.ok) {
+        // Transitorio = ausencia de evidencia agora (timeout,
+        // identidade/preco nao lidos): pula sem rebaixar aprovacao
+        // comprovada; divergencia comprovada exige nova aprovacao.
+        const transitorio = ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel','marketplace_indisponivel','identidade_nao_confirmada','reconfirmacao_sem_evidencia','preco_nao_encontrado','produto_exato_nao_recuperado_hub'].includes(String(aut.codigo||''));
+        return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: !transitorio && String(aut.codigo||'') !== 'link_afiliado_nao_comprovado', transitorio, repetivel: transitorio };
+      }
       item.oferta.__mensagemAutorizada = aut.mensagem;
-      return { ok: true };
-    },
+      return { ok: true, mensagemAutorizada: aut.mensagem };
+    };
+  // Reconfirmacao em paralelo (concorrencia 3) SOMENTE na simulacao:
+  // autorizarEnvio simulado nao reserva nem transporta; identidade,
+  // titularidade e comparacao sao as mesmas, item a item. Transporte
+  // simulado continua sequencial e na ordem aprovada. Duplicata da
+  // mesma aprovacao/link/mensagem na mesma execucao reaproveita a
+  // reconfirmacao ja feita (cache da execucao, nao prova antiga).
+  const cachePreparacao = new Map();
+  const prepararComCache = (item) => {
+    const o = item.oferta || {};
+    if (!o.aprovacaoId) {
+      return { promessa: prepararAutorizacao(item), cache: 'sem-cache' };
+    }
+    // Chave integral (hash): conta+destino+aprovacao+snapshot+mensagem.
+    // Comprimento da mensagem nao basta: texto diferente do mesmo
+    // tamanho nunca reaproveita autorizacao de outra oferta.
+    const chave = crypto.createHash('sha256').update(
+      require('./envioSeguro').canonicalizarJson([
+        usuario, opcoesSimulacao.destinoJid || '', o.aprovacaoId,
+        o.precoSnapshot || null, o.mensagemAprovada || ''
+      ])).digest('hex');
+    const cache = cachePreparacao.has(chave) ? 'hit' : 'miss';
+    if (cache === 'miss') {
+      cachePreparacao.set(chave, prepararAutorizacao(item));
+    }
+    const promessa = cachePreparacao.get(chave).then((r) => {
+      if (r && r.ok && r.mensagemAutorizada) {
+        item.oferta.__mensagemAutorizada = r.mensagemAutorizada;
+      }
+      return r;
+    });
+    return { promessa, cache };
+  };
+  // Concorrencia da preparacao (reconfirmacao) so na simulacao:
+  // padrao 3, teto 5 para nao disparar erro/429 do marketplace, que
+  // voltaria como retry e deixaria o lote mais lento, nao mais rapido.
+  const concorrenciaPedida = Number(opcoesSimulacao.concorrencia);
+  const concorrencia = Number.isFinite(concorrenciaPedida)
+    ? Math.min(5, Math.max(1, Math.round(concorrenciaPedida))) : 3;
+  const inicioSimulacao = Date.now();
+  const preparadas = new Map();
+  {
+    let proximo = 0;
+    const trabalhadores = Array.from(
+      { length: Math.min(concorrencia, itens.length) }, async () => {
+        while (proximo < itens.length) {
+          const indice = proximo++;
+          const item = itens[indice];
+          const inicioItem = Date.now();
+          const { promessa, cache } = prepararComCache(item);
+          let resultadoItem;
+          try { resultadoItem = await promessa; }
+          catch (e) {
+            resultadoItem = { ok: false,
+              codigo: (e && e.codigo) || 'autorizacao_falhou',
+              motivo: String((e && e.message) || e) };
+          }
+          preparadas.set(item.id, resultadoItem);
+          // Log de duracao sanitizado: sem conta, titulo, link ou preco.
+          const marketplaceItem = String(
+            (item.oferta.precoSnapshot || {}).marketplace ||
+            item.oferta.marketplace || item.oferta.plataforma || '');
+          console.log('[simulacao-item] indice=' + indice +
+            ' marketplace=' + (marketplaceItem === 'shopee' ||
+              marketplaceItem === 'mercadolivre'
+              ? marketplaceItem : 'outro') +
+            ' cachePreparacao=' + cache +
+            ' ok=' + (resultadoItem && resultadoItem.ok ? 'sim' : 'nao') +
+            ' codigo=' + sanitizarCodigoTecnico(
+              resultadoItem && resultadoItem.codigo) +
+            ' duracaoMs=' + (Date.now() - inicioItem));
+        }
+      });
+    await Promise.all(trabalhadores);
+  }
+  const saida = await loteEstado.processarLote({
+    itens, repositorio: repo, simulacao: true, limiteDiario: 0, intervaloMs: 0,
+    aguardar: async () => {},
+    antesDeEnviar: async (item) => preparadas.get(item.id) ||
+      prepararComCache(item).promessa,
     enviar: async (item) => {
       const copia = Object.assign({}, item.oferta);
       if (!ehOfertaSimulada(copia)) {
@@ -211,7 +343,8 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         copia.mensagem = null; copia.texto = null; copia.caption = null;
       }
       ofertaFormato.aplicarFormatoOferta(copia);
-      return { text: copia.mensagemAprovada || copia.msg || copia.mensagemPronta || '' };
+      // Payload simulado identico byte a byte a mensagem autorizada.
+      return { text: item.oferta.__mensagemAutorizada || copia.mensagemAprovada || copia.msg || copia.mensagemPronta || '' };
     }
   });
   const porId = new Map(itens.map((i) => [i.id, i.oferta]));
@@ -222,13 +355,14 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       titulo: oferta.titulo || oferta.nome || oferta.productName || '',
       aprovacaoId: oferta.aprovacaoId || null,
       destinoJid: (opcoesSimulacao && opcoesSimulacao.destinoJid) || null,
-      status: r.pulada
-        ? (/preco|reconfirm|exige_nova|condicao|identidade/.test(String(r.codigo || ''))
-            ? 'preco_nao_confirmado' : 'bloqueada')
-        : r.status,
+      // Codigo especifico por item (identidade, preco alterado,
+      // condicao) nao vira generico: CTO/Lucas veem a divergencia
+      // verdadeira de cada oferta, sem bloquear as demais.
+      status: r.pulada ? (r.codigo || 'bloqueada') : r.status,
       pulada: Boolean(r.pulada),
       motivo: r.motivo,
       codigo: r.codigo || null,
+      divergencias: r.divergencias || null,
       motivoDetalhe: r.motivoDetalhe,
       payload: r.payload || null,
       // Mensagem final completa para comparar com a previa; oferta
@@ -238,11 +372,17 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
       formatoAlterado: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior),
       linkAprovado: ((String(oferta.__mensagemAnterior || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
       linkFinal: ((String(mensagemFinal || '').match(/https?:\/\/[^\s)]+/) || [])[0]) || null,
-      exigeNovaAprovacao: Boolean(mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior)
+      transitorio: Boolean(preparadas.get(r.id) && preparadas.get(r.id).transitorio),
+      repetivel: Boolean(preparadas.get(r.id) && preparadas.get(r.id).repetivel),
+      exigeNovaAprovacao: Boolean((preparadas.get(r.id) && preparadas.get(r.id).exigeNovaAprovacao) || (mensagemFinal && oferta.__mensagemAnterior && mensagemFinal !== oferta.__mensagemAnterior))
     };
   });
   const simuladas = resultados.filter((r) => r.status === 'simulada').length;
   const puladas = resultados.filter((r) => r.pulada).length;
+  console.log('[simulacao-fila] itens=' + lista.length +
+    ' simuladas=' + simuladas + ' puladas=' + puladas +
+    ' concorrencia=' + concorrencia +
+    ' duracaoMs=' + (Date.now() - inicioSimulacao));
   return { ok: puladas === 0 && simuladas === lista.length,
     parcial: simuladas > 0 && puladas > 0,
     simulacao: true, filaSelecionada: true,
@@ -274,6 +414,17 @@ function classificarErroMarketplace(plataforma, erro) {
   } else if (/LINK_INVALIDO|FALHA_LINK_CURTO/i.test(codigoBruto)) {
     codigo = 'falha_link_curto'; httpStatus = 502; etapa = 'link_curto';
     mensagem = 'A ' + nome + ' respondeu, mas não gerou o link curto de afiliado agora. Tente de novo em alguns minutos. Nada foi inventado.';
+  } else if (/ML_VERIFICACAO_PAGINA/i.test(codigoBruto)) {
+    codigo = 'produto_nao_confirmado'; httpStatus = 422; etapa = 'identificacao_produto';
+    mensagem = msg;
+  } else if (/url_nao_autorizada|dominio_nao_autorizado/i.test(codigoBruto)) {
+    codigo = 'url_nao_autorizada'; httpStatus = 400; etapa = 'identificacao_produto';
+    mensagem = msg || 'Link fora dos domínios autorizados; nenhuma credencial foi enviada ao destino.';
+  } else if (/produto_exato_nao_recuperado_hub|ML_NAO_LIDO|PRODUTO_NAO_CONFIRMADO|ITEM_NAO_CONFIRMADO|identidade_(nao_confirmada|divergente)|preco_nao_encontrado/i.test(codigoBruto)) {
+    codigo = 'produto_nao_confirmado'; httpStatus = 422; etapa = 'identificacao_produto';
+    mensagem = msg && /produto|item|catálogo|anúncio|semelhante/i.test(msg)
+      ? msg
+      : 'O link foi resolvido, mas não foi possível confirmar o produto exato e a titularidade na conta do Mercado Livre. Nenhum semelhante foi substituído. Confira se o anúncio continua ativo e tente novamente. Nada foi inventado.';
   } else if (/SEM_CREDENCIAIS|NAO_CONECTADA|sem-cookie/i.test(codigoBruto) ||
       /cole (etiqueta|a tag)|credenciais .*incompletas|ainda nao salvo|ainda não salvo|nao conectada|não conectada|defina shopee_app/i.test(msg)) {
     codigo = 'sem_credenciais'; httpStatus = 403; etapa = 'credenciais';
@@ -297,6 +448,8 @@ function classificarErroMarketplace(plataforma, erro) {
 }
 
 module.exports = {
+  DESTINO_SIMULACAO,
+  ehDestinoSimulacao,
   ehHomologacao,
   erroEnvioRealBloqueado,
   bloquearEnvioRealSeHomologacao,

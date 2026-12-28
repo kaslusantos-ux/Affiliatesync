@@ -6,6 +6,8 @@ const { analisarConfirmacao, mesmoProduto } = require('../precoReconfirmacao');
 const { criarVerificador } = require('../recheckPreco');
 const shopee = require('../shopeeApi');
 const lote = require('../loteEstado');
+const motorOs001a = require('../precoMotor');
+function comSnapshot(o){ o.linkAfiliado=o.linkAfiliado||o.link; o.marketplace='mercadolivre'; o.precoSnapshot=motorOs001a.normalizarOferta(o); return o; }
 // Repositorio em memoria (simulacao): nenhum envio real, nenhum banco.
 function repoMemoria() {
   const itens = new Map();
@@ -29,7 +31,7 @@ test('1 semelhante preco diferente rejeitado (titulo nao comprova)', () => {
 test('2 link outro anuncio rejeitado', async () => {
   const wa = require('../whatsappAuto');
   await assert.rejects(() => wa.__reconfirmarMlParaTeste(
-    { titulo: 'Fone', preco: 67.6, itemId: 'MLB111111111', link: 'https://meli.la/abc' },
+    comSnapshot({ titulo: 'Fone', preco: 67.6, itemId: 'MLB111111111', link: 'https://meli.la/abc' }),
     async () => ({ itemId: 'MLB222222222', preco: 67.6 })), /outro anúncio/);
 });
 test('3 verificador ok:false bloqueia (lote pula)', async () => {
@@ -54,8 +56,8 @@ test('6 preco alterado apos aprovacao exige nova aprovacao', async () => {
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ price: 60, priceMin: 60, priceMax: 60 })]).codigo, 'preco_mudou');
   const wa = require('../whatsappAuto');
   await assert.rejects(() => wa.__reconfirmarMlParaTeste(
-    { titulo: 'Fone', preco: 67.6, link: 'https://meli.la/abc' },
-    async () => ({ preco: 70 })), /nova aprovação/);
+    comSnapshot({ titulo: 'Fone', preco: 67.6, itemId: 'MLB123456', link: 'https://meli.la/abc' }),
+    async () => ({ titulo: 'Fone', itemId: 'MLB123456', preco: 70 })), /nova aprovação/);
 });
 test('7 duas contas credenciais/links independentes', () => {
   const a = shopee.obterCredenciaisShopee({ appId: 'A', secret: 'sa' });
@@ -64,7 +66,7 @@ test('7 duas contas credenciais/links independentes', () => {
   assert.throws(() => shopee.obterCredenciaisShopee({ appId: 'A' }), /incompletas/);
   const cred = require('../credenciaisUsuario');
   assert.strictEqual(cred.obter(null).mlCookie, '');
-  assert.match(fs.readFileSync('mercadolivreApi.js', 'utf8'), /cache por conta/);
+  assert.match(fs.readFileSync('mercadolivreApi.js', 'utf8'), /Cache Hub por conta/);
 });
 test('8 variacao sem preco comprovado nao confirma por faixa', () => {
   const r = analisarConfirmacao(Object.assign({}, ofertaShopee, { preco: 80 }), [node({ price: 50, priceMin: 50, priceMax: 100 })]);
@@ -100,7 +102,11 @@ test('11 operador sem autorizacao: backup admin e identidade da sessao', async (
   const server = fs.readFileSync('server.js', 'utf8');
   assert.match(server, /\/api\/backup\/semanal', exigirAdmin/);
   assert.doesNotMatch(server, /x-usuario-id/);
-  assert.match(server, /dominioOk/);
+  // Allowlist de resolucao de link centralizada em envioSeguro
+  // (hop a hop), nao mais regex solta na rota.
+  assert.match(server, /resolverLinkMarketplace/);
+  assert.match(fs.readFileSync('envioSeguro.js', 'utf8'),
+    /hostResolucaoAutorizado/);
   const idx = fs.readFileSync('public/index.html', 'utf8');
   assert.doesNotMatch(idx, /pr18-previa|pr20-envio/);
   await comServidorSimulado(async ({ base, admin, operador }) => {
@@ -142,14 +148,14 @@ test('12 ajuste CTO: sem tolerancia, centavos inteiros (ML e Shopee)', async () 
   const wa = require('../whatsappAuto');
   // 1 centavo de diferenca ja exige nova aprovacao
   await assert.rejects(() => wa.__reconfirmarMlParaTeste(
-    { titulo: 'Fone', preco: 67.60, link: 'https://meli.la/abc' },
-    async () => ({ preco: 67.61 })), /nova aprovação/);
+    comSnapshot({ titulo: 'Fone', preco: 67.60, itemId: 'MLB123456', link: 'https://meli.la/abc' }),
+    async () => ({ titulo: 'Fone', itemId: 'MLB123456', preco: 67.61 })), /nova aprovação/);
   await assert.rejects(() => wa.__reconfirmarMlParaTeste(
-    { titulo: 'Fone', preco: 67.60, precoAntigo: 145, link: 'https://meli.la/abc' },
-    async () => ({ preco: 67.60, precoAntigo: 144.99 })), /nova aprovação/);
+    comSnapshot({ titulo: 'Fone', preco: 67.60, precoAntigo: 145, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', link: 'https://meli.la/abc' }),
+    async () => ({ titulo: 'Fone', itemId: 'MLB123456', fonteDe: 'hub-ml-item-exato', preco: 67.60, precoAntigo: 144.99 })), /nova aprovação/);
   const ok = await wa.__reconfirmarMlParaTeste(
-    { titulo: 'Fone', preco: 67.60, precoAntigo: 145, link: 'https://meli.la/abc' },
-    async () => ({ preco: 67.60, precoAntigo: 145 }));
+    comSnapshot({ titulo: 'Fone', preco: 67.60, precoAntigo: 145, marketplace: 'mercadolivre', itemId: 'MLB123456', fonteDe: 'hub-ml-card', link: 'https://meli.la/abc' }),
+    async () => ({ titulo: 'Fone', itemId: 'MLB123456', fonteDe: 'hub-ml-item-exato', preco: 67.60, precoAntigo: 145 }));
   assert.strictEqual(ok.preco, 67.60);
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ price: 50.01, priceMin: 50.01, priceMax: 50.01 })]).ok, false);
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node()]).ok, true);
@@ -162,14 +168,14 @@ test('13 ajuste CTO: cacheLinksMl isolado por conta', async () => {
   const fetchFake = async (url, init) => {
     chamadas++;
     const corpo = JSON.parse(init.body);
-    return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map(() => ({ short_url: 'https://meli.la/' + corpo.tag })) }) };
+    return { ok: true, status: 200, json: async () => ({ urls: corpo.urls.map((u) => ({ url: u, short_url: 'https://meli.la/' + corpo.tag })) }) };
   };
   const url = 'https://produto.mercadolivre.com.br/MLB-123456789';
-  const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
-  const b = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'mariana', etiqueta: 'contaB', cookie: 'ssid=y' }, fetchFake);
+  const a = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x; _csrf=c' }, fetchFake);
+  const b = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'mariana', etiqueta: 'contaB', cookie: 'ssid=y; _csrf=c' }, fetchFake);
   assert.strictEqual(a[url], 'https://meli.la/contaA');
   assert.strictEqual(b[url], 'https://meli.la/contaB'); // nao reaproveitou o link da conta A
-  const a2 = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x' }, fetchFake);
+  const a2 = await ml.__criarLinksAfiliadosMlParaTeste([url], { usuario: 'lucas-barbara', etiqueta: 'contaA', cookie: 'ssid=x; _csrf=c' }, fetchFake);
   assert.strictEqual(a2[url], 'https://meli.la/contaA');
   assert.strictEqual(chamadas, 2); // segunda vez da mesma conta veio do cache dela
 });
@@ -178,16 +184,16 @@ test('14 ajuste CTO: titulos identicos, IDs distintos, precos nao misturam', asy
   const wa = require('../whatsappAuto');
   const base = { titulo: 'Fone Bluetooth X', link: 'https://meli.la/abc' };
   const um = await wa.__reconfirmarMlParaTeste(
-    Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' }),
-    async () => ({ itemId: 'MLB111111111', preco: 50 }));
+    comSnapshot(Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' })),
+    async () => ({ titulo: 'Fone Bluetooth X', itemId: 'MLB111111111', preco: 50 }));
   const dois = await wa.__reconfirmarMlParaTeste(
-    Object.assign({}, base, { preco: 80, itemId: 'MLB222222222' }),
-    async () => ({ itemId: 'MLB222222222', preco: 80 }));
+    comSnapshot(Object.assign({}, base, { preco: 80, itemId: 'MLB222222222' })),
+    async () => ({ titulo: 'Fone Bluetooth X', itemId: 'MLB222222222', preco: 80 }));
   assert.strictEqual(um.preco, 50); assert.strictEqual(dois.preco, 80);
   // preco do outro anuncio (mesmo titulo) nao confirma este
   await assert.rejects(() => wa.__reconfirmarMlParaTeste(
-    Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' }),
-    async () => ({ itemId: 'MLB222222222', preco: 80 })), /outro anúncio|nova aprovação/);
+    comSnapshot(Object.assign({}, base, { preco: 50, itemId: 'MLB111111111' })),
+    async () => ({ titulo: 'Fone Bluetooth X', itemId: 'MLB222222222', preco: 80 })), /outro anúncio|nova aprovação/);
   // Shopee: mesmo titulo, itemId diferente nao confirma
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ itemId: 999 })]).ok, false);
   assert.strictEqual(analisarConfirmacao(ofertaShopee, [node({ itemId: 999, price: 30, priceMin: 30, priceMax: 30 }), node()]).ok, true);

@@ -3,9 +3,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const html = fs.readFileSync('public/index.html', 'utf8');
-const inicio = html.indexOf('/* BACKUP_FILA_INICIO */');
-const fim = html.indexOf('/* BACKUP_FILA_FIM */');
+const html = fs.readFileSync('public/js/app/configuracoes.js', 'utf8');
+const inicio = html.indexOf('function montarBackupFilaAparelho');
+const fim = html.indexOf('A.registrarPagina', inicio);
 assert.ok(inicio >= 0 && fim > inicio, 'bloco do backup deve existir');
 const bloco = html.slice(inicio, fim);
 const api = vm.runInNewContext(bloco + ';({ montarBackupFilaAparelho, nomeArquivoBackupFila });');
@@ -52,6 +52,7 @@ test('monta backup por allowlist, sem comissão nem segredos', () => {
   assert.equal(backup.fila[0].p.productName, 'Produto Teste');
   assert.equal(backup.fila[0].p.offerLink, 'https://exemplo.test/oferta');
   assert.equal(backup.fila[0].p.shopName, 'Loja Teste');
+  assert.equal(backup.fila[0].p.priceDiscountRate, undefined);
   const texto = JSON.stringify(backup);
   for (const proibido of ['SEGREDO', 'commission', 'commissionRate', 'score', 'sessao', 'usuarios', 'tenantProfile', 'Outra Conta', 'jid', 'hash', 'credenciais', 'qr']) {
     assert.ok(!texto.includes(proibido), 'backup não deve conter ' + proibido);
@@ -72,13 +73,9 @@ test('nome do arquivo segue affiliatesync-fila-aparelho-AAAAMMDD-HHMM.json', () 
   assert.equal(api.nomeArquivoBackupFila(new Date(2026, 11, 17, 10, 5)), 'affiliatesync-fila-aparelho-20261217-1005.json');
 });
 
-test('seção fica entre Integrações reais e Sessão neste aparelho, sem envio nem alteração da fila', () => {
-  const integracoes = html.indexOf('Integrações reais');
-  const backup = html.indexOf('Backup neste aparelho');
-  const sessao = html.indexOf('Sessão neste aparelho');
-  assert.ok(integracoes >= 0 && integracoes < backup && backup < sessao);
-  assert.ok(html.includes('Baixa um arquivo com ofertas, links e status salvos neste aparelho. Não envia nada.'));
-  assert.ok(html.includes('onclick="baixarBackupFilaAparelho()">Exportar fila deste aparelho</button>'));
+test('seção Backup em Configurações, sem envio nem alteração da fila', () => {
+  assert.ok(html.includes('Backup da fila deste aparelho'));
+  assert.ok(html.includes('não substitui o backup operacional'));
+  assert.ok(html.includes('data-action="fila-exportar">Exportar fila</button>'));
   assert.ok(!/fetch\s*\(|XMLHttpRequest|sendBeacon|localStorage\.(setItem|removeItem|clear)/.test(bloco));
-  assert.ok(!bloco.includes('affiliatesyncSessaoLocalV1'));
 });

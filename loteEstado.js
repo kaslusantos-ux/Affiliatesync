@@ -163,6 +163,21 @@ async function processarLote(opcoes) {
   });
   let contador = simulacao ? 0 : await repo.contador(dia);
   const resultados = [];
+  let parado = null; // 'pausado' | 'cancelado' apos pausa/cancelamento
+  async function estadoParada() {
+    if (parado) return parado;
+    if (!opcoes.deveParar) return null;
+    const v = await opcoes.deveParar();
+    if (v === 'cancelado' || v === 'cancelar') return 'cancelado';
+    if (v) return 'pausado';
+    return null;
+  }
+  function idMensagemDe(payload) {
+    if (!payload || typeof payload !== 'object') return null;
+    const bruto = payload.mensagemId || payload.messageId ||
+      (payload.key && payload.key.id) || payload.id || null;
+    return bruto ? String(bruto) : null;
+  }
 
   async function terminar(item, resultado) {
     if (opcoes.aoTerminarItem) {
@@ -202,9 +217,12 @@ async function processarLote(opcoes) {
         codigo: "limite_diario", motivo: "limite diario atingido" });
       continue;
     }
-    if (opcoes.deveParar && opcoes.deveParar()) {
-      await terminar(item, { id: item.id, status: "pendente", pulada: true,
-        codigo: "pausado", motivo: "pausado" });
+    const paradaAntes = await estadoParada();
+    if (paradaAntes) {
+      parado = paradaAntes;
+      await terminar(item, { id: item.id,
+        status: paradaAntes === 'cancelado' ? 'cancelado' : 'pendente',
+        pulada: true, codigo: paradaAntes, motivo: paradaAntes });
       continue;
     }
     // Reivindica antes de autorizar: a reserva de idempotencia (criada
@@ -236,6 +254,7 @@ async function processarLote(opcoes) {
           motivo: (verificacao && verificacao.motivo) || "preco_nao_confirmado",
           motivoDetalhe: (verificacao && (verificacao.motivoDetalhe || verificacao.motivo)) ||
             "Preço não confirmado agora; oferta não enviada para não anunciar preço desatualizado.",
+          divergencias: (verificacao && verificacao.divergencias) || null,
           novaVersaoSomentePor: (verificacao && verificacao.novaVersaoSomentePor) || null,
           precoSalvo: verificacao && verificacao.precoSalvo,
           precoAtualMin: verificacao && verificacao.precoAtualMin,
@@ -245,37 +264,43 @@ async function processarLote(opcoes) {
         continue;
       }
     }
+    // Reverifica pausa/cancelamento imediatamente antes do transporte.
+    const paradaAntesTransporte = simulacao ? null : await estadoParada();
+    if (paradaAntesTransporte) {
+      parado = paradaAntesTransporte;
+      try { await repo.atualizarItem(item.id, "pendente", paradaAntesTransporte + " antes do envio"); } catch (e) {}
+      await terminar(item, { id: item.id,
+        status: paradaAntesTransporte === 'cancelado' ? 'cancelado' : 'pendente',
+        pulada: true, codigo: paradaAntesTransporte, motivo: paradaAntesTransporte });
+      continue;
+    }
+    let payloadEnvio = null;
+    let transporteConcluido = false;
     try {
-      const payloadEnvio = await opcoes.enviar(item);
-      const statusFinal = simulacao ? "simulada" : "enviada";
-      if (!simulacao) contador = await repo.incrementarContador(dia);
-      await repo.atualizarItem(item.id, statusFinal, simulacao ? "simulacao" : null);
-      await terminar(item, { id: item.id, status: statusFinal,
-        payload: payloadEnvio && typeof payloadEnvio === 'object'
-          ? { text: payloadEnvio.text || payloadEnvio.caption || '' } : null,
-        codigo: verificacao && verificacao.codigo,
-        precoSalvo: verificacao && verificacao.precoSalvo,
-        precoAtualMin: verificacao && verificacao.precoAtualMin,
-        precoAtualMax: verificacao && verificacao.precoAtualMax,
-        itemId: verificacao && verificacao.itemId,
-        shopId: verificacao && verificacao.shopId });
+      payloadEnvio = await opcoes.enviar(item);
+      transporteConcluido = true;
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
       // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
       if (erro && erro.simularQueda) throw erro;
       const transporteIniciado = Boolean(erro && erro.transporteIniciado);
-      if (erro && erro.codigo === "PAUSADO_ANTES_DO_ENVIO") {
-        await repo.atualizarItem(item.id, "pendente", "pausado antes do envio");
-        await terminar(item, { id: item.id, status: "pausado", pulada: true,
-          codigo: "pausado", motivo: String(erro.message || erro) });
-        break;
+      if (erro && (erro.codigo === "PAUSADO_ANTES_DO_ENVIO" || erro.codigo === "CANCELADO_ANTES_DO_ENVIO")) {
+        const cancelado = erro.codigo === "CANCELADO_ANTES_DO_ENVIO";
+        parado = cancelado ? 'cancelado' : 'pausado';
+        try { await repo.atualizarItem(item.id, "pendente", parado + " antes do envio"); } catch (e) {}
+        await terminar(item, { id: item.id, status: cancelado ? "cancelado" : "pendente", pulada: true,
+          codigo: parado, motivo: String(erro.message || erro) });
+        continue;
       }
       if (transporteIniciado && !simulacao) {
         // Transporte acionado e falhou: pode ter entregue. Duvidosa nos
         // dois registros, consome limite, nunca repete automaticamente.
-        contador = await repo.incrementarContador(dia);
-        await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro));
+        let aviso = null;
+        try { contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
+        try { await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro)); }
+        catch (e) { aviso = 'auditoria_pendente'; }
         await terminar(item, { id: item.id, status: "duvidosa",
+          aviso: aviso || undefined,
           codigo: (erro && erro.codigo) || "envio_duvidoso",
           motivo: String((erro && erro.message) || erro) });
       } else {
@@ -287,7 +312,38 @@ async function processarLote(opcoes) {
           motivo: String((erro && erro.message) || erro) });
       }
     }
-    if (opcoes.intervaloMs && i < opcoes.itens.length - 1) await aguardar(opcoes.intervaloMs);
+    if (transporteConcluido) {
+      // Transporte e persistencia separados: se sendMessage resolveu,
+      // falha de contador/atualizacao nunca volta para pendente nem
+      // cancela reserva; fica enviada + auditoria_pendente (ou
+      // duvidosa se nem isso gravar), com id da mensagem se houver.
+      const statusFinal = simulacao ? "simulada" : "enviada";
+      const mensagemId = idMensagemDe(payloadEnvio);
+      let avisoPersistencia = null;
+      try {
+        if (!simulacao) contador = await repo.incrementarContador(dia);
+      } catch (e) { avisoPersistencia = 'auditoria_pendente'; }
+      try {
+        await repo.atualizarItem(item.id, statusFinal,
+          simulacao ? "simulacao" : (mensagemId ? 'mensagem:' + mensagemId : null));
+      } catch (e) {
+        avisoPersistencia = 'auditoria_pendente';
+        try { await repo.atualizarItem(item.id, "duvidosa", "enviada sem persistencia confirmada"); } catch (e2) {}
+      }
+      await terminar(item, { id: item.id, status: statusFinal,
+        mensagemId: mensagemId || undefined,
+        aviso: avisoPersistencia || undefined,
+        persistenciaPendente: Boolean(avisoPersistencia),
+        payload: payloadEnvio && typeof payloadEnvio === 'object'
+          ? { text: payloadEnvio.text || payloadEnvio.caption || '' } : null,
+        codigo: verificacao && verificacao.codigo,
+        precoSalvo: verificacao && verificacao.precoSalvo,
+        precoAtualMin: verificacao && verificacao.precoAtualMin,
+        precoAtualMax: verificacao && verificacao.precoAtualMax,
+        itemId: verificacao && verificacao.itemId,
+        shopId: verificacao && verificacao.shopId });
+    }
+    if (opcoes.intervaloMs && i < opcoes.itens.length - 1 && !parado) await aguardar(opcoes.intervaloMs);
   }
   return { resultados, contadorDiario: contador, dia };
 }
