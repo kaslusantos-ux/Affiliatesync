@@ -124,6 +124,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
   }
   if(!faltando.length)return Object.assign({},mapa);
   const pedir=async(alvos)=>{
+    const inicioPedir=Date.now();
     const init={method:'POST',headers:headersAfiliadosMl(opcoes,'https://www.mercadolivre.com.br/afiliados/linkbuilder'),body:JSON.stringify({urls:alvos,tag:etiqueta})};
     try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)init.signal=AbortSignal.timeout(10000);}catch(e){}
     const r=await fetchFn('https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink',init);
@@ -143,7 +144,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
     // cookie, URL com parametros ou resposta bruta.
     console.log('[ml-createLink] status='+r.status+' alvos='+alvos.length+
       ' lista='+lista.length+' codigo='+(codigoResposta||'-')+
-      ' item='+(itemEsperado||'-')+' catalogo='+(catalogoEsperado||'-'));
+      ' item='+(itemEsperado||'-')+' catalogo='+(catalogoEsperado||'-')+' ms='+(Date.now()-inicioPedir)+' tagPresente='+Boolean(etiqueta)+' alvoTipos='+alvos.map(tipoAlvo).join(','));
     registrarDiagnostico(r.ok?(lista.length?'createLink_ok':'createLink_vazio')
       :'createLink_http_'+r.status,{httpStatus:r.status,lista:lista.length,codigoResposta:codigoResposta||null,
         chavesTopo:d&&typeof d==='object'?Object.keys(d).filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16):null,
@@ -161,6 +162,9 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
     // (latencia e lista maior que os alvos, sem origem mapeavel).
     // Keyword (produtos distintos) mantem retry individual dos
     // faltantes, marcando o alvo pedido de cada entrada.
+    if((itemEsperado||catalogoEsperado)&&faltando.length>1&&lista.length===0){
+      try{lista=lista.concat((await pedir([faltando[0]])).map(u=>Object.assign({},u,{_alvoPedido:faltando[0]})));}catch(e){}
+    }
     if(lista.length<faltando.length&&faltando.length>1&&!itemEsperado&&!catalogoEsperado){
       const vistos=new Set(lista.map(u=>u&&(u.url||u.original_url||u.originalUrl||u.long_url||u.longUrl)).filter(Boolean));
       for(const alvo of faltando){
@@ -200,20 +204,31 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       return {u:u,curtoBruto:curtoBruto,origemDeclarada:origemDeclarada,
         origem:origem,ambiguo:ambiguo};
     });
+    let resolvidasFinais=resolvidas;
+    if(itemEsperado||catalogoEsperado){
+      const vistosEquivalentes=new Set(); resolvidasFinais=[];
+      for(const r of resolvidas){
+        if(r.origem&&r.curtoBruto){
+          if(vistosEquivalentes.has(r.origem)){registrarDiagnostico('createLink_equivalente_ignorado',{alvoTipo:tipoAlvo(r.origem),alvoIndice:faltando.indexOf(r.origem),curtoPresente:true});continue;}
+          vistosEquivalentes.add(r.origem);
+        }
+        resolvidasFinais.push(r);
+      }
+    }
     const curtosPorOrigem={};
-    resolvidas.forEach(r=>{if(r.origem&&r.curtoBruto){
+    resolvidasFinais.forEach(r=>{if(r.origem&&r.curtoBruto){
       (curtosPorOrigem[r.origem]=curtosPorOrigem[r.origem]||new Set()).add(r.curtoBruto);}});
-    for(let i=0;i<resolvidas.length;i++){
-      const u=resolvidas[i].u;
-      let curto=resolvidas[i].curtoBruto;
-      const origemDeclarada=resolvidas[i].origemDeclarada;
-      const origem=resolvidas[i].origem;
+    for(let i=0;i<resolvidasFinais.length;i++){
+      const u=resolvidasFinais[i].u;
+      let curto=resolvidasFinais[i].curtoBruto;
+      const origemDeclarada=resolvidasFinais[i].origemDeclarada;
+      const origem=resolvidasFinais[i].origem;
       const chavesEntrada=Object.keys(u).filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16);
       const diagEntrada={lista:lista.length,chavesEntrada:chavesEntrada,
         origemDeclaradaPresente:Boolean(origemDeclarada),
         curtoPresente:Boolean(curto),
         alvoTipo:origem?tipoAlvo(origem):null,alvoIndice:origem?faltando.indexOf(origem):null};
-      if(resolvidas[i].ambiguo){registrarDiagnostico('createLink_origem_ambigua',diagEntrada);continue;}
+      if(resolvidasFinais[i].ambiguo){registrarDiagnostico('createLink_origem_ambigua',diagEntrada);continue;}
       if(!origem||!curto){registrarDiagnostico('createLink_sem_origem_ou_curto',diagEntrada);continue;}
       if(curtosPorOrigem[origem]&&curtosPorOrigem[origem].size>1){
         registrarDiagnostico('createLink_origem_conflitante',diagEntrada);continue;}
@@ -2232,7 +2247,15 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       linkColado: link || null
     });
     var regenerado = '';
-    if (fetchFn && opcoes.etiqueta && alvos.length && typeof criar === 'function') {
+    if (opcoes.__titularidadeDuravelInterna === true &&
+        /^https:\/\/meli\.la\//i.test(String(link || ''))) {
+      // Reconfirmacao de oferta ja aprovada: titularidade duravel foi
+      // comprovada no servidor antes; nao regenerar createLink nem
+      // redirect. Identidade/preco atuais seguem conferidos fora.
+      regenerado = String(link);
+      diagnosticoTitularidade.push({ codigo: 'titularidade_duravel_reconfirmacao', origemAtestada: true });
+    }
+    if (!regenerado && fetchFn && opcoes.etiqueta && alvos.length && typeof criar === 'function') {
       var mapaLote = {};
       try { mapaLote = await criar(alvos, opcoesCriar, fetchFn) || {}; }
       catch (e) { diagnosticoTitularidade.push({ codigo: (e && e.codigo) || 'createLink_excecao' }); }

@@ -81,7 +81,7 @@ test('origem declarada de outro item bloqueia, sem semelhante', async () => {
   assert.ok(diag.some((d) => /divergente|sem_origem/.test(d.codigo)));
 });
 
-test('lista 2x1 canonicalizada casa por identidade; conflitante bloqueia', async () => {
+test('lista 2x1 canonicalizada casa por identidade; equivalente aceita primeiro', async () => {
   const diag = [];
   const origemCanon = 'https://www.mercadolivre.com.br/slug/p/' + CAT +
     '?pdp_filters=item_id%3A' + ITEM;
@@ -96,8 +96,8 @@ test('lista 2x1 canonicalizada casa por identidade; conflitante bloqueia', async
     async () => resp(200, { urls: [
       { url: origemCanon, short_url: 'https://meli.la/CodA' },
       { url: origemCanon, short_url: 'https://meli.la/CodB' }] }));
-  assert.deepEqual(mapa, {});
-  assert.ok(diag.some((d) => d.codigo === 'createLink_origem_conflitante'));
+  assert.equal(mapa[ALVO], 'https://meli.la/CodA');
+  assert.ok(diag.some((d) => d.codigo === 'createLink_equivalente_ignorado'));
 });
 
 test('401/403 preserva codigo, sem afirmar expiracao', async () => {

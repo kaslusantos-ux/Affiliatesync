@@ -198,6 +198,7 @@ function norm(p, plat) {
       : (p.titularidadeComprovada === false ? false : null),
     motivoTitularidade: p.motivoTitularidade || null,
     diagnosticoTitularidade: Array.isArray(p.diagnosticoTitularidade) ? p.diagnosticoTitularidade.slice(0, 12) : null,
+    diagnosticoTitularidadeDetalhe: p.diagnosticoTitularidadeDetalhe || null,
     condicaoIndeterminada: p.condicaoIndeterminada === true,
     enriquecimentoErro: p.enriquecimentoErro || null,
     enriquecidoEm: p.enriquecidoEm || null,
@@ -447,7 +448,7 @@ function registrarRotas(app, opcoes) {
       res.json({ produtos });
     } catch (e) {
       const c = ambienteHomologacao.classificarErroMarketplace(String(b.plataforma || ''), e);
-      res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem,
+      res.status(c.httpStatus).json({ ok: false, codigo: c.codigo, erro: c.mensagem + ((c.codigoOriginal||e.fontesMl) ? ' Código: '+String(c.codigoOriginal||c.codigo||'').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64)+'. Fontes: '+String(Array.isArray(e.fontesMl)?e.fontesMl.join(','):e.fontesMl||'').replace(/[^A-Za-z0-9_,:.-]/g,'').slice(0,200)+'.' : ''),
         codigoOriginal: c.codigoOriginal || null, etapa: c.etapa || null,
         fontesMl: (e && e.fontesMl) || null,
         itemId: (e && e.itemId) || null, catalogoId: (e && e.catalogoId) || null });

@@ -522,6 +522,7 @@ function rebaixarAprovacoesReconfirmacao(itens, resultados) {
   for (const r of Array.isArray(resultados) ? resultados : []) {
     if (!r || !r.aprovacaoId) continue;
     const codigo = String(r.codigo || r.status || '');
+    if (['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(codigo)) continue;
     if (!CODIGOS_REBAIXA_REVISAO.has(codigo) &&
         r.exigeNovaAprovacao !== true) continue;
     const item = fila.find((i) => aprovacaoDoItem(i) === r.aprovacaoId);

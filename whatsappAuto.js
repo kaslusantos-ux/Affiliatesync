@@ -847,7 +847,8 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
           cookie:cred.mlCookie||cred.mlLinkbuilderCookie,
           etiqueta:cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta,
           usuario:usuarioOpcoes||o.usuario||o._usuario,
-          oauthUsuario:usuarioOpcoes||o.usuario||o._usuario
+          oauthUsuario:usuarioOpcoes||o.usuario||o._usuario,
+          __titularidadeDuravelInterna:true
         },fetch);
         produto=r&&(r.produto||(r.produtos&&r.produtos[0]));
       }

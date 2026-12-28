@@ -245,7 +245,7 @@ async function simularFilaSelecionada(usuario, ofertas, verificar, opcoesSimulac
         registro: opcoesSimulacao && opcoesSimulacao.registroLink,
         arquivo: opcoesSimulacao && opcoesSimulacao.arquivo
       });
-      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: aut.codigo !== 'link_afiliado_nao_comprovado' };
+      if (!aut.ok) return { ok: false, codigo: aut.codigo, motivo: aut.motivo, divergencias: aut.divergencias || null, exigeNovaAprovacao: !['link_afiliado_nao_comprovado','reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')), transitorio: ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')), repetivel: ['reconfirmacao_timeout_simulacao','reconfirmacao_timeout','timeout','rede','indisponivel'].includes(String(aut.codigo||'')) };
       item.oferta.__mensagemAutorizada = aut.mensagem;
       return { ok: true, mensagemAutorizada: aut.mensagem };
     };
