@@ -85,5 +85,5 @@ test('central: permalink primeiro e uma chamada createLink em lote', () => {
   assert.ok(!src.includes('filaLinksMl=tarefa.catch'));
   assert.ok(src.includes('}, 12000);'));
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8')
-    .includes('os001d-integral-27'));
+    .includes('os001d-integral-28'));
 });

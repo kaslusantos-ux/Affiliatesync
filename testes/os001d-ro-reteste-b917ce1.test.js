@@ -96,7 +96,7 @@ test('resumo simulacao unico e resultado antigo limpo ao iniciar', () => {
   assert.ok((op.match(/E\.labResultado = null;/g) || []).length >= 3);
   assert.ok((op.match(/E\.labStatus = '';/g) || []).length >= 2);
   assert.ok(op.includes("E.labStatus = 'A simulação não foi concluída.';"));
-  assert.ok(ler('public/index.html').includes('os001d-integral-27'));
+  assert.ok(ler('public/index.html').includes('os001d-integral-28'));
 });
 
 test('links ML exatos: hub-url, sem criar links e fontes com codigo', () => {

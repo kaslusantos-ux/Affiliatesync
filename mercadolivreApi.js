@@ -119,14 +119,18 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
          mesmoCodigoColado:Boolean(opcoes.linkColado&&
            String(opcoes.linkColado).replace(/\/$/,'')===c.link.replace(/\/$/,''))});
       mapa[u]=c.link;
+      // Identidade unica (por link): um equivalente comprovado basta;
+      // reler o registro duravel de cada forma era latencia sequencial
+      // sem prova nova. Keyword (produtos distintos) segue todos.
+      if(itemEsperado||catalogoEsperado)return Object.assign({},mapa);
     }
     else{faltando.push(u);delete cacheLinksMl[chaveCache(u)];}
   }
   if(!faltando.length)return Object.assign({},mapa);
-  const pedir=async(alvos)=>{
+  const pedir=async(alvos,timeoutMs)=>{
     const inicioPedir=Date.now();
     const init={method:'POST',headers:headersAfiliadosMl(opcoes,'https://www.mercadolivre.com.br/afiliados/linkbuilder'),body:JSON.stringify({urls:alvos,tag:etiqueta})};
-    try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)init.signal=AbortSignal.timeout(10000);}catch(e){}
+    try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)init.signal=AbortSignal.timeout(timeoutMs||10000);}catch(e){}
     const r=await fetchFn('https://www.mercadolivre.com.br/affiliate-program/api/v2/affiliates/createLink',init);
     const d=await r.json().catch(()=>null);
     const listaBruta=(d&&Array.isArray(d.urls))?d.urls
@@ -150,21 +154,24 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         chavesTopo:d&&typeof d==='object'?Object.keys(d).filter(k=>/^[A-Za-z0-9_.-]{1,40}$/.test(k)).slice(0,16):null,
         tipoResposta:Array.isArray(d)?'array':(d&&typeof d==='object'?'objeto':typeof d),
         contentType:String((r.headers&&r.headers.get&&r.headers.get('content-type'))||'').split(';')[0].slice(0,60)||null});
+    if(r.status===401||r.status===403)recusadoAuth=true;
     if(!r.ok)return [];
     return lista;
   };
+  const curtosRegistrados=new Map(); let recusadoAuth=false;
+  const temUtilizavel=()=>faltando.some(u=>mapa[u]);
   try{
-    let lista=await pedir(faltando);
-    // Um alvo invalido nao pode derrubar o lote inteiro: regenera
-    // individualmente os que faltaram, pelo mesmo createLink.
-    // Por link (identidade esperada unica), alvos sao formas do
-    // mesmo anuncio: nao repetir createLink individual por alvo
-    // (latencia e lista maior que os alvos, sem origem mapeavel).
-    // Keyword (produtos distintos) mantem retry individual dos
-    // faltantes, marcando o alvo pedido de cada entrada.
-    if((itemEsperado||catalogoEsperado)&&faltando.length>1&&lista.length===0){
-      try{lista=lista.concat((await pedir([faltando[0]])).map(u=>Object.assign({},u,{_alvoPedido:faltando[0]})));}catch(e){}
+    let lista;
+    try{lista=await pedir(faltando);}
+    catch(e){
+      // Lote estourou timeout/rede: por link ainda tenta o primario
+      // individual (keyword) abaixo; keyword mantem retorno parcial.
+      if(!itemEsperado&&!catalogoEsperado)throw e;
+      registrarDiagnostico('createLink_lote_falhou');
+      lista=[];
     }
+    // Keyword (produtos distintos): um alvo invalido nao derruba o
+    // lote; regenera individualmente os que faltaram, mesmo createLink.
     if(lista.length<faltando.length&&faltando.length>1&&!itemEsperado&&!catalogoEsperado){
       const vistos=new Set(lista.map(u=>u&&(u.url||u.original_url||u.originalUrl||u.long_url||u.longUrl)).filter(Boolean));
       for(const alvo of faltando){
@@ -172,6 +179,33 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         try{lista=lista.concat((await pedir([alvo])).map(u=>Object.assign({},u,{_alvoPedido:alvo})));}catch(e){}
       }
     }
+    await processarLista(lista);
+    // Por link (identidade unica): o lote de formas equivalentes NAO
+    // e o mecanismo do garimpo por palavra-chave (permalink unico por
+    // produto). Se o lote volta vazio OU nao rende nenhum utilizavel
+    // (origem divergente/sem curto/registro falhou), tenta o alvo
+    // primario sozinho -- exatamente como a keyword -- e depois as
+    // demais formas distintas, parando no primeiro comprovado.
+    if((itemEsperado||catalogoEsperado)&&!temUtilizavel()&&!recusadoAuth){
+      const tiposTentados=new Set(); let tentativas=0;
+      for(const alvo of faltando){
+        if(temUtilizavel()||tentativas>=4)break;
+        const tipo=tipoAlvo(alvo);
+        if(tiposTentados.has(tipo))continue;
+        tiposTentados.add(tipo); tentativas++;
+        registrarDiagnostico('createLink_retry_individual',
+          {alvoTipo:tipo,alvoIndice:faltando.indexOf(alvo)});
+        try{
+          const individual=await pedir([alvo],6000);
+          await processarLista(individual.map(u=>
+            Object.assign({},u,{_alvoPedido:alvo})));
+        }catch(e){registrarDiagnostico('createLink_retry_falhou',
+          {alvoTipo:tipo,alvoIndice:faltando.indexOf(alvo)});}
+      }
+    }
+    return Object.assign({},mapa);
+  }catch(e){console.log('[ml-createLink] falhou codigo='+String((e&&(e.codigo||e.code))||'rede').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64));registrarDiagnostico('createLink_rede');return Object.assign({},mapa);}
+  async function processarLista(lista){
     // Resolve a origem de cada entrada ANTES de registrar: string
     // exata, ou identidade (item/catalogo) unica quando o ML
     // canonicaliza a origem declarada (slug/pdp_filters recodificado).
@@ -219,6 +253,17 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
     resolvidasFinais.forEach(r=>{if(r.origem&&r.curtoBruto){
       (curtosPorOrigem[r.origem]=curtosPorOrigem[r.origem]||new Set()).add(r.curtoBruto);}});
     for(let i=0;i<resolvidasFinais.length;i++){
+      // Identidade unica: primeiro equivalente registrado+relido
+      // encerra; registrar os demais era latencia sequencial no
+      // registro duravel (buscar+gravar+reler por forma) sem prova
+      // nova -- causa de >60s mesmo com createLink respondendo.
+      if((itemEsperado||catalogoEsperado)&&temUtilizavel()){
+        registrarDiagnostico('createLink_equivalente_ignorado',
+          {alvoTipo:resolvidasFinais[i].origem?tipoAlvo(resolvidasFinais[i].origem):null,
+           alvoIndice:resolvidasFinais[i].origem?faltando.indexOf(resolvidasFinais[i].origem):null,
+           curtoPresente:Boolean(resolvidasFinais[i].curtoBruto)});
+        continue;
+      }
       const u=resolvidasFinais[i].u;
       let curto=resolvidasFinais[i].curtoBruto;
       const origemDeclarada=resolvidasFinais[i].origemDeclarada;
@@ -262,6 +307,24 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
          (catalogoDeclarado&&catalogoDeclarado===catalogoRegistro)));
       diagEntrada.origemIdentidadeConfere=origemAtestada;
       if(!usuario){registrarDiagnostico('usuario_ausente');continue;}
+      // Mesmo curto ja registrado nesta chamada para a MESMA
+      // identidade: reaproveita sem nova ida ao registro. Mesmo
+      // curto para identidade diferente e conflito: bloqueia.
+      const identidadeCurto=[itemRegistro||null,catalogoRegistro||null];
+      if(curtosRegistrados.has(curto)){
+        const registrada=curtosRegistrados.get(curto);
+        const compativel=identidadeCurto.some((v,i)=>v&&registrada[i]&&v===registrada[i])&&
+          identidadeCurto.every((v,i)=>!v||!registrada[i]||v===registrada[i]);
+        if(compativel){
+          registrarDiagnostico('createLink_curto_ja_registrado',
+            Object.assign({origemAtestada:origemAtestada},diagEntrada));
+          mapa[origem]=curto;
+          cacheLinksMl[chaveCache(origem)]={link:curto,expiraEm:agora+TTL};
+        }else{
+          registrarDiagnostico('createLink_curto_conflito_identidade',diagEntrada);
+        }
+        continue;
+      }
       try{
         const salvo=await envioSeguro.registrarLinkGeradoServidor({link:curto,usuario:usuario,marketplace:'mercadolivre',itemId:itemRegistro,catalogoId:catalogoRegistro,fonte:'createLink-conta-autenticada'},opcoes.registroOpcoes);
         if(!salvo)throw Object.assign(new Error('registro sem identidade'),{codigo:'registro_sem_identidade'});
@@ -272,10 +335,10 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       registrarDiagnostico(origemAtestada?'createLink_origem_atestada':'createLink_sem_atestacao_origem',
         Object.assign({origemAtestada:origemAtestada,mesmoCodigoColado:mesmoCodigoColado,informativo:true},diagEntrada));
       mapa[origem]=curto;
+      curtosRegistrados.set(curto,[itemRegistro||null,catalogoRegistro||null]);
       cacheLinksMl[chaveCache(origem)]={link:curto,expiraEm:agora+TTL};
     }
-    return Object.assign({},mapa);
-  }catch(e){console.log('[ml-createLink] falhou codigo='+String((e&&(e.codigo||e.code))||'rede').replace(/[^A-Za-z0-9_.-]/g,'').slice(0,64));registrarDiagnostico('createLink_rede');return Object.assign({},mapa);}
+  }
 } function numeroMl(v){if(typeof v==='number')return v;if(v&&typeof v==='object')return numeroMl(v.amount||v.value||v.price||0);const n=Number(String(v||'').replace(/[^0-9,.-]/g,'').replace('.','').replace(',','.'));return isFinite(n)?n:0;} function extrairPolycardsMl(dados,etiqueta,limite){const achados=[];const vistos={};function andar(o){if(!o||achados.length>=limite)return;if(Array.isArray(o)){o.forEach(andar);return;}if(typeof o!=='object')return;const nome=(typeof o.title==='string'?o.title:'')||o.name||o.product_title||profundoMl(o,['title','name','product_title','headline'],0);const preco=numeroMl(o.price||o.sale_price||o.current_price)||precoProfundoMl(o,0);const url=o.permalink||o.product_url||o.url||o.link||profundoMl(o,['permalink','product_url','url','link'],0);const id=String(o.item_id||o.product_id||o.id||profundoMl(o,['item_id','product_id'],0)||'');const foto=o.image||o.thumbnail||o.picture||o.photo||o.image_url||profundoMl(o,['image','thumbnail','picture','photo','image_url','src'],0);if(nome&&preco>0&&(url||id)&&!/account verification|gz\//i.test(nome+' '+url)){const chave=id||url||nome;if(!vistos[chave]){vistos[chave]=1;const linkBase=url||('https://produto.mercadolivre.com.br/'+id.replace(/^(MLB)(\d+)$/,'$1-$2'));const link=linkComissaoMl(linkBase,etiqueta);const p={id:id||chave,marketplace:'mercadolivre',nome:String(nome),preco:preco,precoAntigo:(function(){var v=null;(function andar2(x,p){if(v||!x||typeof x!=='object'||p>6)return;['original_price','previous_price','list_price','regular_amount','precoAntigo','precoOriginal'].forEach(function(k){if(!v){var n=numeroMl(x[k]);if(n>preco)v=n;}});Object.keys(x).forEach(function(k){andar2(x[k],p+1);});})(o,0);return v;})(),imagem:fotoMl(o,0)||(typeof foto==='string'?foto:''),link:link,linkAfiliado:link,etiqueta:etiqueta,urlOriginal:linkBase};p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);achados.push(p);}}Object.keys(o).forEach(function(k){andar(o[k]);});}andar(dados);return achados;} async function buscarHubAfiliadosMl(termo,limite,opcoes,fetchFn,offsetHub){const initHub={method:'POST',headers:headersAfiliadosMl(opcoes),body:JSON.stringify({search:termo,sort:'relevance',filters:[],offset:offsetHub||0})};try{if(typeof AbortSignal!=='undefined'&&AbortSignal.timeout)initHub.signal=AbortSignal.timeout(8000);}catch(e){}const r=await fetchFn('https://www.mercadolivre.com.br/affiliate-program/api/hub/search?is_affiliate=true&device=desktop',initHub);console.log('[garimpo-ml] hub status='+r.status+' cookieNomes='+nomesCookieMl(opcoes.cookie).join(',')+' csrf='+(nomesCookieMl(opcoes.cookie).includes('_csrf')?'sim':'nao'));if(r.status===401||r.status===403){const e=new Error('Sessao do Mercado Livre expirada ou bloqueada. Cole um cookie novo em Configuracoes e tente de novo.');e.codigo='ML_COOKIE_EXPIRADO';e.httpStatus=r.status;throw e;}if(!r.ok){const e=new Error('Nao foi possivel buscar no Mercado Livre agora. Tente novamente em instantes.');e.codigo='HUB_HTTP_'+r.status;e.httpStatus=r.status;throw e;}const dados=await r.json().catch(()=>null);let produtos=extrairPolycardsMl(dados,opcoes.etiqueta,limite);console.log('[garimpo-ml] hub produtos='+produtos.length+' comFoto='+produtos.filter(p=>p.imagem).length+' '+resumoSeguroMl(dados)+' chavesPolycard='+Array.from(chavesMl(dados&&dados.polycard_client_model,0)).slice(0,80).join(',')+' fotoTemplate='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.picture_template||'').slice(0,160)+' fotoPrefix='+String(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycard_context&&dados.polycard_client_model.polycard_context.url_prefix||'').slice(0,120)+' picturesExemplo='+JSON.stringify(dados&&dados.polycard_client_model&&dados.polycard_client_model.polycards&&dados.polycard_client_model.polycards[0]&&dados.polycard_client_model.polycards[0].pictures||null).slice(0,220));if(!produtos.length){const e=new Error('Nenhum produto encontrado no Mercado Livre. Confira a etiqueta e o cookie salvos em Configuracoes.');e.codigo='HUB_VAZIO_'+r.status;e.httpStatus=r.status;throw e;}const mapa=opcoes&&opcoes.semCriarLinks?{}:await criarLinksAfiliadosMl(produtos.map(p=>p.urlOriginal),opcoes,fetchFn);produtos.forEach(function(p){if(mapa[p.urlOriginal]){p.link=mapa[p.urlOriginal];p.linkAfiliado=p.link;p.mensagemPreview=formatarOfertaMercadoLivre(p,p.link,null);}});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};} function analisarLinkMl(link){const texto=String(link||'').trim();const idMatch=texto.match(/MLB-?(\d{6,})/i);const id=idMatch?('MLB'+idMatch[1]):'';let slug='';try{const u=new URL(texto);const partes=u.pathname.split('/').filter(Boolean);slug=partes.find(p=>p.includes('-')&&!/^MLB/i.test(p))||partes[partes.length-1]||'';if(/^MLB-/i.test(slug))slug=slug.replace(/^MLB-\d+-?/i,'');}catch(e){}slug=slug.replace(/-_JM.*$/i,'').replace(/\.html$/i,'');const nome=slug?slug.replace(/-/g,' ').replace(/\b\w/g,c=>c.toUpperCase()):'';return{id:id,nome:nome,url:texto};} async function produtoPorLinkMl(link,opcoes,fetchFn){fetchFn=fetchFn||fetch;const info=analisarLinkMl(link);if(!/mercadolivre\.com\.br|meli\.la/i.test(info.url))throw new Error('Cole um link de produto do Mercado Livre.');if(info.nome){try{const busca=await buscarHubAfiliadosMl(info.nome,20,opcoes,fetchFn);const achado=busca.produtos.find(p=>info.id&&String(p.id).replace('-','')===info.id)||(!info.id&&info.nome.includes(' ')?busca.produtos.find(p=>String(p.nome||p.titulo||'').toLowerCase().includes(info.nome.split(' ')[0].toLowerCase())):null);if(achado)return{termo:link,total:1,envioHabilitado:false,produtos:[achado]};}catch(e){console.log('[garimpo-ml] hub por link falhou');}}const mapa=await criarLinksAfiliadosMl([info.url],opcoes,fetchFn);const comissao=mapa[info.url]||linkComissaoMl(info.url,opcoes.etiqueta);const p={id:info.id||info.url,marketplace:'mercadolivre',nome:info.nome||'Produto Mercado Livre',preco:0,precoAntigo:null,imagem:'',link:comissao,linkAfiliado:comissao,etiqueta:opcoes.etiqueta,urlOriginal:info.url};p.mensagemPreview=formatarOfertaMercadoLivre(p,comissao,null);return{termo:link,total:1,envioHabilitado:false,produtos:[p]};} async function buscarApiComCookieMl(termo,limite,opcoes,fetchFn){try{const r=await fetchFn(API+'/sites/MLB/search?q='+encodeURIComponent(termo)+'&limit='+limite,{headers:{Cookie:opcoes.cookie,accept:'application/json','User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36'}});console.log('[garimpo-ml] api status='+r.status);if(!r.ok)return null;const dados=await r.json().catch(()=>null);const itens=(dados&&dados.results)||[];if(!itens.length)return null;const produtos=itens.slice(0,limite).map(function(item){const p=normalizarProduto(item);const link=linkComissaoMl(item.permalink||p.link,opcoes.etiqueta);p.link=link;p.linkAfiliado=link;p.etiqueta=opcoes.etiqueta;p.mensagemPreview=formatarOfertaMercadoLivre(p,link,null);return p;});return{termo:termo,total:produtos.length,envioHabilitado:false,produtos:produtos};}catch(e){console.log('[garimpo-ml] api falhou');return null;}} async function buscarProdutosMercadoLivre(termo,limite,opcoes,fetchFn){opcoes=Object.assign({},opcoes||{});if(opcoes.etiqueta&&typeof opcoes.etiqueta==='object')opcoes.etiqueta=String(opcoes.etiqueta.mlEtiqueta||opcoes.etiqueta.etiquetaMl||opcoes.etiqueta.etiqueta||opcoes.etiqueta.tagMl||opcoes.etiqueta.tag||'').replace(/^.*\/social\//,'').split(/[/?#]/)[0];fetchFn=fetchFn||opcoes.fetchFn||fetch;const resultado=/mercadolivre\.com\.br|meli\.la/i.test(String(termo||''))&&opcoes.etiqueta&&opcoes.cookie?await produtoPorLinkMl(termo,opcoes,fetchFn):await buscarProdutosMercadoLivreInterno(termo,limite,opcoes,fetchFn);return Array.isArray(resultado)?resultado:(resultado.produtos||[]);} async function buscarProdutosMercadoLivreInterno(termo, limite, opcoes) {
   opcoes = opcoes || {};
   const busca = String(termo || '').trim();
@@ -1762,9 +1825,51 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
       fonte: 'api-ml-item', fontePreco: 'api-ml-item'
     };
   }
+  function tituloSlugMl(urlFinal) {
+    // Slug do destino do redirect e o titulo que o garimpo por
+    // palavra-chave buscaria no Hub. Sem ele, link so com item (sem
+    // catalogo) nao tinha busca por titulo e o preco exato falhava
+    // mesmo com a keyword achando o mesmo card. Candidato continua
+    // filtrado por identidade exata: slug nunca aceita semelhante.
+    var texto = String(urlFinal || '');
+    for (var volta = 0; volta < 3; volta++) {
+      var aninhado = texto.match(/[?&#](?:go|redirect|url|target|destination)=([^&#\s]+)/i);
+      if (!aninhado) break;
+      try { texto = decodeURIComponent(aninhado[1]); } catch (e) { break; }
+    }
+    var caminho = texto;
+    try { caminho = new URL(texto).pathname; } catch (e) {}
+    try { caminho = decodeURIComponent(caminho); } catch (e) {}
+    var partes = caminho.split('/').filter(Boolean);
+    var slug = '';
+    for (var i = 0; i < partes.length; i++) {
+      var parte = partes[i].replace(/-_JM.*$/i, '').replace(/\.html$/i, '');
+      if (/^(p|up|sec|social|perfil|profile|gz)$/i.test(parte)) continue;
+      if (/^MLBU?\d+$/i.test(parte)) continue;
+      parte = parte.replace(/^MLB-\d+-?/i, '').replace(/-MLB\d+$/i, '');
+      if (parte.split('-').filter(Boolean).length >
+          slug.split('-').filter(Boolean).length) slug = parte;
+    }
+    var palavras = slug.split('-').filter(function (w) {
+      return w && !/^MLBU?\d+$/i.test(w);
+    }).slice(0, 10);
+    if (palavras.length < 2 || palavras.join(' ').length < 8) return '';
+    return palavras.join(' ');
+  }
   async function recuperarHubTituloMl(info, opcoes, fetchFn, hubFn) {
     if (!hubFn || !fetchFn) return null;
     var titulos = [];
+    var slugTitulo = tituloSlugMl(info.urlFinal);
+    if (slugTitulo) {
+      try {
+        var achadosSlug = await hubFn(slugTitulo, 20, opcoes, fetchFn);
+        var produtoSlug = candidatoHubExatoMl(achadosSlug, info);
+        if (produtoSlug) {
+          produtoSlug.fontePreco = 'hub-ml-titulo-exato';
+          return produtoSlug;
+        }
+      } catch (e) { /* segue catalogo/pagina; erro entra nas fontes */ }
+    }
     if (info.catalogoId) {
       try {
         var headers = { accept: 'application/json' };
@@ -1811,12 +1916,15 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
         }
       } catch (e) {}
     }
-    if (!titulos.length && info.catalogoId) {
+    if (!titulos.length && (info.catalogoId || info.itemId)) {
       try {
         var envioSeguro = require('./envioSeguro');
         var pagina = await envioSeguro.buscarPaginaMlSegura(
-          'https://www.mercadolivre.com.br/p/' + info.catalogoId +
-          (info.itemId ? '?pdp_filters=item_id:' + info.itemId : ''),
+          info.catalogoId
+            ? 'https://www.mercadolivre.com.br/p/' + info.catalogoId +
+              (info.itemId ? '?pdp_filters=item_id:' + info.itemId : '')
+            : 'https://produto.mercadolivre.com.br/' +
+              info.itemId.replace(/^(MLB)(\d+)$/, '$1-$2'),
           { cookie: opcoes.cookie }, fetchFn);
         var html = String(pagina.html || '');
         var og = (html.match(/property=["']og:title["'][^>]*content=["']([^"']+)["']/i) ||
@@ -2273,9 +2381,12 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             // identico ao colado; identidade exata + titularidade
             // da conta sao o criterio. Sem atestacao, o redirect
             // continua precisando mostrar a identidade.
+            // Identidade esperada e unica nesta chamada: atestacao de
+            // qualquer forma equivalente prova o mesmo item/catalogo.
+            // Exigir alvoIndice===i quebrava quando cache/filtro
+            // deslocava os indices entre alvos e faltando.
             var atestado = diagnosticoTitularidade
-              .some(function (d) { return d.origemAtestada === true &&
-                (d.alvoIndice == null || d.alvoIndice === i); });
+              .some(function (d) { return d.origemAtestada === true; });
             var infoRegenerado = await redirectSeguro(candidato, opcoes, fetchFn);
             var itemEsperado = String(produto.itemId || '').toUpperCase();
             var catalogoEsperado = String(produto.catalogoId || '').toUpperCase();
@@ -2444,6 +2555,7 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
   central.__titularidadeCentral = true;
   module.exports.produtoPorLinkMl = central;
   module.exports.__redirectSeguroMlParaTeste = redirectSeguro;
+  module.exports.__tituloSlugMlParaTeste = tituloSlugMl;
   module.exports.__limparCacheMlParaTeste = function () { cacheIdentidadeMl.clear(); cacheProdutoMl.clear(); };
   module.exports.__criarLinksAfiliadosMlParaTeste = criarLinksAfiliadosMl;
   try { produtoPorLinkMl = central; } catch (e) {}
