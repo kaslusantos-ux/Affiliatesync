@@ -1146,12 +1146,30 @@
           l.status === 'erro' || l.status === 'duvidosa' ? 'err' : 'pending') + '</div>';
     }).join('') + '</section>'
       : A.vazio('Histórico vazio', 'Registros reais do servidor aparecem aqui.');
-    var agendados = agendamento.horario
-      ? '<section class="card"><div class="line"><div><h3>Lote agendado</h3>' +
-        '<p class="muted">' + esc(A.dataHora(agendamento.horario)) +
-        ' · alerta com o painel aberto; disparo automático ainda não liberado.</p></div>' +
-        '<button type="button" class="btn danger-btn" data-action="lote-cancelar-agendamento">Cancelar</button></div></section>'
-      : A.vazio('Nenhum agendamento', 'Aprove as ofertas, escolha destino e “Agendar no servidor”.');
+    var listaAg = Array.isArray(E.agendamentosServidor) ? E.agendamentosServidor : [];
+    var agendados = listaAg.length
+      ? '<section class="card">' + listaAg.map(function (ag) {
+          var ofertasAg = Array.isArray(ag.ofertas) ? ag.ofertas : [];
+          var botoes = '';
+          if (ag.estado === 'agendado' || ag.estado === 'executando') {
+            botoes += '<button type="button" class="btn secondary" data-action="agendamento-controlar" data-id="' + esc(ag.id) + '" data-acao="pausar">Pausar</button>';
+          }
+          if (ag.estado === 'pausado') {
+            botoes += '<button type="button" class="btn secondary" data-action="agendamento-controlar" data-id="' + esc(ag.id) + '" data-acao="retomar">Retomar</button>';
+          }
+          if (['agendado', 'pausado', 'executando'].includes(ag.estado)) {
+            botoes += '<button type="button" class="btn danger-btn" data-action="agendamento-controlar" data-id="' + esc(ag.id) + '" data-acao="cancelar">Cancelar</button>';
+          }
+          return '<div class="line"><div><h3>' + esc(ag.destino_nome || ag.destino_jid || 'Lote agendado') + '</h3>' +
+            '<p class="muted">' + esc(A.dataHora(ag.executar_em)) + ' · ' + ofertasAg.length +
+            ' oferta(s) · intervalo ' + esc(ag.intervalo_segundos || 120) + 's' +
+            (ag.erro ? ' · ' + esc(ag.erro) : '') + '</p></div>' +
+            A.statusHtml(ag.estado || 'agendado', ag.estado === 'concluido' ? 'ok' :
+              ['cancelado', 'nao_executado', 'impedido_bloqueio', 'concluido_com_erros'].includes(ag.estado) ? 'err' : 'pending') +
+            botoes + '</div>';
+        }).join('') + '</section>'
+      : A.vazio('Nenhum agendamento', E.agendamentosErro ||
+          'Aprove as ofertas, escolha destino e “Agendar no servidor”.');
     return A.cabecalhoPagina('Lotes', 'Fila revisável, aprovação explícita e destino confirmado',
       '<button type="button" class="btn secondary" data-go="garimpo">Garimpar</button>') +
       A.abas([['montar', 'Montar lote'], ['agendados', 'Agendados'],
@@ -1339,13 +1357,35 @@
   A.registrarPagina('garimpo', paginaGarimpo);
   A.registrarPagina('lotes', paginaLotes);
   A.registrarPagina('laboratorio', paginaLaboratorio);
+  async function controlarLotePainel(acao) {
+    if (A.ehAdmin()) {
+      // Admin: painel principal (WhatsApp principal), como antes.
+      E.waStatus = await A.api('/api/whatsapp-auto/' + acao, 'POST', {});
+      A.toast(acao === 'pausar' ? 'Lote pausado pelo servidor.' :
+        acao === 'cancelar' ? 'Lote cancelado pelo servidor. Itens restantes não serão enviados.' :
+        'Pausa removida pelo servidor.');
+      A.render();
+      return;
+    }
+    // Operador: somente os proprios agendamentos; nunca o principal.
+    await A.atualizarOperacao();
+    var lista = Array.isArray(E.agendamentosServidor) ? E.agendamentosServidor : [];
+    var alvo = acao === 'retomar'
+      ? lista.find(function (ag) { return ag.estado === 'pausado'; })
+      : lista.find(function (ag) { return ag.estado === 'executando'; }) ||
+        lista.find(function (ag) { return ag.estado === 'agendado'; });
+    if (!alvo) throw new Error('Nenhum agendamento seu para ' + acao + ' agora.');
+    await A.api('/api/agendamentos/' + encodeURIComponent(alvo.id) + '/' + acao, 'POST', {});
+    A.toast('Seu agendamento foi atualizado: ' + acao + '.');
+    await A.atualizarOperacao();
+  }
   A.registrarAcoes({
     'atualizar-operacao': function () { return A.atualizarOperacao(); },
     'nova-oferta': function () { limparGerador(); abrirGerador(null); },
     'acesso-rapido': function () { abrirAcessoRapido(); },
     'garimpo-rapido': function (btn) { irParaControleGarimpo(btn.dataset.valor); },
     'garimpo-aba': function (btn) { E.garTab = btn.dataset.valor; A.render(); },
-    'lotes-aba': function (btn) { E.lotTab = btn.dataset.valor; A.render(); },
+    'lotes-aba': function (btn) { E.lotTab = btn.dataset.valor; A.render(); if (E.lotTab === 'agendados') return A.atualizarOperacao(); },
     'garimpo-mercado': function (btn) {
       var anterior = E.mercado;
       E.mercado = btn.dataset.valor;
@@ -1707,16 +1747,22 @@
     },
     'change:lote-data': async function (campo) {
       if (!campo.value) return;
-      if (!E.destino) throw new Error('Marque o grupo de destino antes de agendar.');
+      var destinoJid = destinoSimulacao();
+      if (!destinoJid) throw new Error('Marque o grupo de destino antes de agendar.');
+      var destinoNome = E.destino ? E.destino.nome : 'Destino simulado (homologação)';
       var sel = selecionadas();
-      var aprovadas = sel.filter(function (x) { return A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item); });
+      var aprovadas = sel.filter(function (x) {
+        return (A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item)) ||
+          (E.homologacao && ehFixtureSimulacao(x.item));
+      });
       if (!aprovadas.length || aprovadas.length !== sel.length) throw new Error('Aprove coletivamente todas as selecionadas antes de agendar.');
-      var ofertas = aprovadas.map(function (x) { var item=x.item; return Object.assign({}, A.itemProduto(item), { titulo:A.tituloProduto(A.itemProduto(item)), aprovacaoId:item.aprovacaoId||A.itemProduto(item).aprovacaoId, aprovacaoVersao:item.aprovacaoVersao, precoSnapshot:item.precoSnapshot||A.itemProduto(item).precoSnapshot, mensagemAprovada:item.mensagemAprovada||A.itemProduto(item).mensagemAprovada, estado:item.estado, selecionada:true }); });
+      var ofertas = aprovadas.map(function (x) { var item=x.item; var prod=A.itemProduto(item); return Object.assign({}, prod, { titulo:A.tituloProduto(prod), aprovacaoId:item.aprovacaoId||prod.aprovacaoId, aprovacaoVersao:item.aprovacaoVersao, precoSnapshot:item.precoSnapshot||prod.precoSnapshot, mensagemAprovada:item.mensagemAprovada||prod.mensagemAprovada||(E.homologacao&&ehFixtureSimulacao(item)?(item.msg||item.mensagem||prod.mensagemPronta||prod.mensagem):undefined), estado:item.estado, selecionada:true }); });
       var intervaloCampo=document.getElementById('lote-intervalo');
-      var r=await A.api('/api/agendamentos','POST',{destinoJid:E.destino.jid,destinoNome:E.destino.nome,executarEm:campo.value,intervaloSegundos:Number(intervaloCampo&&intervaloCampo.value)||120,ofertas:ofertas});
+      var r=await A.api('/api/agendamentos','POST',{destinoJid:destinoJid,destinoNome:destinoNome,executarEm:campo.value,intervaloSegundos:Number(intervaloCampo&&intervaloCampo.value)||120,ofertas:ofertas});
       A.gravarJson('affiliatesyncLoteAgendadoV1',{id:r.agendamento.id,horario:r.agendamento.executar_em});
       A.toast('Lote agendado no servidor para '+A.dataHora(r.agendamento.executar_em)+'.');
-      A.render();
+      E.lotTab='agendados';
+      await A.atualizarOperacao();
     },
     'lote-cancelar-agendamento': async function () {
       var ag=A.lerJson('affiliatesyncLoteAgendadoV1',{});
@@ -1752,24 +1798,14 @@
       A.ir('laboratorio');
       await simularFila();
     },
-    'lote-pausar': async function () {
-      if (!A.ehAdmin()) throw new Error('Somente Lucas e Bárbara podem pausar o lote oficial.');
-      E.waStatus = await A.api('/api/whatsapp-auto/pausar', 'POST', {});
-      A.toast('Lote pausado pelo servidor.');
-      A.render();
+    'agendamento-controlar': async function (btn) {
+      await A.api('/api/agendamentos/' + encodeURIComponent(btn.dataset.id) + '/' + btn.dataset.acao, 'POST', {});
+      A.toast('Agendamento atualizado: ' + btn.dataset.acao + '.');
+      await A.atualizarOperacao();
     },
-    'lote-cancelar': async function () {
-      if (!A.ehAdmin()) throw new Error('Somente Lucas e Bárbara podem cancelar o lote oficial.');
-      E.waStatus = await A.api('/api/whatsapp-auto/cancelar', 'POST', {});
-      A.toast('Lote cancelado pelo servidor. Itens restantes não serão enviados.');
-      A.render();
-    },
-    'lote-retomar': async function () {
-      if (!A.ehAdmin()) throw new Error('Somente Lucas e Bárbara podem retomar o lote oficial.');
-      E.waStatus = await A.api('/api/whatsapp-auto/retomar', 'POST', {});
-      A.toast('Pausa removida pelo servidor.');
-      A.render();
-    },
+    'lote-pausar': async function () { return controlarLotePainel('pausar'); },
+    'lote-cancelar': async function () { return controlarLotePainel('cancelar'); },
+    'lote-retomar': async function () { return controlarLotePainel('retomar'); },
     'lab-carregar': async function () {
       var r = await A.api('/api/homologacao/carregar-simuladas', 'POST', {});
       if (Array.isArray(r.fila)) A.salvarFilaLocal(r.fila);

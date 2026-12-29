@@ -47,3 +47,26 @@ test('C restart reconcilia sem reenviar confirmado/incerto',async()=>{
   assert.deepEqual(enviados,[3]);atual=(await s.listar('mariana'))[0];assert.equal(atual.estado,'concluido_com_erros');
 });
 test('C horario local America/Sao_Paulo',()=>{assert.equal(ag.parseHorario('2026-12-30T16:00').toISOString(),'2026-12-30T19:00:00.000Z');});
+test('C homologacao destino simulado sem WhatsApp e fora de homologacao recusado',async()=>{
+  const {s,setAgora,getAgora,enviados}=servico({homologacao:true,destinoAutorizado:async()=>false});
+  const a=await s.criar('mariana',{destinoJid:ag.DESTINO_SIMULADO,executarEm:'2026-12-30T12:01',ofertas:[oferta()]});
+  assert.equal(a.destino_nome,'Destino simulado (homologação)');
+  assert.equal((await s.listar('mariana')).length,1);
+  assert.equal((await s.listar('rafael')).length,0);
+  setAgora(getAgora()+61000);await s.tick();
+  assert.equal(enviados.length,1);
+  const prod=servico({homologacao:false});
+  await assert.rejects(()=>prod.s.criar('mariana',{destinoJid:ag.DESTINO_SIMULADO,executarEm:'2026-12-30T12:01',ofertas:[oferta()]}),/somente em homologação/);
+});
+test('UI agendados lista servidor e pausa operador isolada do principal',()=>{
+  const core=fs.readFileSync('public/js/app/core.js','utf8');
+  const op=fs.readFileSync('public/js/app/operacao.js','utf8');
+  assert.ok(core.includes("apiOpcional('/api/agendamentos')"));
+  assert.ok(op.includes('E.agendamentosServidor'));
+  assert.ok(op.includes("data-action=\"agendamento-controlar\""));
+  assert.ok(op.includes('destinoSimulacao()'));
+  const trecho=op.slice(op.indexOf('async function controlarLotePainel'));
+  assert.ok(trecho.includes("if (A.ehAdmin())"));
+  assert.ok(trecho.includes("'/api/agendamentos/'"));
+  assert.ok(!op.includes("Somente Lucas e Bárbara podem pausar"));
+});

@@ -3,6 +3,7 @@ const crypto=require('crypto');
 const {normalizarUrlSupabase}=require('./supabaseUrl');
 const OPERADORES=['lucas-barbara','patricia','mariana','rafael'];
 const TOLERANCIA_MS=10*60*1000;
+const DESTINO_SIMULADO='homologacao-simulacao';
 function limpar(u){return String(u||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);}
 function parseHorario(v){
   const s=String(v||'').trim(); if(!s) return null;
@@ -45,13 +46,13 @@ function criarRepositorioSupabase(opcoes){
     }
   };
 }
-function validarNovo(usuario,corpo,agora){
+function validarNovo(usuario,corpo,agora,opcoes){
   usuario=limpar(usuario); if(!OPERADORES.includes(usuario))throw Object.assign(new Error('Usuário sem permissão para agendar.'),{status:403});
-  const destinoJid=String(corpo.destinoJid||corpo.grupoJid||''); if(!/@g\.us$/.test(destinoJid))throw Object.assign(new Error('Selecione um grupo de destino válido.'),{status:400});
+  const destinoJid=String(corpo.destinoJid||corpo.grupoJid||''); const simulado=destinoJid===DESTINO_SIMULADO; const homologacao=Boolean(opcoes&&opcoes.homologacao)||String(process.env.HOMOLOGACAO||'')==='1'; if(simulado&&!homologacao)throw Object.assign(new Error('Destino simulado existe somente em homologação.'),{status:403}); if(!simulado&&!/@g\.us$/.test(destinoJid))throw Object.assign(new Error('Selecione um grupo de destino válido.'),{status:400});
   const quando=parseHorario(corpo.executarEm||corpo.horario||corpo.dataHora); if(!quando||quando.getTime()<=agora)throw Object.assign(new Error('Escolha data e horário futuros (America/Sao_Paulo).'),{status:400});
   const ofertas=Array.isArray(corpo.ofertas)?corpo.ofertas.filter(Boolean):[];
   if(!ofertas.length||ofertas.some(o=>!String(o.mensagemAprovada||'').trim()))throw Object.assign(new Error('Agende somente ofertas aprovadas coletivamente.'),{status:400,codigo:'oferta_nao_aprovada'});
-  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||'').slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Number(corpo.intervaloSegundos)||120)),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
+  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||(simulado?'Destino simulado (homologação)':'')).slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Number(corpo.intervaloSegundos)||120)),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
 }
 function criarServico(deps){
   deps=deps||{};const repo=deps.repositorio||criarRepositorioSupabase(deps)||criarRepositorioMemoria();
@@ -64,8 +65,8 @@ function criarServico(deps){
     return require('./whatsappUsuario').enviar(ag.usuario,papel,ag.destino_jid,'',true,{oferta:item.oferta});
   });
   async function criar(usuario,corpo){
-    const registro=validarNovo(usuario,corpo,agoraFn());
-    if(deps.destinoAutorizado&&!(await deps.destinoAutorizado(registro.usuario,registro.destino_jid)))throw Object.assign(new Error('Destino fora dos grupos deste usuário.'),{status:403});
+    const registro=validarNovo(usuario,corpo,agoraFn(),{homologacao:deps.homologacao});
+    if(registro.destino_jid!==DESTINO_SIMULADO&&deps.destinoAutorizado&&!(await deps.destinoAutorizado(registro.usuario,registro.destino_jid)))throw Object.assign(new Error('Destino fora dos grupos deste usuário.'),{status:403});
     return repo.inserir(registro);
   }
   async function listar(usuario){return repo.listar(limpar(usuario));}
@@ -155,4 +156,4 @@ function registrarRotas(app,deps){
   }
   return servico;
 }
-module.exports={OPERADORES,TOLERANCIA_MS,parseHorario,validarNovo,criarRepositorioMemoria,criarRepositorioSupabase,criarServico,registrarRotas};
+module.exports={OPERADORES,TOLERANCIA_MS,DESTINO_SIMULADO,parseHorario,validarNovo,criarRepositorioMemoria,criarRepositorioSupabase,criarServico,registrarRotas};

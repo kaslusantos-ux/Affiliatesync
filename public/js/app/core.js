@@ -215,6 +215,7 @@
     previas: [], revisaoChave: '', revisaoErro: '', revisando: false,
     destino: null, destinoAberto: false, grupos: [], gruposErro: '',
     waStatus: null, meuWa: null, loteAtual: null, log: [],
+    agendamentosServidor: [], agendamentosErro: '',
     credenciais: null, shopeeStatus: null, oauthStatus: null,
     mlSessaoStatus: null,
     linksServidor: [], bloqueioGlobal: null, labResultado: null,
@@ -853,6 +854,8 @@
     estado.meuWa = null;
     estado.loteAtual = null;
     estado.log = [];
+    estado.agendamentosServidor = [];
+    estado.agendamentosErro = '';
     estado.credenciais = null;
     estado.shopeeStatus = null;
     estado.oauthStatus = null;
@@ -957,6 +960,7 @@
       pedidos.push(Promise.resolve(null));
       pedidos.push(Promise.resolve(null));
     }
+    pedidos.push(apiOpcional('/api/agendamentos'));
     var r = await Promise.all(pedidos);
     estado.homologacao = Boolean(r[0] && !r[0].__erro && r[0].homologacao);
     estado.waStatus = r[1] && !r[1].__erro ? r[1] : null;
@@ -981,6 +985,8 @@
     estado.bloqueioGlobal = r[10] && !r[10].__erro ? Boolean(r[10].bloqueioGlobal) : null;
     estado.oauthStatus = r[11] && !r[11].__erro ? r[11] : null;
     estado.contas = r[12] && !r[12].__erro ? (r[12].contas || []) : [];
+    estado.agendamentosServidor = r[13] && !r[13].__erro ? (r[13].agendamentos || []) : [];
+    estado.agendamentosErro = r[13] && r[13].__erro ? r[13].__erro.message : '';
     if (!estado.modelosErro) aplicarEscolhaModelo(escolhaModeloSalva());
     estado.carregando = false;
     render();
@@ -991,7 +997,8 @@
       apiOpcional('/api/whatsapp-auto/grupos'),
       apiOpcional('/api/whatsapp-auto/lote-atual'),
       apiOpcional('/api/whatsapp-auto/log'),
-      apiOpcional('/api/meu-whatsapp')
+      apiOpcional('/api/meu-whatsapp'),
+      apiOpcional('/api/agendamentos')
     ]);
     if (r[0] && !r[0].__erro) estado.waStatus = r[0];
     if (r[1] && !r[1].__erro) { estado.grupos = r[1].grupos || []; estado.gruposErro = ''; }
@@ -999,6 +1006,8 @@
     if (r[2] && !r[2].__erro) estado.loteAtual = r[2];
     if (r[3] && !r[3].__erro) estado.log = r[3].log || [];
     if (r[4] && !r[4].__erro) estado.meuWa = r[4];
+    if (r[5] && !r[5].__erro) { estado.agendamentosServidor = r[5].agendamentos || []; estado.agendamentosErro = ''; }
+    else if (r[5] && r[5].__erro) estado.agendamentosErro = r[5].__erro.message;
     render();
   }
   function abrirNotificacoes() {
