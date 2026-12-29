@@ -17,9 +17,12 @@ revoke all on public.whatsapp_sessao from anon, authenticated;
 grant select,insert,update,delete on public.whatsapp_sessao to service_role;
 
 -- Frente B: aceite/destinos/contador individuais em lote_estado
+-- 'credenciais:%' preserva linhas legadas de credenciais ja existentes
+-- (ex.: credenciais:lucas-barbara em homologacao) sem apagar dados.
 alter table public.lote_estado drop constraint if exists lote_estado_id_check;
 alter table public.lote_estado add constraint lote_estado_id_check check (
   id='principal'
+  or id like 'credenciais:%'
   or id ~ '^credenciais:(lucas-barbara|patricia|mariana|rafael|lucas-teste)$'
   or id ~ '^whatsapp-usuario:(lucas-barbara|patricia|mariana|rafael|lucas-teste)$'
 );

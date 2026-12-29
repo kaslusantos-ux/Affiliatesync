@@ -138,6 +138,7 @@ test('M3 identidade sobrescrita, aprovacao duravel e lucas-teste homologacao',as
   await assert.rejects(()=>s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:02',ofertas:[{mensagemAprovada:'x'}]}),/aprovação durável/);
   const sql=fs.readFileSync('supabase-os002-operacao-familia.sql','utf8');
   assert.ok(sql.includes('agendamentos_lote_um_ativo_por_usuario_idx'));assert.ok(sql.includes('executor_token'));
+  assert.ok(sql.includes("id like 'credenciais:%'"));
   assert.ok(fs.readFileSync('server.js','utf8').includes("'agendamentos_lote'"));
 });
 test('M3 pausa durante envio preserva resultado e nao reenvia',async()=>{
