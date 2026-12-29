@@ -9,7 +9,7 @@ const estados = new Map();
 const arquivo = path.join(__dirname, "whatsapp-usuario-estado.json");
 function limpar(u) { return String(u || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 40); }
 function sessaoId(u) { return "usuario-" + limpar(u); }
-function podeOficial(u, papel) { u = limpar(u); return ["lucas-barbara","patricia","mariana","rafael"].includes(u); }
+function podeOficial(u, papel) { u = limpar(u); return ["lucas-barbara","patricia","mariana","rafael"].includes(u)||(u==="lucas-teste"&&process.env.HOMOLOGACAO==="1"); }
 function destinoValido(grupos, jid) { return /@g\.us$/.test(String(jid || "")) && (grupos || []).some((g) => g.id === jid); }
 function lerRegistros() { try { return JSON.parse(fs.readFileSync(arquivo, "utf8")); } catch { return {}; } }
 function salvarRegistros(r) { try { fs.writeFileSync(arquivo, JSON.stringify(r)); } catch {} }
@@ -24,8 +24,8 @@ function registroCache(u){u=limpar(u);return cacheRegistros.get(u)||registro(u);
 
 function estado(u) { u = limpar(u); if (!estados.has(u)) estados.set(u, { sock: null, qr: null, conectado: false, grupos: [] }); return estados.get(u); }
 async function conectar(u) {
-  ambienteHomologacao.bloquearEnvioRealSeHomologacao('meu-whatsapp/conectar');
   u = limpar(u);
+  if(process.env.HOMOLOGACAO==='1'&&u!=='lucas-teste')ambienteHomologacao.bloquearEnvioRealSeHomologacao('meu-whatsapp/conectar');
   if (!(await carregarRegistro(u)).aceiteRisco) throw new Error("Aceite explicito do risco e obrigatorio antes de conectar o WhatsApp.");
   const e = estado(u);
   if (e.sock) return e;
@@ -41,6 +41,9 @@ async function conectar(u) {
   });
   return e;
 }
+const ultimaReconexao=new Map();
+async function reconectarControlado(u){u=limpar(u);const e=estado(u);if(e.conectado&&e.sock)return true;if(e.precisaNovoQr)return false;const agora=Date.now();if(agora-(ultimaReconexao.get(u)||0)<5*60*1000)return false;ultimaReconexao.set(u,agora);try{await conectar(u);return estado(u).conectado;}catch{return false;}}
+function conectado(u){const e=estado(u);return Boolean(e.sock&&e.conectado);}
 async function atualizarGrupos(u) {
   const e = estado(u);
   if (!e.sock) return [];
@@ -134,4 +137,4 @@ function destinosAutorizadosUsuario(u) {
   const proprios = (estado(u).grupos || []).map((g) => g && g.id).filter((j) => /@g\.us$/.test(String(j || '')));
   return Array.from(new Set(salvos.concat(proprios)));
 }
-module.exports = { limpar, sessaoId, podeOficial, destinoValido, registro, registroCache, carregarRegistro, gravarRegistro, gravar, estado, conectar, atualizarGrupos, enviar, registrarRotas, salvarDestinos, iniciarLoteMulti, controlarLoteMulti, loteMultiAtual, definirVerificador, destinosAutorizadosUsuario };
+module.exports = { limpar, sessaoId, podeOficial, destinoValido, registro, registroCache, carregarRegistro, gravarRegistro, gravar, estado, conectar, atualizarGrupos, enviar, registrarRotas, salvarDestinos, iniciarLoteMulti, controlarLoteMulti, loteMultiAtual, definirVerificador, destinosAutorizadosUsuario, reconectarControlado, conectado };

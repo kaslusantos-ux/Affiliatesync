@@ -1,7 +1,7 @@
 const test=require('node:test');const assert=require('node:assert');const fs=require('fs');
 const ag=require('../agendamentosLote');const wa=require('../whatsappUsuario');
-const oferta=()=>({mensagemAprovada:'*Oferta*\nPor: R$ 10,00\nhttps://exemplo.invalid/x'});
-function servico(extra){let agora=Date.parse('2026-12-30T12:00:00-03:00');const enviados=[];const s=ag.criarServico(Object.assign({repositorio:ag.criarRepositorioMemoria(),agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,enviarItem:async(a,i)=>{enviados.push([a.usuario,i.oferta.mensagemAprovada]);return{status:'simulada'};}},extra||{}));return{s,enviados,setAgora:v=>agora=v,getAgora:()=>agora};}
+const oferta=()=>({aprovacaoId:'ap1',mensagemAprovada:'*Oferta*\nPor: R$ 10,00\nhttps://exemplo.invalid/x'});
+function servico(extra){let agora=Date.parse('2026-12-30T12:00:00-03:00');const enviados=[];const s=ag.criarServico(Object.assign({repositorio:ag.criarRepositorioMemoria(),agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,validarAprovacao:async(u,o)=>({id:o.aprovacaoId,usuario:u,mensagem:o.mensagemAprovada,versao:1}),enviarItem:async(a,i)=>{enviados.push([a.usuario,i.oferta.mensagemAprovada]);return{status:'simulada'};}},extra||{}));return{s,enviados,setAgora:v=>agora=v,getAgora:()=>agora};}
 test('A autonomia equivalente e sem admin padrao',()=>{
   for(const u of ['patricia','mariana','rafael'])assert.equal(wa.podeOficial(u,'operador'),true);
   assert.equal(wa.podeOficial('desconhecido','admin'),false);
@@ -37,7 +37,7 @@ test('C tolerancia 10min, bloqueio global e cancelamento nao disparam depois',as
 });
 test('C restart reconcilia sem reenviar confirmado/incerto',async()=>{
   const repo=ag.criarRepositorioMemoria();let agora=Date.parse('2026-12-30T12:00:00-03:00');const enviados=[];
-  const s=ag.criarServico({repositorio:repo,agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,enviarItem:async(a,i)=>{enviados.push(i.oferta.id);return{status:'simulada'};}});
+  const s=ag.criarServico({repositorio:repo,agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,validarAprovacao:async(u,o)=>({id:o.aprovacaoId,usuario:u,mensagem:o.mensagemAprovada,versao:1}),enviarItem:async(a,i)=>{enviados.push(i.oferta.id);return{status:'simulada'};}});
   const a=await s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',ofertas:[{...oferta(),id:1},{...oferta(),id:2},{...oferta(),id:3}]});
   const r=await repo.obter(a.id);r.estado='executando';r.iniciado_em=new Date(agora).toISOString();r.lease_ate=new Date(agora-1000).toISOString();r.ofertas[0].status='enviada';r.ofertas[1].status='enviando';
   await repo.atualizarSe(a.id,['agendado'],r);
@@ -77,12 +77,12 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   assert.ok(sql.includes("conrelid='public.agendamentos_lote'::regclass and contype='c'"));
   for(const nome of ['usuario','destino_jid','intervalo_segundos','estado','ofertas','tentativas'])
     assert.ok(sql.includes('add constraint agendamentos_lote_'+nome+'_check'),nome);
-  assert.ok(sql.includes("usuario in ('lucas-barbara','patricia','mariana','rafael')"));
+  assert.ok(sql.includes("usuario in ('lucas-barbara','patricia','mariana','rafael','lucas-teste')"));
   // usuario_check explicito: logins reais, sem apelidos de teste antigos
   assert.ok(sql.includes('drop constraint if exists agendamentos_lote_usuario_check'));
-  assert.ok(sql.includes("add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael'))"));
+  assert.ok(sql.includes("add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael','lucas-teste'))"));
   assert.ok(!/'kaslu'|'fabi'/.test(sql));
-  assert.deepEqual(ag.OPERADORES,['lucas-barbara','patricia','mariana','rafael']);
+  assert.deepEqual(ag.OPERADORES,['lucas-barbara','patricia','mariana','rafael','lucas-teste']);
   // Tabela pre-existente SEM coluna ofertas e com estado_check antigo sem
   // agendado/pausado: migracao garante todas as colunas e remove os checks
   // antigos antes do backfill (senao a transacao reverte inteira).
@@ -129,4 +129,30 @@ test('fixture aprovada persiste ao salvar/recarregar fila em homologacao',async(
   assert.equal(bloqueada[0].estado,'pendente');
   const fora=await fila.sanearAprovacoes(itens,'mariana',{env:{}});
   assert.ok(fora.every(i=>i.estado==='pendente'&&!i.mensagemAprovada));
+});
+
+test('M3 identidade sobrescrita, aprovacao duravel e lucas-teste homologacao',async()=>{
+  const {s}=servico({homologacao:true});
+  const a=await s.criar('lucas-teste',{destinoJid:ag.DESTINO_SIMULADO,executarEm:'2026-12-30T12:01',ofertas:[{...oferta(),_usuario:'lucas-barbara',usuario:'lucas-barbara'}]});
+  assert.equal(a.ofertas[0].oferta._usuario,'lucas-teste');assert.equal(a.ofertas[0].aprovacao.mensagem,oferta().mensagemAprovada);
+  await assert.rejects(()=>s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:02',ofertas:[{mensagemAprovada:'x'}]}),/aprovação durável/);
+  const sql=fs.readFileSync('supabase-os002-operacao-familia.sql','utf8');
+  assert.ok(sql.includes('agendamentos_lote_um_ativo_por_usuario_idx'));assert.ok(sql.includes('executor_token'));
+  assert.ok(fs.readFileSync('server.js','utf8').includes("'agendamentos_lote'"));
+});
+test('M3 pausa durante envio preserva resultado e nao reenvia',async()=>{
+  let liberar;const {s,setAgora,getAgora,enviados}=servico({enviarItem:async(a,i)=>{enviados.push(i.oferta.mensagemAprovada);if(enviados.length===1)await new Promise(r=>liberar=r);return{status:'simulada'};}});
+  const a=await s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',ofertas:[oferta(),oferta()]});
+  setAgora(getAgora()+61000);const p=s.tick();await new Promise(r=>setTimeout(r,10));
+  await s.controlar('mariana',a.id,'pausar');liberar();await p;
+  let atual=(await s.listar('mariana'))[0];assert.equal(atual.estado,'pausado');assert.equal(atual.ofertas[0].status,'simulada');
+  await s.controlar('mariana',a.id,'retomar');await s.tick();
+  assert.equal(enviados.length,2);assert.equal((await s.listar('mariana'))[0].estado,'concluido');
+});
+test('M3 sem WhatsApp nao consome e um ativo por usuario',async()=>{
+  let conectado=false;const {s,setAgora,getAgora,enviados}=servico({conectadoUsuario:async()=>conectado,tentarReconectar:async()=>false});
+  const a=await s.criar('rafael',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',ofertas:[oferta()]});
+  setAgora(getAgora()+61000);await s.tick();
+  let atual=(await s.listar('rafael'))[0];assert.equal(atual.estado,'agendado');assert.match(atual.erro,/não consumido/);assert.equal(enviados.length,0);
+  conectado=true;await s.tick();assert.equal((await s.listar('rafael'))[0].estado,'concluido');
 });

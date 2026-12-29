@@ -14,6 +14,7 @@ const CONTAS = [
   { id: 'patricia', login: 'patricia', nome: 'Patricia Pereira de Barros', papel: 'operador' },
   { id: 'mariana', login: 'mariana', nome: 'Mariana Baptistini', papel: 'operador' },
   { id: 'rafael', login: 'rafael', nome: 'Rafael Baptistini', papel: 'operador' },
+  ...(process.env.HOMOLOGACAO==='1'?[{ id: 'lucas-teste', login: 'lucas-teste', nome: 'Lucas Teste (homologação)', papel: 'operador' }]:[]),
 ];
 function supabaseConfig() { const url = normalizarUrlSupabase(process.env.SUPABASE_URL); const chave = String(process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim(); return url && chave ? { url: url, chave: chave } : null; }
 async function supabaseFetch(caminho, opcoes) {

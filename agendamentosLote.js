@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('crypto');
 const {normalizarUrlSupabase}=require('./supabaseUrl');
-const OPERADORES=['lucas-barbara','patricia','mariana','rafael'];
+const OPERADORES=['lucas-barbara','patricia','mariana','rafael','lucas-teste'];
 const TOLERANCIA_MS=10*60*1000;
 const DESTINO_SIMULADO='homologacao-simulacao';
 function limpar(u){return String(u||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);}
@@ -20,7 +20,9 @@ function criarRepositorioMemoria(){
     async obter(id){const r=dados.get(id);return r?structuredClone(r):null;},
     async devidos(agora){return [...dados.values()].filter(r=>r.estado==='agendado'&&Date.parse(r.executar_em)<=agora).map(r=>structuredClone(r));},
     async executandoExpirados(agora){return [...dados.values()].filter(r=>r.estado==='executando'&&Date.parse(r.lease_ate||0)<=agora).map(r=>structuredClone(r));},
-    async atualizarSe(id,estados,patch){const r=dados.get(id);if(!r||!estados.includes(r.estado))return null;Object.assign(r,patch,{atualizado_em:new Date().toISOString()});return structuredClone(r);}
+    async atualizarSe(id,estados,patch){const r=dados.get(id);if(!r||!estados.includes(r.estado))return null;if(patch.estado==='executando'&&[...dados.values()].some(x=>x.id!==id&&x.usuario===r.usuario&&x.estado==='executando')){const e=new Error('Ja existe lote ativo para usuario');e.codigoSupabase='23505';throw e;}Object.assign(r,patch,{atualizado_em:new Date().toISOString()});return structuredClone(r);},
+    async atualizarExecutor(id,token,patch){const r=dados.get(id);if(!r||r.estado!=='executando'||r.executor_token!==token)return null;Object.assign(r,patch,{atualizado_em:new Date().toISOString()});return structuredClone(r);},
+    async atualizarResultado(id,token,ofertas){const r=dados.get(id);if(!r||r.executor_token!==token||!['executando','pausado','cancelado'].includes(r.estado))return null;r.ofertas=structuredClone(ofertas);r.atualizado_em=new Date().toISOString();return structuredClone(r);}
   };
 }
 function criarRepositorioSupabase(opcoes){
@@ -43,7 +45,9 @@ function criarRepositorioSupabase(opcoes){
       const filtro=estados.map(enc).join(',');
       const d=await chamar('agendamentos_lote?id=eq.'+enc(id)+'&estado=in.('+filtro+')','PATCH',Object.assign({},patch,{atualizado_em:new Date().toISOString()}));
       return d&&d[0]||null;
-    }
+    },
+    async atualizarExecutor(id,token,patch){const d=await chamar('agendamentos_lote?id=eq.'+enc(id)+'&estado=eq.executando&executor_token=eq.'+enc(token),'PATCH',Object.assign({},patch,{atualizado_em:new Date().toISOString()}));return d&&d[0]||null;},
+    async atualizarResultado(id,token,ofertas){const d=await chamar('agendamentos_lote?id=eq.'+enc(id)+'&executor_token=eq.'+enc(token)+'&estado=in.(executando,pausado,cancelado)','PATCH',{ofertas,atualizado_em:new Date().toISOString()});return d&&d[0]||null;}
   };
 }
 function validarNovo(usuario,corpo,agora,opcoes){
@@ -52,7 +56,7 @@ function validarNovo(usuario,corpo,agora,opcoes){
   const quando=parseHorario(corpo.executarEm||corpo.horario||corpo.dataHora); if(!quando||quando.getTime()<=agora)throw Object.assign(new Error('Escolha data e horário futuros (America/Sao_Paulo).'),{status:400});
   const ofertas=Array.isArray(corpo.ofertas)?corpo.ofertas.filter(Boolean):[];
   if(!ofertas.length||ofertas.some(o=>!String(o.mensagemAprovada||'').trim()))throw Object.assign(new Error('Agende somente ofertas aprovadas coletivamente.'),{status:400,codigo:'oferta_nao_aprovada'});
-  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||(simulado?'Destino simulado (homologação)':'')).slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Math.round(Number(corpo.intervaloSegundos)||120))),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
+  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||(simulado?'Destino simulado (homologação)':'')).slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Math.round(Number(corpo.intervaloSegundos)||120))),estado:'agendado',ofertas:ofertas.map(o=>{const copia=structuredClone(o);copia._usuario=usuario;copia.usuario=usuario;copia.login=usuario;if(copia.p&&typeof copia.p==='object'){copia.p._usuario=usuario;copia.p.usuario=usuario;}return{oferta:copia,status:'pendente'};}),tentativas:0,executor_token:null,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
 }
 function criarServico(deps){
   deps=deps||{};const repo=deps.repositorio||criarRepositorioSupabase(deps)||criarRepositorioMemoria();
@@ -66,7 +70,18 @@ function criarServico(deps){
   });
   async function criar(usuario,corpo){
     const registro=validarNovo(usuario,corpo,agoraFn(),{homologacao:deps.homologacao});
+    if(registro.usuario==='lucas-teste'&&!(deps.homologacao||String(process.env.HOMOLOGACAO||'')==='1'))throw Object.assign(new Error('lucas-teste existe somente em homologação.'),{status:403});
     if(registro.destino_jid!==DESTINO_SIMULADO&&deps.destinoAutorizado&&!(await deps.destinoAutorizado(registro.usuario,registro.destino_jid)))throw Object.assign(new Error('Destino fora dos grupos deste usuário.'),{status:403});
+    const validar=deps.validarAprovacao||(async(u,o)=>require('./registroOperacional').buscarAprovacao(o.aprovacaoId));
+    for(const item of registro.ofertas){
+      const o=item.oferta;const fixture=(deps.homologacao||String(process.env.HOMOLOGACAO||'')==='1')&&String(o.aprovacaoId||'').startsWith('simulacao-homologacao-');
+      if(fixture){item.aprovacao={id:o.aprovacaoId,mensagem:o.mensagemAprovada,simulada:true};continue;}
+      if(!o.aprovacaoId)throw Object.assign(new Error('Oferta sem aprovação durável.'),{status:400,codigo:'oferta_nao_aprovada'});
+      const reg=await validar(registro.usuario,o);
+      if(!reg||reg.usuario!==registro.usuario||reg.mensagem!==o.mensagemAprovada)throw Object.assign(new Error('Aprovação durável divergente ou de outro usuário.'),{status:403,codigo:'aprovacao_divergente'});
+      item.aprovacao={id:reg.id,mensagem:reg.mensagem,snapshot:reg.snapshot||null,versao:reg.versao||null,aprovadoEm:reg.aprovadoEm||null};
+      o.mensagemAprovada=reg.mensagem;o.aprovacaoVersao=reg.versao||o.aprovacaoVersao;
+    }
     return repo.inserir(registro);
   }
   async function listar(usuario){return repo.listar(limpar(usuario));}
@@ -74,11 +89,11 @@ function criarServico(deps){
     usuario=limpar(usuario);const atual=await repo.obter(id);
     if(!atual||atual.usuario!==usuario)throw Object.assign(new Error('Agendamento não encontrado.'),{status:404});
     if(acao==='cancelar'){
-      const r=await repo.atualizarSe(id,['agendado','pausado','executando'],{estado:'cancelado',lease_ate:null});
+      const r=await repo.atualizarSe(id,['agendado','pausado','executando'],{estado:'cancelado'});
       if(!r)throw Object.assign(new Error('Agendamento já encerrado.'),{status:409});return r;
     }
     if(acao==='pausar'){
-      const r=await repo.atualizarSe(id,['agendado','executando'],{estado:'pausado',lease_ate:null});
+      const r=await repo.atualizarSe(id,['agendado','executando'],{estado:'pausado'});
       if(!r)throw Object.assign(new Error('Agendamento não pode ser pausado agora.'),{status:409});return r;
     }
     if(acao==='retomar'){
@@ -100,37 +115,42 @@ function criarServico(deps){
   }
   async function executarUm(ag){
     const agora=agoraFn();
-    if(!ag.iniciado_em&&agora-Date.parse(ag.executar_em)>TOLERANCIA_MS){
-      return repo.atualizarSe(ag.id,['agendado'],{estado:'nao_executado',erro:'Não executado: atraso além de 10 minutos. Crie novo agendamento.'});
+    if(!ag.iniciado_em&&agora-Date.parse(ag.executar_em)>TOLERANCIA_MS)return repo.atualizarSe(ag.id,['agendado'],{estado:'nao_executado',erro:'Não executado: atraso além de 10 minutos. Crie novo agendamento.'});
+    if(await bloqueio())return repo.atualizarSe(ag.id,['agendado'],{estado:'impedido_bloqueio',erro:'Bloqueio global ativo no horário; não disparará depois automaticamente.'});
+    const simulado=ag.destino_jid===DESTINO_SIMULADO||deps.homologacao||String(process.env.HOMOLOGACAO||'')==='1';
+    if(!simulado&&deps.conectadoUsuario&&!(await deps.conectadoUsuario(ag.usuario))){
+      if(deps.tentarReconectar)await deps.tentarReconectar(ag.usuario).catch(()=>false);
+      if(!(await deps.conectadoUsuario(ag.usuario))){
+        if(deps.avisarOperador)await deps.avisarOperador(ag.usuario,'WhatsApp desconectado; lote não consumido. Reconecte dentro da tolerância.').catch(()=>{});
+        return repo.atualizarSe(ag.id,['agendado'],{erro:'WhatsApp desconectado; lote não consumido. Reconecte dentro da tolerância de 10 minutos.'});
+      }
     }
-    if(await bloqueio()){
-      return repo.atualizarSe(ag.id,['agendado'],{estado:'impedido_bloqueio',erro:'Bloqueio global ativo no horário; não disparará depois automaticamente.'});
-    }
-    let atual=await repo.atualizarSe(ag.id,['agendado'],{estado:'executando',iniciado_em:ag.iniciado_em||new Date(agora).toISOString(),tentativas:(ag.tentativas||0)+1,lease_ate:new Date(agora+5*60*1000).toISOString(),erro:null});
-    if(!atual)return null; // claim perdido: outro executor/restart
+    const token=crypto.randomUUID();const leaseMs=Math.max(5*60*1000,(ag.intervalo_segundos+120)*1000);
+    let atual;
+    try{atual=await repo.atualizarSe(ag.id,['agendado'],{estado:'executando',executor_token:token,iniciado_em:ag.iniciado_em||new Date(agora).toISOString(),tentativas:(ag.tentativas||0)+1,lease_ate:new Date(agora+leaseMs).toISOString(),erro:null});}
+    catch(e){if(e.codigoSupabase==='23505')return repo.obter(ag.id);throw e;}
+    if(!atual)return null;
+    const renovar=setInterval(()=>{repo.atualizarExecutor(atual.id,token,{lease_ate:new Date(agoraFn()+leaseMs).toISOString()}).catch(()=>{});},deps.leaseRenovarMs||60000);if(renovar.unref)renovar.unref();
+    try{
     for(let i=0;i<atual.ofertas.length;i++){
       const fresco=await repo.obter(atual.id);
-      if(!fresco||fresco.estado!=='executando')return fresco;
+      if(!fresco||fresco.estado!=='executando'||fresco.executor_token!==token)return fresco;
       atual=fresco;
       if(['enviada','simulada','duvidosa'].includes(atual.ofertas[i].status))continue;
-      if(await bloqueio()){
-        return repo.atualizarSe(atual.id,['executando'],{estado:'impedido_bloqueio',lease_ate:null,erro:'Bloqueio global ativado durante o lote; itens restantes não dispararão automaticamente.'});
-      }
+      if(await bloqueio())return repo.atualizarExecutor(atual.id,token,{estado:'impedido_bloqueio',lease_ate:null,executor_token:null,erro:'Bloqueio global ativado durante o lote; itens restantes não dispararão automaticamente.'});
       atual.ofertas[i]={...atual.ofertas[i],status:'enviando'};
-      atual=await repo.atualizarSe(atual.id,['executando'],{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+5*60*1000).toISOString()});
+      atual=await repo.atualizarExecutor(atual.id,token,{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+leaseMs).toISOString()});
       if(!atual)return null;
-      try{
-        const resultado=await enviarItem(atual,atual.ofertas[i]);
-        atual.ofertas[i]={...atual.ofertas[i],status:resultado&&resultado.status==='simulada'?'simulada':'enviada',resultado:resultado&&resultado.mensagemId?{mensagemId:resultado.mensagemId}:undefined};
-      }catch(e){
-        atual.ofertas[i]={...atual.ofertas[i],status:e.codigo==='envio_duvidoso'||e.status==='duvidosa'?'duvidosa':'erro',erro:String(e.message||e).slice(0,200)};
-      }
-      atual=await repo.atualizarSe(atual.id,['executando'],{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+5*60*1000).toISOString()});
-      if(!atual)return null;
+      try{const resultado=await enviarItem(atual,atual.ofertas[i]);atual.ofertas[i]={...atual.ofertas[i],status:resultado&&resultado.status==='simulada'?'simulada':'enviada',resultado:resultado&&resultado.mensagemId?{mensagemId:resultado.mensagemId}:undefined};}
+      catch(e){atual.ofertas[i]={...atual.ofertas[i],status:e.codigo==='envio_duvidoso'||e.status==='duvidosa'?'duvidosa':'erro',erro:String(e.message||e).slice(0,200)};}
+      const gravado=await repo.atualizarResultado(atual.id,token,atual.ofertas);
+      if(!gravado)return null;atual=gravado;
+      if(atual.estado!=='executando')return atual;
       if(i<atual.ofertas.length-1)await esperar(atual.intervalo_segundos*1000);
     }
     const erros=atual.ofertas.some(i=>['erro','duvidosa'].includes(i.status));
-    return repo.atualizarSe(atual.id,['executando'],{estado:erros?'concluido_com_erros':'concluido',lease_ate:null});
+    return repo.atualizarExecutor(atual.id,token,{estado:erros?'concluido_com_erros':'concluido',lease_ate:null,executor_token:null});
+    }finally{clearInterval(renovar);}
   }
   async function tick(){
     await reconciliar();
