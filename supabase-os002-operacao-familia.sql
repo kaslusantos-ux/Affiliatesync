@@ -129,6 +129,11 @@ update public.agendamentos_lote set intervalo_segundos=least(600,greatest(5,coal
   where intervalo_segundos is null or intervalo_segundos<5 or intervalo_segundos>600;
 update public.agendamentos_lote set tentativas=0 where tentativas is null or tentativas<0;
 -- Checks canonicos OS-002 (estado inclui 'agendado' e 'pausado').
+-- usuario_check: SOMENTE logins reais das contas do painel
+-- (contas.js): admin lucas-barbara + operadores patricia/mariana/
+-- rafael. Apelidos de teste antigos (ex.: kaslu/fabi) NAO entram:
+-- agendamento de qualquer outro usuario e recusado pelo banco.
+alter table public.agendamentos_lote drop constraint if exists agendamentos_lote_usuario_check;
 alter table public.agendamentos_lote add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael'));
 alter table public.agendamentos_lote add constraint agendamentos_lote_destino_jid_check check (destino_jid ~ '@g\.us$' or destino_jid='homologacao-simulacao');
 alter table public.agendamentos_lote add constraint agendamentos_lote_intervalo_segundos_check check (intervalo_segundos between 5 and 600);

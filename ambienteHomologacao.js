@@ -96,6 +96,9 @@ function ofertasSimuladas() {
     productLink: o.link, offerLink: o.link, linkAfiliado: o.link,
     imagem: '', imageUrl: '',
     simuladaHomologacao: true,
+    // Flag explicita consumida por UI/agendamento: fixture de
+    // homologacao nunca e oferta real (sem disparo, sem titularidade).
+    simulado: true,
     origem: 'simulacao-homologacao'
   }));
 }

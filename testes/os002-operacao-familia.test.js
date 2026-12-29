@@ -78,6 +78,11 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   for(const nome of ['usuario','destino_jid','intervalo_segundos','estado','ofertas','tentativas'])
     assert.ok(sql.includes('add constraint agendamentos_lote_'+nome+'_check'),nome);
   assert.ok(sql.includes("usuario in ('lucas-barbara','patricia','mariana','rafael')"));
+  // usuario_check explicito: logins reais, sem apelidos de teste antigos
+  assert.ok(sql.includes('drop constraint if exists agendamentos_lote_usuario_check'));
+  assert.ok(sql.includes("add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael'))"));
+  assert.ok(!/'kaslu'|'fabi'/.test(sql));
+  assert.deepEqual(ag.OPERADORES,['lucas-barbara','patricia','mariana','rafael']);
   // Tabela pre-existente SEM coluna ofertas e com estado_check antigo sem
   // agendado/pausado: migracao garante todas as colunas e remove os checks
   // antigos antes do backfill (senao a transacao reverte inteira).
@@ -94,6 +99,7 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   const server=fs.readFileSync('server.js','utf8');
   assert.ok(server.includes('ofertaSimuladaHomologacao(ofertaBruta)'));
   assert.ok(server.includes("aprovacaoId: 'simulacao-homologacao-'"));
+  assert.ok(server.includes('simuladaHomologacao: true, simulado: true'));
   const op=fs.readFileSync('public/js/app/operacao.js','utf8');
   assert.ok(op.includes('data-action="lote-criar-agendamento">Criar agendamento'));
   assert.ok(op.includes("'lote-criar-agendamento'"));
@@ -104,6 +110,7 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
 test('fixture aprovada persiste ao salvar/recarregar fila em homologacao',async()=>{
   const fila=require('../filaUsuario');const amb=require('../ambienteHomologacao');
   const sims=amb.ofertasSimuladas().slice(0,2);
+  assert.ok(amb.ofertasSimuladas().every(o=>o.simulado===true&&o.simuladaHomologacao===true));
   const itens=sims.map(o=>({p:o,oferta:o,titulo:o.titulo,msg:o.mensagemPronta,
     mensagemAprovada:o.mensagemPronta,aprovacaoId:'simulacao-homologacao-'+o.id,
     estado:'aprovada',selecionada:true}));
@@ -111,6 +118,7 @@ test('fixture aprovada persiste ao salvar/recarregar fila em homologacao',async(
   const salva=await servico.salvarFila('mariana',itens);
   assert.equal(salva.resumo.aprovadas,2);
   assert.ok(salva.fila.every(i=>i.estado==='aprovada'&&i.mensagemAprovada&&i.aprovacaoId&&i.p.mensagemAprovada));
+  assert.ok(salva.fila.every(i=>i.simulado===true&&i.p.simulado===true));
   const lida=await servico.carregarFila('mariana');
   assert.equal(lida.resumo.aprovadas,2);
   assert.ok(lida.fila.every(i=>i.estado==='aprovada'&&i.mensagemAprovada));

@@ -507,7 +507,7 @@ function respostaOfertaSimulada(oferta, aprovar) {
     mensagemAprovada: mensagem, msg: mensagem, mensagemPronta: mensagem,
     aprovacaoId: 'simulacao-homologacao-' + oferta.id,
     aprovacaoVersao: 1, aprovadoEm: new Date().toISOString(),
-    etapaOferta: 'aprovada', simuladaHomologacao: true,
+    etapaOferta: 'aprovada', simuladaHomologacao: true, simulado: true,
     exigeNovaAprovacao: false
   });
   return { previaId: 'previa-simulacao-' + oferta.id,

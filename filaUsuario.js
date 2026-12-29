@@ -336,6 +336,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
       item.p = canon; item.oferta = canon; item.titulo = canon.titulo;
       item.msg = canon.mensagemPronta; item.mensagem = canon.mensagemPronta;
       item.simuladaHomologacao = true;
+      item.simulado = true;
       delete item.exigeNovaAprovacao; delete item.motivoNovaAprovacao;
       delete item.motivo;
       if (aprovacaoSimulada) {
@@ -389,6 +390,7 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
     if (!ambiente.ehOfertaSimulada(p) && !ambiente.ehOfertaSimulada(item)) {
       for (const alvo of alvos) {
         if (alvo.simuladaHomologacao === true) delete alvo.simuladaHomologacao;
+        if (alvo.simulado === true) delete alvo.simulado;
         if (alvo.origem === 'simulacao-homologacao') delete alvo.origem;
       }
     }
