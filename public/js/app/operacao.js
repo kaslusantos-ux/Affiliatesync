@@ -836,7 +836,18 @@
     var selTodas = selecionadas();
     var fixtures = selTodas.filter(function (e) { return ehFixtureSimulacao(e.item); });
     if (fixtures.length && fixtures.length === selTodas.length) {
-      A.toast('Ofertas simuladas não precisam de aprovação; simule no Laboratório.');
+      var aprovadasSim = 0;
+      fixtures.forEach(function (e) {
+        var previa = previaDoItem(e.item); var prod = A.itemProduto(e.item);
+        var mensagem = (previa && previa.mensagemFinal) || e.item.msg || prod.mensagemPronta;
+        if (!mensagem || !(Number(prod.preco || prod.price) > 0)) return;
+        e.item.mensagemAprovada = mensagem; e.item.msg = mensagem;
+        e.item.aprovacaoId = 'simulacao-homologacao-' + prod.id;
+        e.item.estado = 'aprovada'; aprovadasSim++;
+      });
+      if (!aprovadasSim) throw new Error('Oferta simulada sem preço confirmado não pode ser aprovada.');
+      await A.salvarFilaAgora();
+      A.toast(aprovadasSim + ' oferta(s) simulada(s) aprovada(s) para homologação.');
       A.render(); return;
     }
     var sel = selTodas.filter(function (entrada) {
@@ -1045,7 +1056,8 @@
     restaurarRevisaoPersistida();
     var sel = selecionadas();
     var aprovadasSel = sel.filter(function (x) {
-      return A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item);
+      return (A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item)) ||
+        (E.homologacao && ehFixtureSimulacao(x.item) && x.item.mensagemAprovada);
     }).length;
     var agendamento = A.lerJson('affiliatesyncLoteAgendadoV1', {});
     var intervalo = E.waStatus ? E.waStatus.intervaloSegundos :
@@ -1087,7 +1099,8 @@
       '><label for="lote-data">Data e horário</label>' +
       '<input id="lote-data" type="datetime-local" data-change="lote-data" value="' +
       esc(agendamento.horario ? agendamento.horario.slice(0, 16) : '') + '">' +
-      '<p class="tiny">Servidor executa no horário (America/Sao_Paulo), mesmo com painel fechado. Atraso máximo de 10 minutos.</p></div>' +
+      '<p class="tiny">Servidor executa no horário (America/Sao_Paulo), mesmo com painel fechado. Atraso máximo de 10 minutos.</p>' +
+      '<button type="button" class="btn primary full" data-action="lote-criar-agendamento">Criar agendamento</button></div>' +
       '<details><summary>Intervalo e limite diário</summary>' +
       '<div class="form-grid" style="margin-top:12px">' +
       '<div class="field"><label for="lote-intervalo">Intervalo (segundos)</label>' +
@@ -1377,6 +1390,27 @@
     if (!alvo) throw new Error('Nenhum agendamento seu para ' + acao + ' agora.');
     await A.api('/api/agendamentos/' + encodeURIComponent(alvo.id) + '/' + acao, 'POST', {});
     A.toast('Seu agendamento foi atualizado: ' + acao + '.');
+    await A.atualizarOperacao();
+  }
+
+  async function criarAgendamentoServidor() {
+    var campo = document.getElementById('lote-data');
+    if (!campo || !campo.value) throw new Error('Escolha data e horário futuros antes de criar o agendamento.');
+    var destinoJid = destinoSimulacao();
+    if (!destinoJid) throw new Error('Marque o grupo de destino antes de agendar.');
+    var destinoNome = E.destino ? E.destino.nome : 'Destino simulado (homologação)';
+    var sel = selecionadas();
+    var aprovadas = sel.filter(function (x) {
+      return (A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item)) ||
+        (E.homologacao && ehFixtureSimulacao(x.item) && x.item.mensagemAprovada);
+    });
+    if (!aprovadas.length || aprovadas.length !== sel.length) throw new Error('Aprove coletivamente todas as selecionadas antes de agendar.');
+    var ofertas = aprovadas.map(function (x) { var item=x.item; var prod=A.itemProduto(item); return Object.assign({}, prod, { titulo:A.tituloProduto(prod), aprovacaoId:item.aprovacaoId||prod.aprovacaoId, aprovacaoVersao:item.aprovacaoVersao, precoSnapshot:item.precoSnapshot||prod.precoSnapshot, mensagemAprovada:item.mensagemAprovada||prod.mensagemAprovada, estado:item.estado, selecionada:true }); });
+    var intervaloCampo=document.getElementById('lote-intervalo');
+    var r=await A.api('/api/agendamentos','POST',{destinoJid:destinoJid,destinoNome:destinoNome,executarEm:campo.value,intervaloSegundos:Number(intervaloCampo&&intervaloCampo.value)||120,ofertas:ofertas});
+    A.gravarJson('affiliatesyncLoteAgendadoV1',{id:r.agendamento.id,horario:r.agendamento.executar_em});
+    A.toast('Lote agendado no servidor para '+A.dataHora(r.agendamento.executar_em)+'.');
+    E.lotTab='agendados';
     await A.atualizarOperacao();
   }
   A.registrarAcoes({
@@ -1745,25 +1779,11 @@
         A.gravarJson('affiliatesyncLoteAgendadoV1', {});
       }
     },
-    'change:lote-data': async function (campo) {
-      if (!campo.value) return;
-      var destinoJid = destinoSimulacao();
-      if (!destinoJid) throw new Error('Marque o grupo de destino antes de agendar.');
-      var destinoNome = E.destino ? E.destino.nome : 'Destino simulado (homologação)';
-      var sel = selecionadas();
-      var aprovadas = sel.filter(function (x) {
-        return (A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item)) ||
-          (E.homologacao && ehFixtureSimulacao(x.item));
-      });
-      if (!aprovadas.length || aprovadas.length !== sel.length) throw new Error('Aprove coletivamente todas as selecionadas antes de agendar.');
-      var ofertas = aprovadas.map(function (x) { var item=x.item; var prod=A.itemProduto(item); return Object.assign({}, prod, { titulo:A.tituloProduto(prod), aprovacaoId:item.aprovacaoId||prod.aprovacaoId, aprovacaoVersao:item.aprovacaoVersao, precoSnapshot:item.precoSnapshot||prod.precoSnapshot, mensagemAprovada:item.mensagemAprovada||prod.mensagemAprovada||(E.homologacao&&ehFixtureSimulacao(item)?(item.msg||item.mensagem||prod.mensagemPronta||prod.mensagem):undefined), estado:item.estado, selecionada:true }); });
-      var intervaloCampo=document.getElementById('lote-intervalo');
-      var r=await A.api('/api/agendamentos','POST',{destinoJid:destinoJid,destinoNome:destinoNome,executarEm:campo.value,intervaloSegundos:Number(intervaloCampo&&intervaloCampo.value)||120,ofertas:ofertas});
-      A.gravarJson('affiliatesyncLoteAgendadoV1',{id:r.agendamento.id,horario:r.agendamento.executar_em});
-      A.toast('Lote agendado no servidor para '+A.dataHora(r.agendamento.executar_em)+'.');
-      E.lotTab='agendados';
-      await A.atualizarOperacao();
+    'change:lote-data': function (campo) {
+      // Escolher a data nao cria sozinho: botao explicito abaixo.
+      if (campo.value) A.toast('Confira e toque em “Criar agendamento”.');
     },
+    'lote-criar-agendamento': function () { return criarAgendamentoServidor(); },
     'lote-cancelar-agendamento': async function () {
       var ag=A.lerJson('affiliatesyncLoteAgendadoV1',{});
       if(ag.id)await A.api('/api/agendamentos/'+encodeURIComponent(ag.id)+'/cancelar','POST',{});

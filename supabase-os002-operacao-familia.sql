@@ -31,7 +31,7 @@ grant select,insert,update,delete on public.lote_estado to service_role;
 create table if not exists public.agendamentos_lote (
   id uuid primary key,
   usuario text not null check (usuario in ('lucas-barbara','patricia','mariana','rafael')),
-  destino_jid text not null check (destino_jid ~ '@g\.us$'),
+  destino_jid text not null check (destino_jid ~ '@g\.us$' or destino_jid='homologacao-simulacao'),
   destino_nome text,
   executar_em timestamptz not null,
   intervalo_segundos integer not null default 120 check (intervalo_segundos between 5 and 600),
@@ -44,6 +44,10 @@ create table if not exists public.agendamentos_lote (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
+-- Tabela pode ja existir da primeira aplicacao OS-002, quando o check
+-- aceitava somente @g.us e recusava o destino simulado com HTTP 400.
+alter table public.agendamentos_lote drop constraint if exists agendamentos_lote_destino_jid_check;
+alter table public.agendamentos_lote add constraint agendamentos_lote_destino_jid_check check (destino_jid ~ '@g\.us$' or destino_jid='homologacao-simulacao');
 create index if not exists agendamentos_lote_usuario_executar_idx on public.agendamentos_lote(usuario,executar_em);
 create index if not exists agendamentos_lote_estado_executar_idx on public.agendamentos_lote(estado,executar_em);
 alter table public.agendamentos_lote enable row level security;

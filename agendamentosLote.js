@@ -29,7 +29,7 @@ function criarRepositorioSupabase(opcoes){
   async function chamar(caminho,metodo,corpo){
     const r=await fetchImpl(url+'/rest/v1/'+caminho,{method:metodo||'GET',headers:{apikey:chave,Authorization:'Bearer '+chave,'Content-Type':'application/json',Prefer:'return=representation'},body:corpo===undefined?undefined:JSON.stringify(corpo)});
     const t=await r.text();let d=null;try{d=t?JSON.parse(t):null;}catch{}
-    if(!r.ok){const e=new Error('Agendamentos indisponíveis no banco (HTTP '+r.status+').');e.codigo='agendamentos_banco';throw e;}
+    if(!r.ok){const codigoSupabase=String((d&&d.code)||'').replace(/[^A-Za-z0-9_]/g,'').slice(0,32);const e=new Error('Agendamentos indisponíveis no banco (HTTP '+r.status+(codigoSupabase?', '+codigoSupabase:'')+').');e.codigo='agendamentos_banco';e.status=503;e.httpStatus=r.status;e.codigoSupabase=codigoSupabase||undefined;console.error('[agendamentos-banco] http='+r.status+' codigo='+(codigoSupabase||'sem-codigo'));throw e;}
     return d;
   }
   const enc=encodeURIComponent;

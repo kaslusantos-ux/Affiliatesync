@@ -491,6 +491,30 @@ async function ofertaComModeloResolvido(usuario, corpo) {
   if (modelo) ofertaComModelo.modeloMensagem = modelosMensagens.snapshotModelo(modelo);
   return { ofertaComModelo, modelo, escolhaModelo };
 }
+
+function ofertaSimuladaHomologacao(oferta) {
+  const amb = require('./ambienteHomologacao');
+  return amb.ehHomologacao() && amb.ehOfertaSimulada(oferta) ? amb : null;
+}
+function respostaOfertaSimulada(oferta, aprovar) {
+  const preco = Number(oferta.preco || oferta.price || 0);
+  if (!(preco > 0)) {
+    const e = new Error('[SIMULAÇÃO] oferta sem preço confirmado; não aprovada.');
+    e.codigo = 'sem_preco_confirmado'; e.status = 409; throw e;
+  }
+  const mensagem = oferta.mensagemPronta || oferta.msg || oferta.mensagem;
+  if (aprovar) return Object.assign({}, oferta, {
+    mensagemAprovada: mensagem, msg: mensagem, mensagemPronta: mensagem,
+    aprovacaoId: 'simulacao-homologacao-' + oferta.id,
+    aprovacaoVersao: 1, aprovadoEm: new Date().toISOString(),
+    etapaOferta: 'aprovada', simuladaHomologacao: true,
+    exigeNovaAprovacao: false
+  });
+  return { previaId: 'previa-simulacao-' + oferta.id,
+    mensagemFinal: mensagem, escolhaModelo: { tipo: 'sem', modeloId: null },
+    modeloId: null, modeloVersao: null,
+    linkAfiliado: oferta.linkAfiliado || oferta.link, simulacao: true };
+}
 function statusErroModeloPrevia(e) {
   if (e && e.status) return e.status;
   if (e && e.codigo === 'modelos_indisponiveis') return 503;
@@ -561,6 +585,8 @@ app.post('/api/ofertas/aprovar', async (req, res) => {
   if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' });
   try {
     const usuario = loginAtual(req);
+    const ofertaBruta = req.body && req.body.oferta;
+    if (ofertaSimuladaHomologacao(ofertaBruta)) return res.json({ ok: true, simulacao: true, oferta: respostaOfertaSimulada(ofertaBruta, true) });
     const { ofertaComModelo } = await ofertaComModeloResolvido(usuario, req.body || {});
     if (await reconfirmarLegadoMlAntesAprovar(usuario, ofertaComModelo)) {
       ofertaComModelo.fontePreco = 'reconfirmacao-operacional-ml';
@@ -596,6 +622,8 @@ app.post('/api/modelos-mensagens/previsualizar-oferta', async (req, res) => {
   if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' });
   try {
     const usuario = loginAtual(req);
+    const ofertaBruta = req.body && req.body.oferta;
+    if (ofertaSimuladaHomologacao(ofertaBruta)) return res.json(Object.assign({ ok: true }, respostaOfertaSimulada(ofertaBruta, false)));
     const { ofertaComModelo } = await ofertaComModeloResolvido(usuario, req.body || {});
     if (await reconfirmarLegadoMlAntesAprovar(usuario, ofertaComModelo)) {
       ofertaComModelo.fontePreco = 'reconfirmacao-operacional-ml';

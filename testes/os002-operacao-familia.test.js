@@ -70,3 +70,17 @@ test('UI agendados lista servidor e pausa operador isolada do principal',()=>{
   assert.ok(trecho.includes("'/api/agendamentos/'"));
   assert.ok(!op.includes("Somente Lucas e Bárbara podem pausar"));
 });
+test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
+  const sql=fs.readFileSync('supabase-os002-operacao-familia.sql','utf8');
+  assert.ok(sql.includes("destino_jid='homologacao-simulacao'"));
+  assert.ok(sql.includes('drop constraint if exists agendamentos_lote_destino_jid_check'));
+  const server=fs.readFileSync('server.js','utf8');
+  assert.ok(server.includes('ofertaSimuladaHomologacao(ofertaBruta)'));
+  assert.ok(server.includes("aprovacaoId: 'simulacao-homologacao-'"));
+  const op=fs.readFileSync('public/js/app/operacao.js','utf8');
+  assert.ok(op.includes('data-action="lote-criar-agendamento">Criar agendamento'));
+  assert.ok(op.includes("'lote-criar-agendamento'"));
+  assert.ok(!op.includes("'change:lote-data': async function"));
+  const repo=ag.criarRepositorioSupabase({env:{SUPABASE_URL:'https://homologacao.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'teste'},fetch:async()=>({ok:false,status:400,text:async()=>JSON.stringify({code:'23514'})})});
+  await assert.rejects(()=>repo.inserir({}),e=>e.status===503&&e.codigoSupabase==='23514');
+});
