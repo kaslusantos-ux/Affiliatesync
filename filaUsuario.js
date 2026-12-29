@@ -117,7 +117,7 @@ function pertenceAoUsuario(item, usuario) {
 // Resumo que reflete exatamente a fila do servidor (mesma regra da UI:
 // aprovada = aprovacaoId + snapshot + mensagem, sem exigencia pendente
 // em item nem no produto aninhado).
-function resumoFila(itens) {
+function resumoFila(itens, opcoes) {
   const fila = Array.isArray(itens) ? itens : [];
   let selecionadas = 0, aprovadas = 0, precisamNovaAprovacao = 0;
   for (const item of fila) {
@@ -129,10 +129,21 @@ function resumoFila(itens) {
       /^Não selecionável/i.test(String(p.motivoBloqueio || item.motivoBloqueio || ''));
     if (!bloqueadoResumo && item.selecionada === true &&
         estadoDoItem(item) !== 'enviada') selecionadas++;
-    // Fixture de simulacao nao e aprovavel nem pendente: nao entra em
-    // aprovadas/precisamNovaAprovacao (status unico: simulacao).
-    if (require('./ambienteHomologacao').ehOfertaSimulada(p) ||
-        require('./ambienteHomologacao').ehOfertaSimulada(item)) continue;
+    // Fixture so conta aprovada em homologacao, com aprovacao exata
+    // da fixture canonica do servidor (id + mensagem + preco). Fora
+    // disso nao e aprovavel nem pendente.
+    const ambienteResumo = require('./ambienteHomologacao');
+    if (ambienteResumo.ehOfertaSimulada(p) ||
+        ambienteResumo.ehOfertaSimulada(item)) {
+      const canon = ambienteResumo.ofertasSimuladas().find((o) =>
+        o.id === String(p.id || item.id || ''));
+      if (canon && ambienteResumo.ehHomologacao(opcoes && opcoes.env) &&
+          Number(canon.preco || canon.price) > 0 &&
+          aprovacaoDoItem(item) === 'simulacao-homologacao-' + canon.id &&
+          (item.mensagemAprovada === canon.mensagemPronta ||
+           p.mensagemAprovada === canon.mensagemPronta)) aprovadas++;
+      continue;
+    }
     const exige = Boolean(item.exigeNovaAprovacao || item.motivoNovaAprovacao ||
       p.exigeNovaAprovacao || p.motivoNovaAprovacao);
     if (exige) precisamNovaAprovacao++;
@@ -310,12 +321,42 @@ async function sanearAprovacoes(itens, usuario, opcoes) {
         ambiente.ehOfertaSimulada(item) ||
         /^\[SIMULAÇÃO\]/.test(String(produtoDoItem(item).titulo || '')))) {
       const canon = JSON.parse(JSON.stringify(simCanon));
+      // OS-002: aprovacao explicita da fixture em homologacao precisa
+      // sobreviver ao salvamento/rerender para agendar a simulacao.
+      // So preserva a aprovacao exata canonica (id + mensagem + preco);
+      // mensagem/id fabricados, sem preco ou fora de homologacao
+      // continuam resetados, sem aprovacao real.
+      const produtoAntes = produtoDoItem(item);
+      const aprovacaoSimulada = ambiente.ehHomologacao(opcoes && opcoes.env) &&
+        Number(canon.preco || canon.price) > 0 &&
+        aprovacaoDoItem(item) === 'simulacao-homologacao-' + canon.id &&
+        (item.mensagemAprovada === canon.mensagemPronta ||
+         produtoAntes.mensagemAprovada === canon.mensagemPronta);
+      const aprovadoEmAntes = item.aprovadoEm || produtoAntes.aprovadoEm || null;
       item.p = canon; item.oferta = canon; item.titulo = canon.titulo;
       item.msg = canon.mensagemPronta; item.mensagem = canon.mensagemPronta;
-      item.estado = 'pendente'; item.simuladaHomologacao = true;
-      delete item.aprovacaoId; delete item.mensagemAprovada;
+      item.simuladaHomologacao = true;
       delete item.exigeNovaAprovacao; delete item.motivoNovaAprovacao;
-      delete item.motivo; delete item.aprovadoEm;
+      delete item.motivo;
+      if (aprovacaoSimulada) {
+        item.estado = 'aprovada'; item.etapaOferta = 'aprovada';
+        item.aprovacaoId = 'simulacao-homologacao-' + canon.id;
+        item.mensagemAprovada = canon.mensagemPronta;
+        canon.aprovacaoId = item.aprovacaoId;
+        canon.mensagemAprovada = canon.mensagemPronta;
+        canon.etapaOferta = 'aprovada';
+        if (aprovadoEmAntes) {
+          item.aprovadoEm = aprovadoEmAntes;
+          canon.aprovadoEm = aprovadoEmAntes;
+        } else {
+          delete item.aprovadoEm;
+        }
+      } else {
+        item.estado = 'pendente';
+        delete item.aprovacaoId; delete item.mensagemAprovada;
+        delete item.aprovadoEm;
+        if (item.etapaOferta === 'aprovada') item.etapaOferta = 'coletada';
+      }
       saida.push(item); continue;
     }
     const p = produtoDoItem(item);
@@ -788,14 +829,17 @@ function criarServicoFila(opcoes) {
       if ((opcoes && opcoes.registroOpcoes) || process.env.SUPABASE_URL ||
           process.env.REGISTRO_OPERACIONAL_ARQUIVO) {
         r.valor.fila = await sanearAprovacoes(
-          r.valor.fila, usuario, opcoes && opcoes.registroOpcoes);
+          r.valor.fila, usuario, Object.assign({}, opcoes,
+            opcoes && opcoes.registroOpcoes,
+            { env: (opcoes && opcoes.env) ||
+              (opcoes && opcoes.registroOpcoes && opcoes.registroOpcoes.env) }));
       }
       const duravel = r.fonte !== 'memoria';
       return {
         ok: duravel,
         usuario,
         fila: r.valor.fila,
-        resumo: resumoFila(r.valor.fila),
+        resumo: resumoFila(r.valor.fila, opcoes),
         atualizadoEm: r.valor.atualizadoEm || null,
         versoesPorPosicao: r.valor.versoesPorPosicao || {},
         fonte: r.fonte,
@@ -825,7 +869,7 @@ function criarServicoFila(opcoes) {
         if (copia.p && typeof copia.p === 'object') copia.p = Object.assign({}, copia.p, { _usuario: usuario, usuario });
         return copia;
       });
-      const saneados = await sanearAprovacoes(itensCarimbados, usuario, Object.assign({}, opcoes && opcoes.registroOpcoes, opcoesSalvar));
+      const saneados = await sanearAprovacoes(itensCarimbados, usuario, Object.assign({}, opcoes, opcoes && opcoes.registroOpcoes, opcoesSalvar, { env: (opcoesSalvar && opcoesSalvar.env) || (opcoes && opcoes.env) }));
       const relatorio = limparFilaComRelatorio(saneados);
       const r = await comFallback((repo) => repo.salvar(usuario, relatorio.fila));
       await memoria.salvar(usuario, r.valor.fila);
@@ -834,7 +878,7 @@ function criarServicoFila(opcoes) {
         ok: duravel,
         usuario,
         fila: r.valor.fila,
-        resumo: resumoFila(r.valor.fila),
+        resumo: resumoFila(r.valor.fila, opcoes),
         idsConfirmados: r.valor.fila.map((i) => i.idFila || idDoItem(i)),
         descartados: relatorio.descartados,
         limiteAtingido: relatorio.limiteAtingido,

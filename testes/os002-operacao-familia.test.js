@@ -84,3 +84,24 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   const repo=ag.criarRepositorioSupabase({env:{SUPABASE_URL:'https://homologacao.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'teste'},fetch:async()=>({ok:false,status:400,text:async()=>JSON.stringify({code:'23514'})})});
   await assert.rejects(()=>repo.inserir({}),e=>e.status===503&&e.codigoSupabase==='23514');
 });
+test('fixture aprovada persiste ao salvar/recarregar fila em homologacao',async()=>{
+  const fila=require('../filaUsuario');const amb=require('../ambienteHomologacao');
+  const sims=amb.ofertasSimuladas().slice(0,2);
+  const itens=sims.map(o=>({p:o,oferta:o,titulo:o.titulo,msg:o.mensagemPronta,
+    mensagemAprovada:o.mensagemPronta,aprovacaoId:'simulacao-homologacao-'+o.id,
+    estado:'aprovada',selecionada:true}));
+  const servico=fila.__test.criarServicoFila({env:{HOMOLOGACAO:'1'},registroOpcoes:{env:{HOMOLOGACAO:'1'}}});
+  const salva=await servico.salvarFila('mariana',itens);
+  assert.equal(salva.resumo.aprovadas,2);
+  assert.ok(salva.fila.every(i=>i.estado==='aprovada'&&i.mensagemAprovada&&i.aprovacaoId&&i.p.mensagemAprovada));
+  const lida=await servico.carregarFila('mariana');
+  assert.equal(lida.resumo.aprovadas,2);
+  assert.ok(lida.fila.every(i=>i.estado==='aprovada'&&i.mensagemAprovada));
+  const fabricada=await fila.sanearAprovacoes([{...itens[0],mensagemAprovada:'fabricada'}],'mariana',{env:{HOMOLOGACAO:'1'}});
+  assert.equal(fabricada[0].estado,'pendente');assert.equal(fabricada[0].mensagemAprovada,undefined);
+  const semPreco=amb.ofertasSimuladas()[2];
+  const bloqueada=await fila.sanearAprovacoes([{p:semPreco,oferta:semPreco,mensagemAprovada:semPreco.mensagemPronta,aprovacaoId:'simulacao-homologacao-'+semPreco.id,estado:'aprovada'}],'mariana',{env:{HOMOLOGACAO:'1'}});
+  assert.equal(bloqueada[0].estado,'pendente');
+  const fora=await fila.sanearAprovacoes(itens,'mariana',{env:{}});
+  assert.ok(fora.every(i=>i.estado==='pendente'&&!i.mensagemAprovada));
+});
