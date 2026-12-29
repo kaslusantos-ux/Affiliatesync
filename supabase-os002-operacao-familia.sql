@@ -44,18 +44,31 @@ create table if not exists public.agendamentos_lote (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
--- Tabela pode ja existir com checks divergentes de aplicacao anterior
--- (ex.: usuario/destino/intervalo diferentes do payload atual), recusando
--- o insert com 23514/HTTP 400 mesmo com payload valido no contrato OS-002.
--- Reconciliar: garantir colunas, remover TODOS os check constraints da
--- tabela (sem CASCADE, sem tocar PK/FK/unique/dados) e recriar os canonicos.
+-- Tabela pode ja existir de aplicacao anterior divergente: sem colunas do
+-- contrato atual (ex.: sem "ofertas" -> erro "column ofertas does not exist"
+-- ao recriar o check, revertendo a transacao inteira e mantendo o
+-- estado_check antigo, sem 'agendado'/'pausado'), com tipos diferentes ou
+-- checks diferentes do payload atual (23514/HTTP 400 com payload valido).
+-- Reconciliar de forma idempotente: garantir TODAS as colunas e tipos,
+-- defaults e valores legados equivalentes, remover TODOS os check
+-- constraints da tabela (sem CASCADE, sem tocar PK/FK/unique) e recriar
+-- os canonicos. Nenhuma linha e apagada.
+alter table public.agendamentos_lote add column if not exists usuario text;
+alter table public.agendamentos_lote add column if not exists destino_jid text;
 alter table public.agendamentos_lote add column if not exists destino_nome text;
+alter table public.agendamentos_lote add column if not exists executar_em timestamptz;
+alter table public.agendamentos_lote add column if not exists intervalo_segundos integer not null default 120;
+alter table public.agendamentos_lote add column if not exists estado text not null default 'agendado';
+alter table public.agendamentos_lote add column if not exists ofertas jsonb not null default '[]'::jsonb;
 alter table public.agendamentos_lote add column if not exists tentativas integer not null default 0;
 alter table public.agendamentos_lote add column if not exists lease_ate timestamptz;
 alter table public.agendamentos_lote add column if not exists iniciado_em timestamptz;
 alter table public.agendamentos_lote add column if not exists erro text;
 alter table public.agendamentos_lote add column if not exists criado_em timestamptz not null default now();
 alter table public.agendamentos_lote add column if not exists atualizado_em timestamptz not null default now();
+-- Remover os checks antigos ANTES de reconciliar tipos/valores: um
+-- estado_check antigo sem 'agendado'/'pausado' recusaria o proprio
+-- backfill, e check dependente bloquearia a troca de tipo da coluna.
 do $$
 declare c record;
 begin
@@ -66,6 +79,56 @@ begin
     execute format('alter table public.agendamentos_lote drop constraint %I', c.conname);
   end loop;
 end $$;
+-- Tipos divergentes pre-existentes -> tipos canonicos, preservando valores.
+do $$
+declare t text;
+begin
+  select format_type(a.atttypid,a.atttypmod) into t from pg_attribute a
+    where a.attrelid='public.agendamentos_lote'::regclass and a.attname='ofertas' and not a.attisdropped;
+  if t is distinct from 'jsonb' then
+    if t='json' then
+      execute 'alter table public.agendamentos_lote alter column ofertas type jsonb using ofertas::jsonb';
+    else
+      execute 'alter table public.agendamentos_lote alter column ofertas type jsonb using (case when ofertas is null then ''[]''::jsonb else to_jsonb(ofertas) end)';
+    end if;
+  end if;
+  for t in select unnest(array['usuario','destino_jid','destino_nome','estado','erro']) loop
+    if exists (select 1 from pg_attribute a where a.attrelid='public.agendamentos_lote'::regclass
+               and a.attname=t and not a.attisdropped and format_type(a.atttypid,a.atttypmod)<>'text') then
+      execute format('alter table public.agendamentos_lote alter column %I type text using %I::text',t,t);
+    end if;
+  end loop;
+  if exists (select 1 from pg_attribute a where a.attrelid='public.agendamentos_lote'::regclass
+             and a.attname='intervalo_segundos' and not a.attisdropped
+             and format_type(a.atttypid,a.atttypmod)<>'integer') then
+    execute 'alter table public.agendamentos_lote alter column intervalo_segundos type integer using intervalo_segundos::integer';
+  end if;
+  if exists (select 1 from pg_attribute a where a.attrelid='public.agendamentos_lote'::regclass
+             and a.attname='executar_em' and not a.attisdropped
+             and format_type(a.atttypid,a.atttypmod)<>'timestamp with time zone') then
+    execute 'alter table public.agendamentos_lote alter column executar_em type timestamptz using executar_em::timestamptz';
+  end if;
+end $$;
+alter table public.agendamentos_lote alter column intervalo_segundos set default 120;
+alter table public.agendamentos_lote alter column estado set default 'agendado';
+alter table public.agendamentos_lote alter column ofertas set default '[]'::jsonb;
+alter table public.agendamentos_lote alter column tentativas set default 0;
+alter table public.agendamentos_lote alter column criado_em set default now();
+alter table public.agendamentos_lote alter column atualizado_em set default now();
+-- Valores legados equivalentes/nulos -> contrato atual, sem apagar linhas.
+-- Estado desconhecido nao e inventado: se restar algum, o check canonico
+-- falha alto e a transacao reverte inteira (nada fica pela metade).
+update public.agendamentos_lote set estado='agendado'
+  where estado is null or estado in ('pendente','aguardando','programado');
+update public.agendamentos_lote set estado='concluido'
+  where estado in ('enviado','finalizado');
+update public.agendamentos_lote set ofertas='[]'::jsonb where ofertas is null;
+update public.agendamentos_lote set ofertas=jsonb_build_array(ofertas)
+  where jsonb_typeof(ofertas)<>'array';
+update public.agendamentos_lote set intervalo_segundos=least(600,greatest(5,coalesce(intervalo_segundos,120)))
+  where intervalo_segundos is null or intervalo_segundos<5 or intervalo_segundos>600;
+update public.agendamentos_lote set tentativas=0 where tentativas is null or tentativas<0;
+-- Checks canonicos OS-002 (estado inclui 'agendado' e 'pausado').
 alter table public.agendamentos_lote add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael'));
 alter table public.agendamentos_lote add constraint agendamentos_lote_destino_jid_check check (destino_jid ~ '@g\.us$' or destino_jid='homologacao-simulacao');
 alter table public.agendamentos_lote add constraint agendamentos_lote_intervalo_segundos_check check (intervalo_segundos between 5 and 600);

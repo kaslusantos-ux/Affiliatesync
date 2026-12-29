@@ -78,6 +78,14 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   for(const nome of ['usuario','destino_jid','intervalo_segundos','estado','ofertas','tentativas'])
     assert.ok(sql.includes('add constraint agendamentos_lote_'+nome+'_check'),nome);
   assert.ok(sql.includes("usuario in ('lucas-barbara','patricia','mariana','rafael')"));
+  // Tabela pre-existente SEM coluna ofertas e com estado_check antigo sem
+  // agendado/pausado: migracao garante todas as colunas e remove os checks
+  // antigos antes do backfill (senao a transacao reverte inteira).
+  for(const col of ['usuario text','destino_jid text','executar_em timestamptz',
+    "estado text not null default 'agendado'","ofertas jsonb not null default '[]'::jsonb"])
+    assert.ok(sql.includes('add column if not exists '+col),col);
+  assert.ok(sql.indexOf("contype='c'")<sql.indexOf("set estado='agendado'"));
+  assert.ok(sql.includes("estado in ('agendado','pausado'"));
   // Payload exato da UI homologacao satisfaz todos os checks canonicos
   const payload=ag.validarNovo('lucas-barbara',{destinoJid:ag.DESTINO_SIMULADO,executarEm:'2026-12-30T10:00',intervaloSegundos:120.4,ofertas:[oferta(),oferta()]},Date.parse('2026-12-29T15:00:00-03:00'),{homologacao:true});
   assert.equal(payload.usuario,'lucas-barbara');assert.equal(payload.destino_jid,'homologacao-simulacao');
