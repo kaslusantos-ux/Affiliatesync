@@ -1,0 +1,49 @@
+const test=require('node:test');const assert=require('node:assert');const fs=require('fs');
+const ag=require('../agendamentosLote');const wa=require('../whatsappUsuario');
+const oferta=()=>({mensagemAprovada:'*Oferta*\nPor: R$ 10,00\nhttps://exemplo.invalid/x'});
+function servico(extra){let agora=Date.parse('2026-12-30T12:00:00-03:00');const enviados=[];const s=ag.criarServico(Object.assign({repositorio:ag.criarRepositorioMemoria(),agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,enviarItem:async(a,i)=>{enviados.push([a.usuario,i.oferta.mensagemAprovada]);return{status:'simulada'};}},extra||{}));return{s,enviados,setAgora:v=>agora=v,getAgora:()=>agora};}
+test('A autonomia equivalente e sem admin padrao',()=>{
+  for(const u of ['patricia','mariana','rafael'])assert.equal(wa.podeOficial(u,'operador'),true);
+  assert.equal(wa.podeOficial('desconhecido','admin'),false);
+  const server=fs.readFileSync('server.js','utf8');
+  assert.ok(!server.includes("req.sessaoLegada ||"));
+  assert.ok(!server.includes("papel:(req.session&&req.session.papel)||'admin'"));
+  assert.ok(server.includes('return Boolean(req.conta);'));
+});
+test('B migracao lista fechada sem cascade',()=>{
+  const sql=fs.readFileSync('supabase-os002-operacao-familia.sql','utf8');
+  assert.ok(sql.includes('homologacao-usuario-patricia'));assert.ok(!/drop[^;]*cascade/i.test(sql));
+  assert.ok(sql.includes('agendamentos_lote'));assert.ok(sql.includes('revoke all'));
+});
+test('C dois operadores independentes e isolamento controle',async()=>{
+  const {s,enviados,setAgora,getAgora}=servico();
+  const a=await s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',intervaloSegundos:5,ofertas:[oferta()]});
+  const b=await s.criar('rafael',{destinoJid:'2@g.us',executarEm:'2026-12-30T12:01',intervaloSegundos:5,ofertas:[oferta()]});
+  await assert.rejects(()=>s.controlar('rafael',a.id,'cancelar'),/não encontrado/);
+  setAgora(getAgora()+61000);await s.tick();
+  assert.deepEqual(enviados.map(x=>x[0]).sort(),['mariana','rafael']);
+  assert.equal((await s.listar('mariana'))[0].estado,'concluido');
+  assert.equal((await s.listar('rafael'))[0].id,b.id);
+});
+test('C tolerancia 10min, bloqueio global e cancelamento nao disparam depois',async()=>{
+  let bloqueado=false;const {s,enviados,setAgora,getAgora}=servico({bloqueioGlobalAtivo:async()=>bloqueado});
+  const tarde=await s.criar('patricia',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',ofertas:[oferta()]});
+  setAgora(getAgora()+12*60000);await s.tick();assert.equal((await s.listar('patricia')).find(x=>x.id===tarde.id).estado,'nao_executado');
+  const b=await s.criar('patricia',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:13',ofertas:[oferta()]});
+  bloqueado=true;setAgora(getAgora()+61000);await s.tick();assert.equal((await s.listar('patricia')).find(x=>x.id===b.id).estado,'impedido_bloqueio');
+  bloqueado=false;await s.tick();assert.equal(enviados.length,0);
+  const c=await s.criar('patricia',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:20',ofertas:[oferta()]});
+  await s.controlar('patricia',c.id,'cancelar');setAgora(getAgora()+10*60000);await s.tick();assert.equal(enviados.length,0);
+});
+test('C restart reconcilia sem reenviar confirmado/incerto',async()=>{
+  const repo=ag.criarRepositorioMemoria();let agora=Date.parse('2026-12-30T12:00:00-03:00');const enviados=[];
+  const s=ag.criarServico({repositorio:repo,agora:()=>agora,esperar:async()=>{},bloqueioGlobalAtivo:async()=>false,enviarItem:async(a,i)=>{enviados.push(i.oferta.id);return{status:'simulada'};}});
+  const a=await s.criar('mariana',{destinoJid:'1@g.us',executarEm:'2026-12-30T12:01',ofertas:[{...oferta(),id:1},{...oferta(),id:2},{...oferta(),id:3}]});
+  const r=await repo.obter(a.id);r.estado='executando';r.iniciado_em=new Date(agora).toISOString();r.lease_ate=new Date(agora-1000).toISOString();r.ofertas[0].status='enviada';r.ofertas[1].status='enviando';
+  await repo.atualizarSe(a.id,['agendado'],r);
+  assert.equal(await s.reconciliar(),1);
+  let atual=(await s.listar('mariana'))[0];assert.equal(atual.estado,'pausado');assert.equal(atual.ofertas[1].status,'duvidosa');
+  await s.controlar('mariana',a.id,'retomar');await s.tick();
+  assert.deepEqual(enviados,[3]);atual=(await s.listar('mariana'))[0];assert.equal(atual.estado,'concluido_com_erros');
+});
+test('C horario local America/Sao_Paulo',()=>{assert.equal(ag.parseHorario('2026-12-30T16:00').toISOString(),'2026-12-30T19:00:00.000Z');});

@@ -126,14 +126,14 @@ function sessaoValida(req) {
         if (typeof dados.exp !== 'number' || dados.exp <= Date.now()) return false;
     req.conta = dados.conta ? contasPainel.contaPorId(dados.conta.id) : null;
     req.sessaoLegada = !dados.conta;
-    return true;
+    return Boolean(req.conta);
     } catch { return false; }
 }
 function ehAdmin(req) {
-  return sessaoValida(req) && (req.sessaoLegada || !!(req.conta && req.conta.admin));
+  return sessaoValida(req) && !!(req.conta && req.conta.admin);
 }
 
-function loginAtual(req) { sessaoValida(req); return req.conta ? req.conta.login : "lucas-barbara"; }
+function loginAtual(req) { sessaoValida(req); return req.conta ? req.conta.login : null; }
 mercadolivreOAuth.registrarRotas(app,{sessaoValida,loginAtual,ehAdmin});
 async function credenciaisShopee(req) {
   const login = loginAtual(req);
@@ -264,7 +264,7 @@ function paginaPrimeiroAcesso(erro) {
 app.get('/primeiro-acesso', (req, res) => res.type('html').send(paginaPrimeiroAcesso()));
 app.post('/primeiro-acesso', async (req, res) => { try { await contasPainel.cadastrarPrimeiroAcesso(req.body && req.body.usuario, req.body && req.body.convite, req.body && req.body.senha); return res.redirect('/login'); } catch (e) { return res.status(e.status || 400).type('html').send(paginaPrimeiroAcesso(e.message)); } });
 app.get('/sair', (req, res) => { res.setHeader('Set-Cookie', SESSION_COOKIE + '=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'); return res.redirect('/login'); });
-app.get('/api/contas/eu', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); return res.json({ conta: req.conta || contasPainel.contaPorId('lucas-barbara') }); });
+app.get('/api/contas/eu', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); return res.json({ conta: req.conta }); });
 app.get('/api/contas', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); return res.json({ contas: await contasPainel.listarContas() }); });
 app.post('/api/contas/convite', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json(await contasPainel.gerarConvite(req.body && req.body.usuario)); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
 app.post('/api/contas/resetar', async (req, res) => { if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403).json({ erro: 'Somente admin.' }); try { return res.json({ conta: await contasPainel.resetarConta(req.body && req.body.usuario) }); } catch (e) { return res.status(e.status || 400).json({ erro: e.message }); } });
@@ -936,7 +936,7 @@ app.post('/api/shopee/encurtar', async (req, res) => {
 });
 
 alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto().then((e) => console.log("Estado do lote:", e.fonte, e.carregado ? "carregado" : "indisponivel"));
-whatsappUsuario.registrarRotas(app,{sessaoValida,verificarOferta:verificarOfertaOperacional,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:loginAtual(req),papel:(req.conta&&req.conta.admin)||req.sessaoLegada?'admin':'operador'})});try{require("./garimpoPlataformas").registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({id:loginAtual(req),usuario:loginAtual(req),papel:(req.session&&req.session.papel)||'admin'})});}catch(e){console.error("garimpo-plataformas",e.message);}app.listen(PORT, () => {
+const agendamentosServico=require('./agendamentosLote').registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({usuario:loginAtual(req)}),destinoAutorizado:async(usuario,jid)=>{await whatsappUsuario.carregarRegistro(usuario).catch(()=>{});return whatsappUsuario.destinosAutorizadosUsuario(usuario).includes(jid);}});agendamentosServico.iniciar(30000);whatsappUsuario.registrarRotas(app,{sessaoValida,verificarOferta:verificarOfertaOperacional,usuarioDaSessao:(req)=>({usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./credenciaisUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});require('./linksUsuario').registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>({id:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});separacaoUsuario.registrarRotas(app,{sessaoValida:typeof sessaoValida==='function'?sessaoValida:null,usuarioDaSessao:(req)=>(contasPainel.usuarioDaSessao?contasPainel.usuarioDaSessao(req):{id:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});try{require("./garimpoPlataformas").registrarRotas(app,{sessaoValida,usuarioDaSessao:(req)=>({id:loginAtual(req),usuario:loginAtual(req),papel:req.conta&&req.conta.admin?'admin':'operador'})});}catch(e){console.error("garimpo-plataformas",e.message);}app.listen(PORT, () => {
   console.log(`🚀 AffiliateSync v2.0 rodando com sucesso na porta ${PORT}`);
 });
 

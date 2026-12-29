@@ -6,7 +6,7 @@ test("whatsapp por usuario isolado com aceite e destino proprio", async () => {
   assert.equal(w.sessaoId("Mariana"), "usuario-mariana");
   assert.notEqual(w.sessaoId("mariana"), w.sessaoId("lucas-barbara"));
   assert.equal(w.podeOficial("mariana", "operador"), true);
-  assert.equal(w.podeOficial("patricia", "operador"), false);
+  assert.equal(w.podeOficial("patricia", "operador"), true);
   assert.equal(w.podeOficial("lucas-barbara", "admin"), true);
   assert.equal(w.destinoValido([{ id: "123@g.us" }], "123@g.us"), true);
   assert.equal(w.destinoValido([{ id: "123@g.us" }], "999@g.us"), false);

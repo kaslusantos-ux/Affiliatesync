@@ -1,0 +1,158 @@
+'use strict';
+const crypto=require('crypto');
+const {normalizarUrlSupabase}=require('./supabaseUrl');
+const OPERADORES=['lucas-barbara','patricia','mariana','rafael'];
+const TOLERANCIA_MS=10*60*1000;
+function limpar(u){return String(u||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,40);}
+function parseHorario(v){
+  const s=String(v||'').trim(); if(!s) return null;
+  // datetime-local sem offset = America/Sao_Paulo (UTC-3, sem horário de verão atual)
+  const local=s.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)$/);
+  const d=local?new Date(local[1]+'T'+local[2]+'-03:00'):new Date(s);
+  return Number.isFinite(d.getTime())?d:null;
+}
+function criarRepositorioMemoria(){
+  const dados=new Map();
+  return {
+    async inserir(r){dados.set(r.id,structuredClone(r));return structuredClone(r);},
+    async listar(usuario){return [...dados.values()].filter(r=>r.usuario===usuario).sort((a,b)=>a.executar_em.localeCompare(b.executar_em)).map(r=>structuredClone(r));},
+    async obter(id){const r=dados.get(id);return r?structuredClone(r):null;},
+    async devidos(agora){return [...dados.values()].filter(r=>r.estado==='agendado'&&Date.parse(r.executar_em)<=agora).map(r=>structuredClone(r));},
+    async executandoExpirados(agora){return [...dados.values()].filter(r=>r.estado==='executando'&&Date.parse(r.lease_ate||0)<=agora).map(r=>structuredClone(r));},
+    async atualizarSe(id,estados,patch){const r=dados.get(id);if(!r||!estados.includes(r.estado))return null;Object.assign(r,patch,{atualizado_em:new Date().toISOString()});return structuredClone(r);}
+  };
+}
+function criarRepositorioSupabase(opcoes){
+  const o=opcoes||{};const url=normalizarUrlSupabase((o.env||process.env).SUPABASE_URL);const chave=String((o.env||process.env).SUPABASE_SERVICE_ROLE_KEY||'').trim();const fetchImpl=o.fetch||globalThis.fetch;
+  if(!url||!chave)return null;
+  async function chamar(caminho,metodo,corpo){
+    const r=await fetchImpl(url+'/rest/v1/'+caminho,{method:metodo||'GET',headers:{apikey:chave,Authorization:'Bearer '+chave,'Content-Type':'application/json',Prefer:'return=representation'},body:corpo===undefined?undefined:JSON.stringify(corpo)});
+    const t=await r.text();let d=null;try{d=t?JSON.parse(t):null;}catch{}
+    if(!r.ok){const e=new Error('Agendamentos indisponíveis no banco (HTTP '+r.status+').');e.codigo='agendamentos_banco';throw e;}
+    return d;
+  }
+  const enc=encodeURIComponent;
+  return {
+    async inserir(r){const d=await chamar('agendamentos_lote','POST',r);return d&&d[0];},
+    async listar(usuario){return chamar('agendamentos_lote?usuario=eq.'+enc(usuario)+'&order=executar_em.asc&select=*');},
+    async obter(id){const d=await chamar('agendamentos_lote?id=eq.'+enc(id)+'&select=*&limit=1');return d&&d[0]||null;},
+    async devidos(agora){return chamar('agendamentos_lote?estado=eq.agendado&executar_em=lte.'+enc(new Date(agora).toISOString())+'&order=executar_em.asc&select=*');},
+    async executandoExpirados(agora){return chamar('agendamentos_lote?estado=eq.executando&lease_ate=lte.'+enc(new Date(agora).toISOString())+'&select=*');},
+    async atualizarSe(id,estados,patch){
+      const filtro=estados.map(enc).join(',');
+      const d=await chamar('agendamentos_lote?id=eq.'+enc(id)+'&estado=in.('+filtro+')','PATCH',Object.assign({},patch,{atualizado_em:new Date().toISOString()}));
+      return d&&d[0]||null;
+    }
+  };
+}
+function validarNovo(usuario,corpo,agora){
+  usuario=limpar(usuario); if(!OPERADORES.includes(usuario))throw Object.assign(new Error('Usuário sem permissão para agendar.'),{status:403});
+  const destinoJid=String(corpo.destinoJid||corpo.grupoJid||''); if(!/@g\.us$/.test(destinoJid))throw Object.assign(new Error('Selecione um grupo de destino válido.'),{status:400});
+  const quando=parseHorario(corpo.executarEm||corpo.horario||corpo.dataHora); if(!quando||quando.getTime()<=agora)throw Object.assign(new Error('Escolha data e horário futuros (America/Sao_Paulo).'),{status:400});
+  const ofertas=Array.isArray(corpo.ofertas)?corpo.ofertas.filter(Boolean):[];
+  if(!ofertas.length||ofertas.some(o=>!String(o.mensagemAprovada||'').trim()))throw Object.assign(new Error('Agende somente ofertas aprovadas coletivamente.'),{status:400,codigo:'oferta_nao_aprovada'});
+  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||'').slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Number(corpo.intervaloSegundos)||120)),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
+}
+function criarServico(deps){
+  deps=deps||{};const repo=deps.repositorio||criarRepositorioSupabase(deps)||criarRepositorioMemoria();
+  const agoraFn=deps.agora||(()=>Date.now());const esperar=deps.esperar||(ms=>new Promise(r=>setTimeout(r,ms)));
+  const bloqueio=deps.bloqueioGlobalAtivo||(()=>require('./registroOperacional').bloqueioGlobalAtivo());
+  const enviarItem=deps.enviarItem||(async(ag,item)=>{
+    if(String(process.env.HOMOLOGACAO||'')==='1')return{status:'simulada'};
+    const papel=ag.usuario==='lucas-barbara'?'admin':'operador';
+    // Motor existente: reconfirma preço/link/titularidade, idempotência e auditoria.
+    return require('./whatsappUsuario').enviar(ag.usuario,papel,ag.destino_jid,'',true,{oferta:item.oferta});
+  });
+  async function criar(usuario,corpo){
+    const registro=validarNovo(usuario,corpo,agoraFn());
+    if(deps.destinoAutorizado&&!(await deps.destinoAutorizado(registro.usuario,registro.destino_jid)))throw Object.assign(new Error('Destino fora dos grupos deste usuário.'),{status:403});
+    return repo.inserir(registro);
+  }
+  async function listar(usuario){return repo.listar(limpar(usuario));}
+  async function controlar(usuario,id,acao){
+    usuario=limpar(usuario);const atual=await repo.obter(id);
+    if(!atual||atual.usuario!==usuario)throw Object.assign(new Error('Agendamento não encontrado.'),{status:404});
+    if(acao==='cancelar'){
+      const r=await repo.atualizarSe(id,['agendado','pausado','executando'],{estado:'cancelado',lease_ate:null});
+      if(!r)throw Object.assign(new Error('Agendamento já encerrado.'),{status:409});return r;
+    }
+    if(acao==='pausar'){
+      const r=await repo.atualizarSe(id,['agendado','executando'],{estado:'pausado',lease_ate:null});
+      if(!r)throw Object.assign(new Error('Agendamento não pode ser pausado agora.'),{status:409});return r;
+    }
+    if(acao==='retomar'){
+      if(atual.estado!=='pausado')throw Object.assign(new Error('Agendamento não está pausado.'),{status:409});
+      if(!atual.iniciado_em&&agoraFn()-Date.parse(atual.executar_em)>TOLERANCIA_MS){
+        return repo.atualizarSe(id,['pausado'],{estado:'nao_executado',erro:'Horário perdido além da tolerância de 10 minutos; crie novo agendamento.'});
+      }
+      return repo.atualizarSe(id,['pausado'],{estado:'agendado',executar_em:atual.iniciado_em?new Date(agoraFn()).toISOString():atual.executar_em,erro:null});
+    }
+    throw Object.assign(new Error('Ação inválida.'),{status:400});
+  }
+  async function reconciliar(){
+    const expirados=await repo.executandoExpirados(agoraFn());let total=0;
+    for(const ag of expirados){
+      const ofertas=ag.ofertas.map(i=>i.status==='enviando'?{...i,status:'duvidosa'}:i);
+      const r=await repo.atualizarSe(ag.id,['executando'],{estado:'pausado',ofertas,lease_ate:null,erro:'Execução interrompida reconciliada; confirmados/incertos não serão reenviados. Retome para continuar os pendentes.'});
+      if(r)total++;
+    }return total;
+  }
+  async function executarUm(ag){
+    const agora=agoraFn();
+    if(!ag.iniciado_em&&agora-Date.parse(ag.executar_em)>TOLERANCIA_MS){
+      return repo.atualizarSe(ag.id,['agendado'],{estado:'nao_executado',erro:'Não executado: atraso além de 10 minutos. Crie novo agendamento.'});
+    }
+    if(await bloqueio()){
+      return repo.atualizarSe(ag.id,['agendado'],{estado:'impedido_bloqueio',erro:'Bloqueio global ativo no horário; não disparará depois automaticamente.'});
+    }
+    let atual=await repo.atualizarSe(ag.id,['agendado'],{estado:'executando',iniciado_em:ag.iniciado_em||new Date(agora).toISOString(),tentativas:(ag.tentativas||0)+1,lease_ate:new Date(agora+5*60*1000).toISOString(),erro:null});
+    if(!atual)return null; // claim perdido: outro executor/restart
+    for(let i=0;i<atual.ofertas.length;i++){
+      const fresco=await repo.obter(atual.id);
+      if(!fresco||fresco.estado!=='executando')return fresco;
+      atual=fresco;
+      if(['enviada','simulada','duvidosa'].includes(atual.ofertas[i].status))continue;
+      if(await bloqueio()){
+        return repo.atualizarSe(atual.id,['executando'],{estado:'impedido_bloqueio',lease_ate:null,erro:'Bloqueio global ativado durante o lote; itens restantes não dispararão automaticamente.'});
+      }
+      atual.ofertas[i]={...atual.ofertas[i],status:'enviando'};
+      atual=await repo.atualizarSe(atual.id,['executando'],{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+5*60*1000).toISOString()});
+      if(!atual)return null;
+      try{
+        const resultado=await enviarItem(atual,atual.ofertas[i]);
+        atual.ofertas[i]={...atual.ofertas[i],status:resultado&&resultado.status==='simulada'?'simulada':'enviada',resultado:resultado&&resultado.mensagemId?{mensagemId:resultado.mensagemId}:undefined};
+      }catch(e){
+        atual.ofertas[i]={...atual.ofertas[i],status:e.codigo==='envio_duvidoso'||e.status==='duvidosa'?'duvidosa':'erro',erro:String(e.message||e).slice(0,200)};
+      }
+      atual=await repo.atualizarSe(atual.id,['executando'],{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+5*60*1000).toISOString()});
+      if(!atual)return null;
+      if(i<atual.ofertas.length-1)await esperar(atual.intervalo_segundos*1000);
+    }
+    const erros=atual.ofertas.some(i=>['erro','duvidosa'].includes(i.status));
+    return repo.atualizarSe(atual.id,['executando'],{estado:erros?'concluido_com_erros':'concluido',lease_ate:null});
+  }
+  async function tick(){
+    await reconciliar();
+    const devidos=await repo.devidos(agoraFn());const resultados=[];
+    // Um por usuário por tick; usuários diferentes não se bloqueiam entre si.
+    const porUsuario=new Map();for(const ag of devidos)if(!porUsuario.has(ag.usuario))porUsuario.set(ag.usuario,ag);
+    await Promise.all([...porUsuario.values()].map(async ag=>{resultados.push(await executarUm(ag));}));
+    return resultados;
+  }
+  let timer=null;
+  function iniciar(intervaloMs){if(timer)return timer;const rodar=()=>tick().catch(e=>console.error('[agendamentos]',String(e.message||e).slice(0,160)));rodar();timer=setInterval(rodar,intervaloMs||30000);if(timer.unref)timer.unref();return timer;}
+  function parar(){if(timer)clearInterval(timer);timer=null;}
+  return {criar,listar,controlar,tick,reconciliar,iniciar,parar,repositorio:repo};
+}
+function registrarRotas(app,deps){
+  const servico=deps.servico||criarServico(deps);
+  const guard=(req,res)=>{if(!deps.sessaoValida(req)){res.status(401).json({erro:'Sessao invalida'});return null;}const u=deps.usuarioDaSessao(req);if(!u||!OPERADORES.includes(limpar(u.usuario||u.id))){res.status(403).json({erro:'Usuário sem permissão.'});return null;}return limpar(u.usuario||u.id);};
+  const tratar=(res,e)=>res.status(e.status||500).json({ok:false,codigo:e.codigo,erro:e.message});
+  app.post('/api/agendamentos',async(req,res)=>{const u=guard(req,res);if(!u)return;try{res.status(201).json({ok:true,agendamento:await servico.criar(u,req.body||{})});}catch(e){tratar(res,e);}});
+  app.get('/api/agendamentos',async(req,res)=>{const u=guard(req,res);if(!u)return;try{res.json({ok:true,agendamentos:await servico.listar(u)});}catch(e){tratar(res,e);}});
+  for(const acao of ['pausar','retomar','cancelar']){
+    app.post('/api/agendamentos/:id/'+acao,async(req,res)=>{const u=guard(req,res);if(!u)return;try{res.json({ok:true,agendamento:await servico.controlar(u,req.params.id,acao)});}catch(e){tratar(res,e);}});
+  }
+  return servico;
+}
+module.exports={OPERADORES,TOLERANCIA_MS,parseHorario,validarNovo,criarRepositorioMemoria,criarRepositorioSupabase,criarServico,registrarRotas};

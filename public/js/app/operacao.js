@@ -1082,12 +1082,12 @@
       '<select id="lote-quando" data-change="lote-quando">' +
       '<option value="agora">Agora, após revisão</option>' +
       '<option value="agendar"' + (agendamento.horario ? ' selected' : '') +
-      '>Agendar lembrete</option></select></div>' +
+      '>Agendar no servidor</option></select></div>' +
       '<div class="field" id="lote-data-campo"' + (agendamento.horario ? '' : ' hidden') +
       '><label for="lote-data">Data e horário</label>' +
       '<input id="lote-data" type="datetime-local" data-change="lote-data" value="' +
       esc(agendamento.horario ? agendamento.horario.slice(0, 16) : '') + '">' +
-      '<p class="tiny">O agendamento salva o horário e alerta com o painel aberto. O disparo automático agendado ainda não está liberado.</p></div>' +
+      '<p class="tiny">Servidor executa no horário (America/Sao_Paulo), mesmo com painel fechado. Atraso máximo de 10 minutos.</p></div>' +
       '<details><summary>Intervalo e limite diário</summary>' +
       '<div class="form-grid" style="margin-top:12px">' +
       '<div class="field"><label for="lote-intervalo">Intervalo (segundos)</label>' +
@@ -1151,7 +1151,7 @@
         '<p class="muted">' + esc(A.dataHora(agendamento.horario)) +
         ' · alerta com o painel aberto; disparo automático ainda não liberado.</p></div>' +
         '<button type="button" class="btn danger-btn" data-action="lote-cancelar-agendamento">Cancelar</button></div></section>'
-      : A.vazio('Nenhum agendamento', 'Escolha “Agendar lembrete” ao montar o lote.');
+      : A.vazio('Nenhum agendamento', 'Aprove as ofertas, escolha destino e “Agendar no servidor”.');
     return A.cabecalhoPagina('Lotes', 'Fila revisável, aprovação explícita e destino confirmado',
       '<button type="button" class="btn secondary" data-go="garimpo">Garimpar</button>') +
       A.abas([['montar', 'Montar lote'], ['agendados', 'Agendados'],
@@ -1705,16 +1705,24 @@
         A.gravarJson('affiliatesyncLoteAgendadoV1', {});
       }
     },
-    'change:lote-data': function (campo) {
+    'change:lote-data': async function (campo) {
       if (!campo.value) return;
-      A.gravarJson('affiliatesyncLoteAgendadoV1', {
-        horario: new Date(campo.value).toISOString(), alertado: false
-      });
-      A.toast('Agendamento salvo. O disparo automático agendado ainda não está liberado.');
-    },
-    'lote-cancelar-agendamento': function () {
-      A.gravarJson('affiliatesyncLoteAgendadoV1', {});
+      if (!E.destino) throw new Error('Marque o grupo de destino antes de agendar.');
+      var sel = selecionadas();
+      var aprovadas = sel.filter(function (x) { return A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item); });
+      if (!aprovadas.length || aprovadas.length !== sel.length) throw new Error('Aprove coletivamente todas as selecionadas antes de agendar.');
+      var ofertas = aprovadas.map(function (x) { var item=x.item; return Object.assign({}, A.itemProduto(item), { titulo:A.tituloProduto(A.itemProduto(item)), aprovacaoId:item.aprovacaoId||A.itemProduto(item).aprovacaoId, aprovacaoVersao:item.aprovacaoVersao, precoSnapshot:item.precoSnapshot||A.itemProduto(item).precoSnapshot, mensagemAprovada:item.mensagemAprovada||A.itemProduto(item).mensagemAprovada, estado:item.estado, selecionada:true }); });
+      var intervaloCampo=document.getElementById('lote-intervalo');
+      var r=await A.api('/api/agendamentos','POST',{destinoJid:E.destino.jid,destinoNome:E.destino.nome,executarEm:campo.value,intervaloSegundos:Number(intervaloCampo&&intervaloCampo.value)||120,ofertas:ofertas});
+      A.gravarJson('affiliatesyncLoteAgendadoV1',{id:r.agendamento.id,horario:r.agendamento.executar_em});
+      A.toast('Lote agendado no servidor para '+A.dataHora(r.agendamento.executar_em)+'.');
       A.render();
+    },
+    'lote-cancelar-agendamento': async function () {
+      var ag=A.lerJson('affiliatesyncLoteAgendadoV1',{});
+      if(ag.id)await A.api('/api/agendamentos/'+encodeURIComponent(ag.id)+'/cancelar','POST',{});
+      A.gravarJson('affiliatesyncLoteAgendadoV1', {});
+      A.toast('Agendamento cancelado.');A.render();
     },
     'change:lote-intervalo': async function (campo) {
       var valor = Math.min(600, Math.max(5, Number(campo.value) || 45));
