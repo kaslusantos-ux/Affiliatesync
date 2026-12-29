@@ -44,10 +44,34 @@ create table if not exists public.agendamentos_lote (
   criado_em timestamptz not null default now(),
   atualizado_em timestamptz not null default now()
 );
--- Tabela pode ja existir da primeira aplicacao OS-002, quando o check
--- aceitava somente @g.us e recusava o destino simulado com HTTP 400.
-alter table public.agendamentos_lote drop constraint if exists agendamentos_lote_destino_jid_check;
+-- Tabela pode ja existir com checks divergentes de aplicacao anterior
+-- (ex.: usuario/destino/intervalo diferentes do payload atual), recusando
+-- o insert com 23514/HTTP 400 mesmo com payload valido no contrato OS-002.
+-- Reconciliar: garantir colunas, remover TODOS os check constraints da
+-- tabela (sem CASCADE, sem tocar PK/FK/unique/dados) e recriar os canonicos.
+alter table public.agendamentos_lote add column if not exists destino_nome text;
+alter table public.agendamentos_lote add column if not exists tentativas integer not null default 0;
+alter table public.agendamentos_lote add column if not exists lease_ate timestamptz;
+alter table public.agendamentos_lote add column if not exists iniciado_em timestamptz;
+alter table public.agendamentos_lote add column if not exists erro text;
+alter table public.agendamentos_lote add column if not exists criado_em timestamptz not null default now();
+alter table public.agendamentos_lote add column if not exists atualizado_em timestamptz not null default now();
+do $$
+declare c record;
+begin
+  for c in
+    select conname from pg_constraint
+    where conrelid='public.agendamentos_lote'::regclass and contype='c'
+  loop
+    execute format('alter table public.agendamentos_lote drop constraint %I', c.conname);
+  end loop;
+end $$;
+alter table public.agendamentos_lote add constraint agendamentos_lote_usuario_check check (usuario in ('lucas-barbara','patricia','mariana','rafael'));
 alter table public.agendamentos_lote add constraint agendamentos_lote_destino_jid_check check (destino_jid ~ '@g\.us$' or destino_jid='homologacao-simulacao');
+alter table public.agendamentos_lote add constraint agendamentos_lote_intervalo_segundos_check check (intervalo_segundos between 5 and 600);
+alter table public.agendamentos_lote add constraint agendamentos_lote_estado_check check (estado in ('agendado','pausado','executando','cancelado','concluido','concluido_com_erros','nao_executado','impedido_bloqueio'));
+alter table public.agendamentos_lote add constraint agendamentos_lote_ofertas_check check (jsonb_typeof(ofertas)='array');
+alter table public.agendamentos_lote add constraint agendamentos_lote_tentativas_check check (tentativas>=0);
 create index if not exists agendamentos_lote_usuario_executar_idx on public.agendamentos_lote(usuario,executar_em);
 create index if not exists agendamentos_lote_estado_executar_idx on public.agendamentos_lote(estado,executar_em);
 alter table public.agendamentos_lote enable row level security;

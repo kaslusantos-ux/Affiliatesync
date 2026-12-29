@@ -73,7 +73,16 @@ test('UI agendados lista servidor e pausa operador isolada do principal',()=>{
 test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   const sql=fs.readFileSync('supabase-os002-operacao-familia.sql','utf8');
   assert.ok(sql.includes("destino_jid='homologacao-simulacao'"));
-  assert.ok(sql.includes('drop constraint if exists agendamentos_lote_destino_jid_check'));
+  // Reconciliacao de checks divergentes pre-existentes (23514 com payload valido)
+  assert.ok(sql.includes("conrelid='public.agendamentos_lote'::regclass and contype='c'"));
+  for(const nome of ['usuario','destino_jid','intervalo_segundos','estado','ofertas','tentativas'])
+    assert.ok(sql.includes('add constraint agendamentos_lote_'+nome+'_check'),nome);
+  assert.ok(sql.includes("usuario in ('lucas-barbara','patricia','mariana','rafael')"));
+  // Payload exato da UI homologacao satisfaz todos os checks canonicos
+  const payload=ag.validarNovo('lucas-barbara',{destinoJid:ag.DESTINO_SIMULADO,executarEm:'2026-12-30T10:00',intervaloSegundos:120.4,ofertas:[oferta(),oferta()]},Date.parse('2026-12-29T15:00:00-03:00'),{homologacao:true});
+  assert.equal(payload.usuario,'lucas-barbara');assert.equal(payload.destino_jid,'homologacao-simulacao');
+  assert.equal(payload.intervalo_segundos,120);assert.equal(payload.estado,'agendado');
+  assert.ok(Array.isArray(payload.ofertas)&&payload.ofertas.length===2);assert.equal(payload.tentativas,0);
   const server=fs.readFileSync('server.js','utf8');
   assert.ok(server.includes('ofertaSimuladaHomologacao(ofertaBruta)'));
   assert.ok(server.includes("aprovacaoId: 'simulacao-homologacao-'"));
@@ -81,8 +90,8 @@ test('homologacao HTTP400 destino simulado, fixture e botao criar',async()=>{
   assert.ok(op.includes('data-action="lote-criar-agendamento">Criar agendamento'));
   assert.ok(op.includes("'lote-criar-agendamento'"));
   assert.ok(!op.includes("'change:lote-data': async function"));
-  const repo=ag.criarRepositorioSupabase({env:{SUPABASE_URL:'https://homologacao.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'teste'},fetch:async()=>({ok:false,status:400,text:async()=>JSON.stringify({code:'23514'})})});
-  await assert.rejects(()=>repo.inserir({}),e=>e.status===503&&e.codigoSupabase==='23514');
+  const repo=ag.criarRepositorioSupabase({env:{SUPABASE_URL:'https://homologacao.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'teste'},fetch:async()=>({ok:false,status:400,text:async()=>JSON.stringify({code:'23514',message:'new row for relation "agendamentos_lote" violates check constraint "agendamentos_lote_usuario_check"'})})});
+  await assert.rejects(()=>repo.inserir({}),e=>e.status===503&&e.codigoSupabase==='23514'&&e.constraintSupabase==='agendamentos_lote_usuario_check'&&/agendamentos_lote_usuario_check/.test(e.message));
 });
 test('fixture aprovada persiste ao salvar/recarregar fila em homologacao',async()=>{
   const fila=require('../filaUsuario');const amb=require('../ambienteHomologacao');

@@ -29,7 +29,7 @@ function criarRepositorioSupabase(opcoes){
   async function chamar(caminho,metodo,corpo){
     const r=await fetchImpl(url+'/rest/v1/'+caminho,{method:metodo||'GET',headers:{apikey:chave,Authorization:'Bearer '+chave,'Content-Type':'application/json',Prefer:'return=representation'},body:corpo===undefined?undefined:JSON.stringify(corpo)});
     const t=await r.text();let d=null;try{d=t?JSON.parse(t):null;}catch{}
-    if(!r.ok){const codigoSupabase=String((d&&d.code)||'').replace(/[^A-Za-z0-9_]/g,'').slice(0,32);const e=new Error('Agendamentos indisponíveis no banco (HTTP '+r.status+(codigoSupabase?', '+codigoSupabase:'')+').');e.codigo='agendamentos_banco';e.status=503;e.httpStatus=r.status;e.codigoSupabase=codigoSupabase||undefined;console.error('[agendamentos-banco] http='+r.status+' codigo='+(codigoSupabase||'sem-codigo'));throw e;}
+    if(!r.ok){const codigoSupabase=String((d&&d.code)||'').replace(/[^A-Za-z0-9_]/g,'').slice(0,32);const textoErro=[d&&d.message,d&&d.details,d&&d.hint].filter(Boolean).join(' ');const achou=textoErro.match(/constraint "([A-Za-z0-9_]+)"/);const constraintSupabase=achou?achou[1].slice(0,80):'';const e=new Error('Agendamentos indisponíveis no banco (HTTP '+r.status+(codigoSupabase?', '+codigoSupabase:'')+(constraintSupabase?', '+constraintSupabase:'')+').');e.codigo='agendamentos_banco';e.status=503;e.httpStatus=r.status;e.codigoSupabase=codigoSupabase||undefined;e.constraintSupabase=constraintSupabase||undefined;console.error('[agendamentos-banco] http='+r.status+' codigo='+(codigoSupabase||'sem-codigo')+' constraint='+(constraintSupabase||'sem-constraint'));throw e;}
     return d;
   }
   const enc=encodeURIComponent;
@@ -52,7 +52,7 @@ function validarNovo(usuario,corpo,agora,opcoes){
   const quando=parseHorario(corpo.executarEm||corpo.horario||corpo.dataHora); if(!quando||quando.getTime()<=agora)throw Object.assign(new Error('Escolha data e horário futuros (America/Sao_Paulo).'),{status:400});
   const ofertas=Array.isArray(corpo.ofertas)?corpo.ofertas.filter(Boolean):[];
   if(!ofertas.length||ofertas.some(o=>!String(o.mensagemAprovada||'').trim()))throw Object.assign(new Error('Agende somente ofertas aprovadas coletivamente.'),{status:400,codigo:'oferta_nao_aprovada'});
-  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||(simulado?'Destino simulado (homologação)':'')).slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Number(corpo.intervaloSegundos)||120)),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
+  return {id:crypto.randomUUID(),usuario,destino_jid:destinoJid,destino_nome:String(corpo.destinoNome||(simulado?'Destino simulado (homologação)':'')).slice(0,160)||null,executar_em:quando.toISOString(),intervalo_segundos:Math.min(600,Math.max(5,Math.round(Number(corpo.intervaloSegundos)||120))),estado:'agendado',ofertas:ofertas.map(o=>({oferta:o,status:'pendente'})),tentativas:0,lease_ate:null,iniciado_em:null,erro:null,criado_em:new Date(agora).toISOString(),atualizado_em:new Date(agora).toISOString()};
 }
 function criarServico(deps){
   deps=deps||{};const repo=deps.repositorio||criarRepositorioSupabase(deps)||criarRepositorioMemoria();
