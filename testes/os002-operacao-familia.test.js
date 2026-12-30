@@ -196,3 +196,22 @@ test('M4 convite visivel ao admin e primeiro acesso operador sem admin',()=>{
     execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe',env:{...process.env,HOMOLOGACAO:'1',CONTAS_ARQUIVO:arquivo,SUPABASE_URL:'',SUPABASE_SERVICE_ROLE_KEY:''}});
   }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
+
+test('M4 QR homologacao somente piloto lucas-teste apos aceite',async()=>{
+  const ui=fs.readFileSync('public/js/app/configuracoes.js','utf8');
+  const waSrc=fs.readFileSync('whatsappUsuario.js','utf8');
+  assert.ok(ui.includes("E.conta.login === 'lucas-teste'"));
+  assert.ok(ui.includes('meu.aceiteRisco'));
+  assert.ok(ui.includes('exceção do piloto lucas-teste'));
+  assert.ok(ui.includes('Disparos reais continuam bloqueados'));
+  assert.ok(ui.includes("(E.homologacao && !pilotoQr ? ' disabled' : '')"));
+  // WhatsApp principal segue bloqueado em homologacao
+  assert.ok(ui.includes("data-action=\"wa-conectar\""));
+  assert.ok(waSrc.includes("process.env.HOMOLOGACAO==='1'&&u!=='lucas-teste'"));
+  assert.ok(waSrc.includes("bloquearEnvioRealSeHomologacao(oficial ? 'meu-whatsapp/oficial'"));
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  try{
+    await assert.rejects(()=>wa.conectar('mariana'),/envio real bloqueado/);
+    await assert.rejects(()=>wa.enviar('lucas-teste','operador','1@g.us','x',false,{}),/envio real bloqueado/);
+  }finally{if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;}
+});

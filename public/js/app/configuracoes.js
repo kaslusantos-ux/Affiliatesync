@@ -145,9 +145,14 @@
       esc(st.qr) + '">' : '';
     var qrMeu = meu.qr ? '<img class="qr" alt="QR Code do meu WhatsApp" src="' +
       esc(meu.qr) + '">' : '';
+    var pilotoQr = E.homologacao && E.conta && E.conta.login === 'lucas-teste' &&
+      meu.aceiteRisco;
     return '<div class="stack">' +
-      (E.homologacao ? '<div class="notice">Homologação: conexão de WhatsApp bloqueada. ' +
-        'Use o Laboratório de Testes; nenhum WhatsApp oficial é conectado aqui.</div>' : '') +
+      (E.homologacao ? '<div class="notice">' + (pilotoQr
+        ? 'Homologação: exceção do piloto lucas-teste para conectar o WhatsApp individual por QR. ' +
+          'Disparos reais continuam bloqueados; nenhum WhatsApp oficial é conectado aqui.'
+        : 'Homologação: conexão de WhatsApp bloqueada. ' +
+          'Use o Laboratório de Testes; nenhum WhatsApp oficial é conectado aqui.') + '</div>' : '') +
       (A.ehAdmin() ? '<section class="card"><div class="card-head"><h2>WhatsApp principal</h2>' +
         A.statusHtml(st.conectado ? 'Conectado' : 'Desconectado',
           st.conectado ? 'ok' : 'pending') + '</div>' +
@@ -172,7 +177,7 @@
           '<button type="button" class="btn primary" data-action="meu-wa-aceitar">Entendi e aceito o risco</button>'
         : qrMeu + '<div class="row" style="margin-top:14px">' +
           '<button type="button" class="btn primary" data-action="meu-wa-conectar"' +
-          (E.homologacao ? ' disabled' : '') + '>Conectar meu WhatsApp</button>' +
+          (E.homologacao && !pilotoQr ? ' disabled' : '') + '>Conectar meu WhatsApp</button>' +
           '<button type="button" class="btn secondary" data-action="atualizar-operacao">Atualizar grupos</button></div>' +
           ((meu.grupos || []).length ? '<h3 style="margin-top:16px">Meus grupos</h3>' +
             meu.grupos.map(function (g) {
