@@ -6,6 +6,50 @@
   var E = A.estado;
   var esc = A.esc;
   var modeloEditando = null;
+  var consultaQrTimer = null;
+  var consultaQrPrazo = 0;
+  var consultaQrViuAtiva = false;
+  function pararConsultaQr() {
+    if (consultaQrTimer) clearInterval(consultaQrTimer);
+    consultaQrTimer = null;
+  }
+  function iniciarConsultaQr() {
+    pararConsultaQr();
+    consultaQrViuAtiva = false;
+    consultaQrPrazo = Date.now() + 120000;
+    var consultar = async function () {
+      if (!document.querySelector('[data-action="meu-wa-conectar"]')) {
+        pararConsultaQr(); return;
+      }
+      if (Date.now() >= consultaQrPrazo) {
+        pararConsultaQr();
+        var fim = null;
+        try { fim = await A.api('/api/meu-whatsapp/encerrar', 'POST', {}); } catch (e) {}
+        if (fim && fim.conectado) {
+          E.meuWa = Object.assign({}, E.meuWa, { qr: null, fase: 'conectado', conectado: true });
+          A.render(); return;
+        }
+        E.meuWa = Object.assign({}, E.meuWa, { qr: null, fase: 'encerrada', conectado: false });
+        A.toast('Tentativa encerrada. Toque em Conectar para tentar novamente.');
+        A.render(); return;
+      }
+      var anterior = JSON.stringify([E.meuWa && E.meuWa.qr, E.meuWa && E.meuWa.fase,
+        E.meuWa && E.meuWa.conectado]);
+      try { E.meuWa = await A.api('/api/meu-whatsapp'); } catch (e) { return; }
+      if (E.meuWa.fase === 'aguardando-qr' || E.meuWa.fase === 'qr') {
+        consultaQrViuAtiva = true;
+      }
+      var atual = JSON.stringify([E.meuWa.qr, E.meuWa.fase, E.meuWa.conectado]);
+      if (atual !== anterior) A.render();
+      if (E.meuWa.conectado || (consultaQrViuAtiva && E.meuWa.fase === 'encerrada')) {
+        pararConsultaQr();
+        A.toast(E.meuWa.conectado ? 'WhatsApp conectado.' :
+          'Tentativa encerrada. Toque em Conectar para tentar novamente.');
+      }
+    };
+    consultar();
+    consultaQrTimer = setInterval(consultar, 2000);
+  }
 
   function nav() {
     var secoes = [
@@ -143,8 +187,13 @@
     var meu = E.meuWa || {};
     var qrAdmin = st.qr ? '<img class="qr" alt="QR Code do WhatsApp" src="' +
       esc(st.qr) + '">' : '';
-    var qrMeu = meu.qr ? '<img class="qr" alt="QR Code do meu WhatsApp" src="' +
-      esc(meu.qr) + '">' : '';
+    var qrMeu = meu.qr && meu.fase === 'qr' && !meu.conectado
+      ? '<img class="qr" alt="QR Code do meu WhatsApp" src="' + esc(meu.qr) + '">' : '';
+    var estadoQrTexto = meu.conectado ? 'Conectado.'
+      : meu.fase === 'aguardando-qr' ? 'Aguardando QR…'
+      : meu.fase === 'qr' ? 'Escaneie o QR com seu WhatsApp.'
+      : meu.fase === 'encerrada'
+        ? 'Tentativa encerrada. Toque em Conectar para tentar novamente.' : '';
     var pilotoQr = E.homologacao && E.conta && E.conta.login === 'lucas-teste' &&
       meu.aceiteRisco;
     return '<div class="stack">' +
@@ -175,7 +224,7 @@
         ? '<div class="alert" role="alert">A conexão usa modelo não oficial e pode gerar ' +
           'restrição ou banimento do número. Continue somente se você aceita esse risco.</div>' +
           '<button type="button" class="btn primary" data-action="meu-wa-aceitar">Entendi e aceito o risco</button>'
-        : qrMeu + '<div class="row" style="margin-top:14px">' +
+        : qrMeu + (estadoQrTexto ? '<p class="muted" role="status">' + estadoQrTexto + '</p>' : '') + '<div class="row" style="margin-top:14px">' +
           '<button type="button" class="btn primary" data-action="meu-wa-conectar"' +
           (E.homologacao && !pilotoQr ? ' disabled' : '') + '>Conectar meu WhatsApp</button>' +
           '<button type="button" class="btn secondary" data-action="atualizar-operacao">Atualizar grupos</button></div>' +
@@ -498,10 +547,17 @@
       A.render();
     },
     'meu-wa-conectar': async function () {
-      await A.api('/api/meu-whatsapp/conectar', 'POST', {});
-      E.meuWa = await A.api('/api/meu-whatsapp');
-      A.toast('Se aparecer QR, leia uma vez com seu WhatsApp.');
+      E.meuWa = Object.assign({}, E.meuWa, { qr: null, fase: 'aguardando-qr', conectado: false });
       A.render();
+      iniciarConsultaQr();
+      try {
+        await A.api('/api/meu-whatsapp/conectar', 'POST', {});
+      } catch (e) {
+        pararConsultaQr();
+        E.meuWa = Object.assign({}, E.meuWa, { qr: null, fase: 'encerrada' });
+        A.render();
+        throw e;
+      }
     },
     'modelo-novo': function () {
       modeloEditando = {

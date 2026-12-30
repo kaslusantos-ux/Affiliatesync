@@ -215,3 +215,69 @@ test('M4 QR homologacao somente piloto lucas-teste apos aceite',async()=>{
     await assert.rejects(()=>wa.enviar('lucas-teste','operador','1@g.us','x',false,{}),/envio real bloqueado/);
   }finally{if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;}
 });
+
+test('M4 ciclo QR: rotacao, limpeza, socket unico, eventos antigos, polling',async()=>{
+  const {EventEmitter}=require('events');
+  const ui=fs.readFileSync('public/js/app/configuracoes.js','utf8');
+  // Interface: polling imediato, 2s, teto 120s, estados claros, parada.
+  assert.ok(ui.indexOf('iniciarConsultaQr();')<ui.indexOf("A.api('/api/meu-whatsapp/conectar'"));
+  assert.ok(ui.includes('setInterval(consultar, 2000)'));
+  assert.ok(ui.includes('Date.now() + 120000'));
+  assert.ok(ui.includes('pararConsultaQr()'));
+  for(const t of ['Aguardando QR','Escaneie o QR','Tentativa encerrada'])assert.ok(ui.includes(t),t);
+  assert.ok(ui.includes("meu.fase === 'qr'"));
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  const arquivoEstado='whatsapp-usuario-estado.json';
+  const existia=fs.existsSync(arquivoEstado);
+  let criados=0;const sockets=[];
+  const deps={gerarQr:async(q)=>'data:image/png;base64,'+q,criarSocket:async()=>{
+    criados++;await new Promise(r=>setTimeout(r,10));
+    const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){this.encerrado=true;}};
+    sockets.push(sock);return{sock};
+  }};
+  const tick=()=>new Promise(r=>setTimeout(r,5));
+  try{
+    wa.gravar('lucas-teste',{aceiteRisco:true});
+    // Cliques simultaneos: um socket so; fase aguardando antes do 1o QR.
+    const p1=wa.conectar('lucas-teste',deps);const p2=wa.conectar('lucas-teste',deps);
+    assert.equal(wa.estadoPublico('lucas-teste').fase,'desconectado');
+    await Promise.all([p1,p2]);assert.equal(criados,1);
+    assert.equal(wa.estadoPublico('lucas-teste').fase,'aguardando-qr');
+    assert.equal(wa.estadoPublico('lucas-teste').qr,null);
+    await wa.conectar('lucas-teste',deps);assert.equal(criados,1);
+    // Rotacao substitui o QR.
+    sockets[0].ev.emit('connection.update',{qr:'QR1'});await tick();
+    assert.ok(wa.estadoPublico('lucas-teste').qr.endsWith('QR1'));
+    sockets[0].ev.emit('connection.update',{qr:'QR2'});await tick();
+    assert.ok(wa.estadoPublico('lucas-teste').qr.endsWith('QR2'));
+    assert.equal(wa.estadoPublico('lucas-teste').fase,'qr');
+    // Fechamento limpa QR e registra codigo sanitizado.
+    sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick();
+    let pub=wa.estadoPublico('lucas-teste');
+    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');assert.equal(pub.codigoDesconexao,515);
+    // Sem reconexao automatica em homologacao.
+    assert.equal(await wa.reconectarControlado('lucas-teste'),false);assert.equal(criados,1);
+    // Nova tentativa somente manual; eventos do socket antigo ignorados.
+    await wa.conectar('lucas-teste',deps);assert.equal(criados,2);
+    sockets[0].ev.emit('connection.update',{qr:'VELHO'});
+    sockets[0].ev.emit('connection.update',{connection:'open'});
+    await tick();
+    pub=wa.estadoPublico('lucas-teste');
+    assert.equal(pub.qr,null);assert.equal(pub.conectado,false);assert.equal(pub.fase,'aguardando-qr');
+    sockets[1].ev.emit('connection.update',{qr:'QR3'});await tick();
+    assert.ok(wa.estadoPublico('lucas-teste').qr.endsWith('QR3'));
+    // Encerrar manual limpa e impede QR da tentativa encerrada.
+    pub=wa.encerrarTentativa('lucas-teste');
+    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');assert.equal(sockets[1].encerrado,true);
+    sockets[1].ev.emit('connection.update',{qr:'TARDE'});await tick();
+    assert.equal(wa.estadoPublico('lucas-teste').qr,null);
+    // Transporte real segue bloqueado; outro usuario segue bloqueado.
+    await assert.rejects(()=>wa.enviar('lucas-teste','operador','1@g.us','x',false,{}),/envio real bloqueado/);
+    await assert.rejects(()=>wa.conectar('mariana',deps),/envio real bloqueado/);
+  }finally{
+    wa.encerrarTentativa('lucas-teste');
+    if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
+    if(!existia&&fs.existsSync(arquivoEstado))fs.rmSync(arquivoEstado);
+  }
+});

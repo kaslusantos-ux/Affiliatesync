@@ -22,27 +22,74 @@ async function carregarRegistro(u){u=limpar(u);if(cacheRegistros.has(u))return c
 async function gravarRegistro(u,patch){u=limpar(u);const atual=await carregarRegistro(u);const reg={...atual,...patch};cacheRegistros.set(u,reg);gravar(u,patch);if(supabaseCfg())await supabaseRegistro("lote_estado?on_conflict=id","POST",[{id:"whatsapp-usuario:"+u,config:{tipo:"whatsapp-usuario",registro:reg},atualizado_em:new Date().toISOString()}]);return reg;}
 function registroCache(u){u=limpar(u);return cacheRegistros.get(u)||registro(u);}
 
-function estado(u) { u = limpar(u); if (!estados.has(u)) estados.set(u, { sock: null, qr: null, conectado: false, grupos: [] }); return estados.get(u); }
-async function conectar(u) {
-  u = limpar(u);
-  if(process.env.HOMOLOGACAO==='1'&&u!=='lucas-teste')ambienteHomologacao.bloquearEnvioRealSeHomologacao('meu-whatsapp/conectar');
-  if (!(await carregarRegistro(u)).aceiteRisco) throw new Error("Aceite explicito do risco e obrigatorio antes de conectar o WhatsApp.");
-  const e = estado(u);
-  if (e.sock) return e;
+function estado(u) { u = limpar(u); if (!estados.has(u)) estados.set(u, { sock: null, qr: null, conectado: false, grupos: [], fase: "desconectado", tentativa: 0, conectando: null, codigoDesconexao: null, precisaNovoQr: false, ultimoErro: null }); return estados.get(u); }
+function estadoPublico(u) { const e = estado(u); return { conectado: !!e.conectado, qr: e.fase === "qr" && !e.conectado ? e.qr : null, fase: e.fase, tentativa: e.tentativa, codigoDesconexao: e.codigoDesconexao || null, precisaNovoQr: !!e.precisaNovoQr, ultimoErro: e.ultimoErro || null, grupos: e.grupos || [] }; }
+function logQr(u, evento, codigo) { console.warn("[whatsapp-usuario]", JSON.stringify({ usuario: limpar(u), evento, codigo: Number.isFinite(codigo) ? codigo : null })); }
+async function criarSocketPadrao(u) {
   const baileys = await import("@whiskeysockets/baileys");
   const auth = await criarAuthStateCriptografado({ baileys, id: sessaoId(u) });
   const sock = baileys.default({ auth: auth.state, printQRInTerminal: false });
-  e.sock = sock;
-  sock.ev.on("creds.update", auth.saveCreds);
-  sock.ev.on("connection.update", async (up) => {
-    if (up.qr) { try { e.qr = await require("qrcode").toDataURL(up.qr); } catch { e.qr = up.qr; } }
-    if (up.connection === "open") { e.conectado = true; e.qr = null; await atualizarGrupos(u); }
-    if (up.connection === "close") { e.conectado = false; e.sock = null; const codigo=up.lastDisconnect&&up.lastDisconnect.error&&up.lastDisconnect.error.output&&up.lastDisconnect.error.output.statusCode; e.precisaNovoQr=codigo===401; e.ultimoErro=e.precisaNovoQr?"Sessao encerrada: conecte novamente pelo QR.":null; }
-  });
-  return e;
+  return { sock, saveCreds: auth.saveCreds };
+}
+function conectar(u, deps) {
+  u = limpar(u);
+  const e = estado(u);
+  if (e.sock) return Promise.resolve(e);
+  if (e.conectando) return e.conectando;
+  const promessa = (async () => {
+    if(process.env.HOMOLOGACAO==='1'&&u!=='lucas-teste')ambienteHomologacao.bloquearEnvioRealSeHomologacao('meu-whatsapp/conectar');
+    if (!(await carregarRegistro(u)).aceiteRisco) throw new Error("Aceite explicito do risco e obrigatorio antes de conectar o WhatsApp.");
+    if (e.sock) return e;
+    e.tentativa += 1;
+    const tentativa = e.tentativa;
+    e.fase = "aguardando-qr"; e.qr = null; e.conectado = false; e.codigoDesconexao = null; e.ultimoErro = null;
+    logQr(u, "tentativa-iniciada", null);
+    const criar = (deps && deps.criarSocket) || criarSocketPadrao;
+    const gerado = await criar(u);
+    const sock = gerado && gerado.sock ? gerado.sock : gerado;
+    // Outra tentativa/manual encerrou enquanto o socket era criado:
+    // nao adota socket orfao nem sobrescreve o estado vigente.
+    if (e.tentativa !== tentativa || e.sock) { try { sock.end && sock.end(); } catch {} return e; }
+    e.sock = sock;
+    if (gerado && gerado.saveCreds) sock.ev.on("creds.update", gerado.saveCreds);
+    const vigente = () => e.sock === sock && e.tentativa === tentativa;
+    sock.ev.on("connection.update", async (up) => {
+      if (!vigente()) return;
+      if (up.qr) {
+        e.qrSeq = (e.qrSeq || 0) + 1; const seq = e.qrSeq;
+        let qr = null;
+        try { qr = deps && deps.gerarQr ? await deps.gerarQr(up.qr) : await require("qrcode").toDataURL(up.qr); } catch { qr = null; }
+        if (!vigente() || e.qrSeq !== seq || e.fase === "encerrada" || e.conectado) return;
+        e.qr = qr; e.fase = qr ? "qr" : "aguardando-qr";
+        logQr(u, "qr-atualizado", null);
+      }
+      if (up.connection === "open") { e.conectado = true; e.qr = null; e.fase = "conectado"; e.precisaNovoQr = false; logQr(u, "conectado", null); await atualizarGrupos(u).catch(() => {}); }
+      if (up.connection === "close") {
+        const bruto = up.lastDisconnect && up.lastDisconnect.error && up.lastDisconnect.error.output && up.lastDisconnect.error.output.statusCode;
+        const codigo = Number.isFinite(Number(bruto)) && bruto != null ? Number(bruto) : null;
+        e.conectado = false; e.sock = null; e.qr = null; e.fase = "encerrada"; e.codigoDesconexao = codigo;
+        e.precisaNovoQr = codigo === 401;
+        e.ultimoErro = e.precisaNovoQr ? "Sessao encerrada: conecte novamente pelo QR." : "Tentativa encerrada. Toque em Conectar para tentar novamente.";
+        logQr(u, "encerrado", codigo);
+      }
+    });
+    return e;
+  })();
+  e.conectando = promessa;
+  promessa.catch(() => { if (e.fase === "aguardando-qr" && !e.sock) { e.fase = "encerrada"; e.qr = null; } }).finally(() => { if (e.conectando === promessa) e.conectando = null; });
+  return promessa;
+}
+function encerrarTentativa(u) {
+  u = limpar(u); const e = estado(u);
+  if (e.conectado) return estadoPublico(u);
+  e.tentativa += 1; const sock = e.sock; e.sock = null; e.qr = null; e.conectado = false; e.fase = "encerrada";
+  e.ultimoErro = "Tentativa encerrada. Toque em Conectar para tentar novamente.";
+  if (sock) { try { sock.end && sock.end(); } catch {} try { sock.ws && sock.ws.close && sock.ws.close(); } catch {} }
+  logQr(u, "encerrado-manual", e.codigoDesconexao);
+  return estadoPublico(u);
 }
 const ultimaReconexao=new Map();
-async function reconectarControlado(u){u=limpar(u);const e=estado(u);if(e.conectado&&e.sock)return true;if(e.precisaNovoQr)return false;const agora=Date.now();if(agora-(ultimaReconexao.get(u)||0)<5*60*1000)return false;ultimaReconexao.set(u,agora);try{await conectar(u);return estado(u).conectado;}catch{return false;}}
+async function reconectarControlado(u){u=limpar(u);if(process.env.HOMOLOGACAO==='1')return false;const e=estado(u);if(e.conectado&&e.sock)return true;if(e.precisaNovoQr)return false;const agora=Date.now();if(agora-(ultimaReconexao.get(u)||0)<5*60*1000)return false;ultimaReconexao.set(u,agora);try{await conectar(u);return estado(u).conectado;}catch{return false;}}
 function conectado(u){const e=estado(u);return Boolean(e.sock&&e.conectado);}
 async function atualizarGrupos(u) {
   const e = estado(u);
@@ -124,9 +171,10 @@ async function enviar(u, papel, jid, texto, oficial, opcoes) {
 }
 const jobsLoteMulti = new Map(); async function destinosValidos(u, jids) {   const e = estado(u);   if (!e.grupos.length) await atualizarGrupos(u);   const unicos = [...new Set((jids || []).map(String))];   const validos = unicos.filter((jid) => destinoValido(e.grupos, jid));   if (!validos.length) throw new Error("Selecione ao menos um grupo seu.");   if (validos.length !== unicos.length) throw new Error("Destino fora dos grupos deste usuario.");   return validos.map((jid) => { const g = e.grupos.find((x) => x.id === jid); return { jid, nome: (g && g.nome) || jid }; }); } async function salvarDestinos(u, jids) {   const destinos = await destinosValidos(u, jids);   await gravarRegistro(u, { destinos, destinosEm: new Date().toISOString() });   return destinos; } function loteMultiAtual(u) { return registro(u).loteMulti || null; } function gravarLoteMulti(u, lote) { gravar(u, { loteMulti: lote }); } function esperar(ms) { return new Promise((r) => setTimeout(r, ms)); } async function aguardarSePausado(u, jid) {   for (;;) {     const lote = loteMultiAtual(u);     if (!lote || lote.estado === "cancelado") return false;     const g = (lote.grupos || []).find((x) => x.jid === jid);     if (!g || g.estado !== "pausado") return true;     await esperar(2000);   } } async function executarLoteMulti(u, papel, lote, textos, intervaloSegundos, limiteDiario, ofertasLote, opcoesLote) {   try {     for (const grupo of lote.grupos) {       grupo.estado = "enviando";       gravarLoteMulti(u, lote);       for (let i = 0; i < textos.length; i++) {         if (!(await aguardarSePausado(u, grupo.jid))) { lote.estado = "cancelado"; grupo.estado = "cancelado"; gravarLoteMulti(u, lote); return; }         const reg = registro(u); const hoje = new Date().toISOString().slice(0, 10);         const contador = reg.contadorData === hoje ? reg.contadorHoje || 0 : 0;         if (contador >= limiteDiario) { grupo.estado = "limite"; grupo.ultimoErro = "Limite diario atingido (" + limiteDiario + ")."; lote.estado = "limite"; gravarLoteMulti(u, lote); return; }         try {           await enviar(u, papel, grupo.jid, textos[i], true, Object.assign({}, opcoesLote || {}, { oferta: (ofertasLote || [])[i] }));           grupo.enviadas++; grupo.processadas++;           const reg2 = registro(u);           gravar(u, { contadorData: hoje, contadorHoje: contador + 1 });           lote.log.push({ em: new Date().toISOString(), jid: grupo.jid, nome: grupo.nome, indice: i + 1, total: textos.length, ok: true });         } catch (err) {           grupo.erros++; grupo.processadas++; grupo.ultimoErro = err.message; grupo.estado = "erro";           lote.log.push({ em: new Date().toISOString(), jid: grupo.jid, nome: grupo.nome, indice: i + 1, total: textos.length, ok: false, erro: err.message });           lote.log = lote.log.slice(-200); lote.atualizadoEm = new Date().toISOString(); gravarLoteMulti(u, lote);           break;         }         lote.log = lote.log.slice(-200); lote.atualizadoEm = new Date().toISOString(); gravarLoteMulti(u, lote);         const ultimoGrupo = grupo === lote.grupos[lote.grupos.length - 1];         if (!(ultimoGrupo && i === textos.length - 1)) await esperar(intervaloSegundos * 1000);       }       if (grupo.estado === "enviando") grupo.estado = "concluido";       gravarLoteMulti(u, lote);     }     if (lote.estado === "enviando") lote.estado = lote.grupos.some((g) => g.estado === "erro") ? "concluido_com_erros" : "concluido";     lote.atualizadoEm = new Date().toISOString(); gravarLoteMulti(u, lote);   } finally { jobsLoteMulti.delete(limpar(u)); } } async function iniciarLoteMulti(u, papel, opcoes) {   ambienteHomologacao.bloquearEnvioRealSeHomologacao('meu-whatsapp/lote-multi');   opcoes = opcoes || {};   if (jobsLoteMulti.has(limpar(u))) throw new Error("Ja existe um lote multiplo em andamento para este usuario.");   if (!podeOficial(u, papel)) throw new Error("Operador nao oficial para envio em varios grupos.");   const ofertasLote = Array.isArray(opcoes.ofertas) ? opcoes.ofertas.filter(Boolean) : []; if (!ofertasLote.length) { const erro = new Error("Lote multi-grupo exige ofertas aprovadas registradas; textos soltos nao sao aceitos."); erro.codigo = 'oferta_nao_aprovada'; throw erro; } const textos = ofertasLote.map((o) => String(o.mensagemAprovada || "").trim()); if (textos.some((t) => !t)) { const erro = new Error("Oferta sem mensagem aprovada no lote multi-grupo."); erro.codigo = 'oferta_nao_aprovada'; throw erro; }   const destinos = await salvarDestinos(u, opcoes.jids || (registro(u).destinos || []).map((d) => d.jid));   const reg = registro(u);   const semTeste = destinos.filter((d) => !(reg.testeGrupo === d.jid || (reg.testeGrupos || []).includes(d.jid)));   if (semTeste.length) throw new Error("Faca a prova em teste nestes grupos antes do oficial: " + semTeste.map((d) => d.nome).join(", "));   const intervaloSegundos = Math.min(600, Math.max(5, Number(opcoes.intervaloSegundos) || 120));   const limiteDiario = Math.min(1000, Math.max(1, Number(opcoes.limiteDiario) || 100));   const lote = { estado: "enviando", iniciadoEm: new Date().toISOString(), atualizadoEm: new Date().toISOString(), intervaloSegundos, limiteDiario, totalOfertas: textos.length, grupos: destinos.map((d) => ({ jid: d.jid, nome: d.nome, total: textos.length, enviadas: 0, processadas: 0, erros: 0, duplicados: 0, estado: "aguardando", ultimoErro: null })), log: [] };   gravarLoteMulti(u, lote);   const job = executarLoteMulti(u, papel, lote, textos, intervaloSegundos, limiteDiario, ofertasLote, opcoes);   jobsLoteMulti.set(limpar(u), job);   job.catch(() => {});   return lote; } function controlarLoteMulti(u, jid, acao) {   const lote = loteMultiAtual(u);   if (!lote) throw new Error("Nenhum lote multiplo registrado.");   if (acao === "cancelar") { lote.estado = "cancelado"; lote.grupos.forEach((g) => { if (["enviando", "aguardando", "pausado"].includes(g.estado)) g.estado = "cancelado"; }); }   else { const g = lote.grupos.find((x) => x.jid === jid); if (!g) throw new Error("Grupo fora do lote atual."); g.estado = acao === "pausar" ? "pausado" : "enviando"; }   lote.atualizadoEm = new Date().toISOString(); gravarLoteMulti(u, lote); return lote; } function registrarRotas(app, deps) {   registrarRotasBase(app, deps);   const guard = (req, res) => { if (!deps.sessaoValida(req)) { res.status(401).json({ erro: "Sessao invalida" }); return null; } return deps.usuarioDaSessao(req); };   app.post("/api/meu-whatsapp/destinos", async (req, res) => { const u = guard(req, res); if (!u) return; try { res.json({ ok: true, destinos: await salvarDestinos(u.usuario || u, req.body.jids || []) }); } catch (err) { res.status(400).json({ erro: err.message }); } });   app.get("/api/meu-whatsapp/lote-multi", (req, res) => { const u = guard(req, res); if (!u) return; res.json({ ok: true, loteMulti: loteMultiAtual(u.usuario || u), destinos: registro(u.usuario || u).destinos || [] }); });   app.post("/api/meu-whatsapp/lote-multi", (req, res) => res.status(403).json({ ok: false, codigo: "rota_desativada_mvp", erro: "Multi-grupo desativado no MVP; use envio individual/lote para um destino autorizado." }));   app.post("/api/meu-whatsapp/lote-multi/controle", (req, res) => { const u = guard(req, res); if (!u) return; try { res.json({ ok: true, loteMulti: controlarLoteMulti(u.usuario || u, req.body.jid, req.body.acao) }); } catch (err) { res.status(400).json({ erro: err.message }); } }); } function registrarRotasBase(app, { sessaoValida, usuarioDaSessao }) {
   const guard = (req, res) => { if (!sessaoValida(req)) { res.status(401).json({ erro: "Sessao invalida" }); return null; } return usuarioDaSessao(req); };
-  app.get("/api/meu-whatsapp", async (req, res) => { const u = guard(req, res); if (!u) return; const e = estado(u.usuario || u); const reg = await carregarRegistro(u.usuario || u).catch(()=>registro(u.usuario || u)); res.json({ conectado: e.conectado, qr: e.qr, grupos: e.grupos, aceiteRisco: !!reg.aceiteRisco, testeOk: !!reg.testeOk, podeOficial: podeOficial(u.usuario || u, u.papel), destinos: reg.destinos || [], testeGrupos: reg.testeGrupos || (reg.testeGrupo ? [reg.testeGrupo] : []), loteMulti: reg.loteMulti || null }); });
+  app.get("/api/meu-whatsapp", async (req, res) => { const u = guard(req, res); if (!u) return; const e = estado(u.usuario || u); const reg = await carregarRegistro(u.usuario || u).catch(()=>registro(u.usuario || u)); const pub=estadoPublico(u.usuario || u); res.json({ conectado: pub.conectado, qr: pub.qr, fase: pub.fase, tentativa: pub.tentativa, codigoDesconexao: pub.codigoDesconexao, precisaNovoQr: pub.precisaNovoQr, ultimoErro: pub.ultimoErro, grupos: e.grupos, aceiteRisco: !!reg.aceiteRisco, testeOk: !!reg.testeOk, podeOficial: podeOficial(u.usuario || u, u.papel), destinos: reg.destinos || [], testeGrupos: reg.testeGrupos || (reg.testeGrupo ? [reg.testeGrupo] : []), loteMulti: reg.loteMulti || null }); });
   app.post("/api/meu-whatsapp/aceite", (req, res) => { const u = guard(req, res); if (!u) return; if (!req.body || req.body.aceite !== true) return res.status(400).json({ erro: "Aceite explicito obrigatorio" }); gravarRegistro(u.usuario || u, { aceiteRisco: true, aceiteEm: new Date().toISOString() }).then(()=>res.json({ ok: true })).catch(err=>res.status(500).json({erro:err.message})); });
   app.post("/api/meu-whatsapp/conectar", async (req, res) => { const u = guard(req, res); if (!u) return; try { await conectar(u.usuario || u); res.json({ ok: true }); } catch (err) { res.status(400).json({ erro: err.message }); } });
+  app.post("/api/meu-whatsapp/encerrar", (req, res) => { const u = guard(req, res); if (!u) return; res.json({ ok: true, ...encerrarTentativa(u.usuario || u) }); });
   app.get("/api/meu-whatsapp/grupos", async (req, res) => { const u = guard(req, res); if (!u) return; try { res.json({ grupos: await atualizarGrupos(u.usuario || u) }); } catch (err) { res.status(400).json({ erro: err.message }); } });
   app.post("/api/meu-whatsapp/teste", (req, res) => res.status(403).json({ ok: false, codigo: "rota_desativada_mvp", erro: "Rota alternativa desativada no MVP; use o motor unico individual/lote." }));
   app.post("/api/meu-whatsapp/oficial", (req, res) => res.status(403).json({ ok: false, codigo: "rota_desativada_mvp", erro: "Rota alternativa desativada no MVP; use o motor unico individual/lote." }));
@@ -137,4 +185,4 @@ function destinosAutorizadosUsuario(u) {
   const proprios = (estado(u).grupos || []).map((g) => g && g.id).filter((j) => /@g\.us$/.test(String(j || '')));
   return Array.from(new Set(salvos.concat(proprios)));
 }
-module.exports = { limpar, sessaoId, podeOficial, destinoValido, registro, registroCache, carregarRegistro, gravarRegistro, gravar, estado, conectar, atualizarGrupos, enviar, registrarRotas, salvarDestinos, iniciarLoteMulti, controlarLoteMulti, loteMultiAtual, definirVerificador, destinosAutorizadosUsuario, reconectarControlado, conectado };
+module.exports = { limpar, sessaoId, podeOficial, destinoValido, registro, registroCache, carregarRegistro, gravarRegistro, gravar, estado, estadoPublico, encerrarTentativa, conectar, atualizarGrupos, enviar, registrarRotas, salvarDestinos, iniciarLoteMulti, controlarLoteMulti, loteMultiAtual, definirVerificador, destinosAutorizadosUsuario, reconectarControlado, conectado };
