@@ -157,3 +157,42 @@ test('M3 sem WhatsApp nao consome e um ativo por usuario',async()=>{
   let atual=(await s.listar('rafael'))[0];assert.equal(atual.estado,'agendado');assert.match(atual.erro,/não consumido/);assert.equal(enviados.length,0);
   conectado=true;await s.tick();assert.equal((await s.listar('rafael'))[0].estado,'concluido');
 });
+test('M4 convite visivel ao admin e primeiro acesso operador sem admin',()=>{
+  const ui=fs.readFileSync('public/js/app/configuracoes.js','utf8');
+  const server=fs.readFileSync('server.js','utf8');
+  assert.ok(ui.includes('x.primeiroAcessoPendente && !x.admin'));
+  assert.ok(ui.includes('data-action="conta-convidar"'));
+  assert.ok(ui.includes('>Gerar convite</button>'));
+  assert.ok(ui.includes('data-action="conta-resetar"'));
+  assert.ok(ui.includes('>Resetar senha</button>'));
+  assert.ok(ui.includes("A.api('/api/contas/convite', 'POST'"));
+  assert.ok(!ui.slice(ui.indexOf("'conta-convidar'"),ui.indexOf("'conta-resetar'")).includes('/api/contas/resetar'));
+  assert.ok(server.includes("app.post('/api/contas/convite'"));
+  assert.ok(server.includes("if (!sessaoValida(req) || !ehAdmin(req)) return res.status(403)"));
+  const os=require('os');const path=require('path');const {execFileSync}=require('child_process');
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'os002-convite-'));
+  const arquivo=path.join(dir,'contas.json');
+  const script=`
+    const fs=require('fs');const contas=require('./contas');
+    (async()=>{
+      const convite=await contas.gerarConvite('lucas-teste');
+      if(convite.validadeDias!==7||!/^[0-9A-F]{8}$/.test(convite.codigoConvite))throw new Error('convite invalido');
+      let dados=JSON.parse(fs.readFileSync(process.env.CONTAS_ARQUIVO,'utf8'));
+      const registro=dados['lucas-teste'];
+      if(!registro.conviteHash||registro.conviteHash===convite.codigoConvite)throw new Error('codigo nao guardado como hash');
+      const dias=(registro.conviteExpiraEm-Date.now())/(24*60*60*1000);
+      if(dias<6.99||dias>7.01)throw new Error('validade diferente de 7 dias');
+      await contas.cadastrarPrimeiroAcesso('lucas-teste','INVALIDO','senha-teste-123').then(
+        ()=>{throw new Error('codigo invalido aceito')},e=>{if(e.status!==401)throw e});
+      const conta=await contas.cadastrarPrimeiroAcesso('lucas-teste',convite.codigoConvite,'senha-teste-123');
+      if(conta.admin!==false||conta.papel!=='operador'||conta.primeiroAcessoPendente!==false)throw new Error('perfil incorreto');
+      const auth=await contas.autenticar('lucas-teste','senha-teste-123');
+      if(!auth||auth.admin!==false)throw new Error('autenticacao operador falhou');
+      dados=JSON.parse(fs.readFileSync(process.env.CONTAS_ARQUIVO,'utf8'));
+      if(dados['lucas-teste'].conviteHash)throw new Error('convite nao consumido');
+    })().catch(e=>{console.error(e);process.exit(1)});
+  `;
+  try{
+    execFileSync(process.execPath,['-e',script],{cwd:process.cwd(),stdio:'pipe',env:{...process.env,HOMOLOGACAO:'1',CONTAS_ARQUIVO:arquivo,SUPABASE_URL:'',SUPABASE_SERVICE_ROLE_KEY:''}});
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});

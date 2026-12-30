@@ -64,9 +64,15 @@
           return '<div class="line"><div><h3>' + esc(x.nome || x.login) +
             '</h3><p class="muted">' + esc(x.login) + ' · ' + esc(x.admin ? 'administrador' : 'operador') +
             (x.primeiroAcessoPendente ? ' · primeiro acesso pendente' : ' · senha definida') +
-            '</p></div><button type="button" class="btn secondary" ' +
+            '</p></div><div class="row">' +
+            (x.primeiroAcessoPendente && !x.admin
+              ? '<button type="button" class="btn primary" ' +
+                'data-action="conta-convidar" data-login="' + esc(x.login) +
+                '">Gerar convite</button>'
+              : '') +
+            '<button type="button" class="btn secondary" ' +
             'data-action="conta-resetar" data-login="' + esc(x.login) +
-            '">Gerar novo acesso</button></div>';
+            '">Resetar senha</button></div></div>';
         }).join('') : '<p class="muted">Nenhuma conta listada pelo servidor.</p>') +
         '<p class="tiny">O código de convite vale por 7 dias, aparece uma única vez e gerar um novo invalida o anterior.</p>'
         : '<p class="muted">Sua conta opera somente o seu ambiente, grupos e credenciais.</p>') +
@@ -406,9 +412,9 @@
         '\nEntregue somente à pessoa. O código não será mostrado novamente.');
     },
     'conta-resetar': async function (btn) {
-      var ok = await A.confirmar('Gerar novo acesso?',
+      var ok = await A.confirmar('Resetar senha?',
         'A senha atual de ' + btn.dataset.login + ' deixará de funcionar.',
-        'Gerar novo acesso');
+        'Resetar senha');
       if (!ok) return;
       await A.api('/api/contas/resetar', 'POST', { usuario: btn.dataset.login });
       var r2 = await A.api('/api/contas');
