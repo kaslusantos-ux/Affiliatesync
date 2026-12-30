@@ -254,12 +254,12 @@ test('M4 ciclo QR: rotacao, limpeza, socket unico, eventos antigos, polling',asy
     // Fechamento limpa QR e registra codigo sanitizado.
     sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
     await tick();
+    await tick();await tick();
     let pub=wa.estadoPublico('lucas-teste');
-    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');assert.equal(pub.codigoDesconexao,515);
-    // Sem reconexao automatica em homologacao.
-    assert.equal(await wa.reconectarControlado('lucas-teste'),false);assert.equal(criados,1);
-    // Nova tentativa somente manual; eventos do socket antigo ignorados.
-    await wa.conectar('lucas-teste',deps);assert.equal(criados,2);
+    // 515 continua o pareamento com um unico socket novo, sem encerrar.
+    assert.equal(pub.qr,null);assert.equal(pub.fase,'aguardando-qr');assert.equal(pub.codigoDesconexao,515);assert.equal(criados,2);
+    assert.equal(await wa.reconectarControlado('lucas-teste'),false);assert.equal(criados,2);
+    // Eventos do socket antigo ignorados.
     sockets[0].ev.emit('connection.update',{qr:'VELHO'});
     sockets[0].ev.emit('connection.update',{connection:'open'});
     await tick();
@@ -267,9 +267,16 @@ test('M4 ciclo QR: rotacao, limpeza, socket unico, eventos antigos, polling',asy
     assert.equal(pub.qr,null);assert.equal(pub.conectado,false);assert.equal(pub.fase,'aguardando-qr');
     sockets[1].ev.emit('connection.update',{qr:'QR3'});await tick();
     assert.ok(wa.estadoPublico('lucas-teste').qr.endsWith('QR3'));
-    // Encerrar manual limpa e impede QR da tentativa encerrada.
+    // Segundo 515 na mesma tentativa: limite de uma recriacao nao reinicia,
+    // encerra sem criar terceiro socket nem reconectar automaticamente.
+    sockets[1].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick();await tick();await tick();
+    pub=wa.estadoPublico('lucas-teste');
+    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');assert.equal(pub.codigoDesconexao,515);assert.equal(criados,2);
+    assert.equal(await wa.reconectarControlado('lucas-teste'),false);assert.equal(criados,2);
+    // Encerrar manual mantem encerrada e impede QR tardio.
     pub=wa.encerrarTentativa('lucas-teste');
-    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');assert.equal(sockets[1].encerrado,true);
+    assert.equal(pub.qr,null);assert.equal(pub.fase,'encerrada');
     sockets[1].ev.emit('connection.update',{qr:'TARDE'});await tick();
     assert.equal(wa.estadoPublico('lucas-teste').qr,null);
     // Transporte real segue bloqueado; outro usuario segue bloqueado.
@@ -317,5 +324,193 @@ test('M4 observabilidade sessao piloto sanitizada',async()=>{
     console.warn=warnOriginal;wa.encerrarTentativa('lucas-teste');
     if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
     if(!existia&&fs.existsSync(arquivoEstado))fs.rmSync(arquivoEstado);
+  }
+});
+
+test('M4 redefinicao manual sessao piloto isolada e disparo real bloqueado',async()=>{
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  let apagou=0;const deps={repositorio:{apagar:async()=>{apagou++;}}};
+  try{
+    const pub=await wa.redefinirSessao('lucas-teste',deps);
+    assert.equal(apagou,1);assert.equal(pub.fase,'encerrada');assert.equal(pub.precisaNovoQr,true);
+    await assert.rejects(()=>wa.enviar('lucas-teste','operador','1@g.us','x',true,{}),/envio real bloqueado/);
+  }finally{if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;}
+});
+
+test('M4 515 aguarda persistencia lenta/falha, 401 bloqueia ate redefinir, timeout pareamento',async()=>{
+  const {EventEmitter}=require('events');
+  const ui=fs.readFileSync('public/js/app/configuracoes.js','utf8');
+  assert.ok(ui.includes('consultaQrPareamentoIniciado'));
+  assert.ok(ui.includes('600000'));
+  assert.ok(ui.includes('meu-wa-redefinir'));
+  assert.ok(ui.includes("confirmacao: true"));
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  const arquivoEstado='whatsapp-usuario-estado.json';const existia=fs.existsSync(arquivoEstado);
+  const tick=(ms)=>new Promise(r=>setTimeout(r,ms||5));
+  try{
+    wa.gravar('lucas-teste',{aceiteRisco:true});
+    await wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}});
+    wa.estado('lucas-teste').reinicios515=0; // isolamento do cenario de teste
+    // Persistencia lenta >=100ms: 515 nao recria antes de concluir.
+    let criados=0;const sockets=[];let persistiu=false;
+    const deps={gerarQr:async(q)=>'data:,'+q,criarSocket:async()=>{criados++;const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};sockets.push(sock);return{sock,saveCreds:async()=>{await tick(120);persistiu=true;}};}};
+    await wa.conectar('lucas-teste',deps);
+    sockets[0].ev.emit('creds.update',{});
+    sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick(40);assert.equal(criados,1);assert.equal(persistiu,false);
+    await tick(160);assert.equal(persistiu,true);assert.equal(criados,2);
+    // 401 bloqueia nova conexao ate redefinicao explicita.
+    sockets[1].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:401}}}});
+    await tick();
+    assert.equal(wa.estadoPublico('lucas-teste').bloqueado401,true);
+    assert.equal(wa.estadoPublico('lucas-teste').motivoFechamento,'sessao-invalida');
+    await assert.rejects(()=>wa.conectar('lucas-teste',deps),/redefina manualmente/);
+    assert.equal(criados,2);
+    // Rota: redefinir so a propria sessao, com confirmacao; corpo com outro usuario ignorado.
+    const rotas={};const app={get:(p,f)=>rotas['GET '+p]=f,post:(p,f)=>rotas['POST '+p]=f};
+    wa.registrarRotas(app,{sessaoValida:()=>true,usuarioDaSessao:()=>({usuario:'lucas-teste',papel:'operador'}),repositorioSessao:{apagar:async()=>{}}});
+    let status=0,corpo=null;const res={status(c){status=c;return this;},json(b){corpo=b;return this;}};
+    await rotas['POST /api/meu-whatsapp/redefinir-sessao']({body:{usuario:'mariana'}},res);
+    assert.equal(status,400);
+    await rotas['POST /api/meu-whatsapp/redefinir-sessao']({body:{confirmacao:true,usuario:'mariana'}},res);
+    assert.equal(corpo.ok,true);assert.equal(wa.estadoPublico('lucas-teste').bloqueado401,false);
+    // Evento atrasado apos redefinicao nao recria credenciais.
+    sockets[1].ev.emit('creds.update',{});await tick(140);
+    // Falha de persistencia no 515: encerra sem novo socket.
+    wa.estado('lucas-teste').reinicios515=0;
+    let criados2=0;const sockets2=[];
+    const deps2={gerarQr:async(q)=>'data:,'+q,criarSocket:async()=>{criados2++;const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};sockets2.push(sock);return{sock,saveCreds:async()=>{await tick(110);throw new Error('falha');}};}};
+    await wa.conectar('lucas-teste',deps2);
+    sockets2[0].ev.emit('creds.update',{});
+    sockets2[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick(180);
+    assert.equal(criados2,1);assert.equal(wa.estadoPublico('lucas-teste').fase,'encerrada');
+    // Transporte real integralmente bloqueado em homologacao.
+    await assert.rejects(()=>wa.enviar('lucas-teste','operador','1@g.us','x',true,{}),/envio real bloqueado/);
+    await assert.rejects(()=>wa.iniciarLoteMulti('lucas-teste','operador',{ofertas:[{mensagemAprovada:'x'}]}),/envio real bloqueado/);
+  }finally{
+    wa.encerrarTentativa('lucas-teste');
+    if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
+    if(!existia&&fs.existsSync(arquivoEstado))fs.rmSync(arquivoEstado);
+  }
+});
+
+test('M4 revisao final: API 401 persistido, concorrencia, limite manual, adaptador real',async()=>{
+  const {EventEmitter}=require('events');
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  const tick=(ms)=>new Promise(r=>setTimeout(r,ms||5));
+  try{
+    wa.gravar('lucas-teste',{aceiteRisco:true,bloqueado401:false});
+    await wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}});
+    wa.estado('lucas-teste').reinicios515=0;
+    // Adaptador real com armazenamento simulado e latencia controlada.
+    const {criarAuthStateCriptografado,criarRepositorioSessao}=require('../sessaoCriptografada');
+    const baileys=require('@whiskeysockets/baileys');
+    let pacote=null;const env={HOMOLOGACAO:'1',SUPABASE_URL:'https://exemplo.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'chave-teste',WHATSAPP_SESSION_KEY:'a'.repeat(64)};
+    const fetchMock=async(url,opts)=>{await tick(110);const metodo=(opts&&opts.method)||'GET';
+      if(metodo==='POST'){pacote=JSON.parse(opts.body).pacote;}
+      if(metodo==='DELETE'){pacote=null;}
+      return{ok:true,status:200,text:async()=>JSON.stringify(metodo==='GET'?(pacote?[{pacote}]:[]):[])};};
+    const auth=await criarAuthStateCriptografado({baileys,env,fetch:fetchMock,id:'usuario-lucas-teste'});
+    const salvando=auth.saveCreds();let aguardou=false;auth.aguardarPersistencia().then(()=>{aguardou=true;});
+    await tick(30);assert.equal(aguardou,false);await salvando;assert.equal(aguardou,true);assert.ok(pacote);
+    // Gravacao pendente invalidada nao recria sessao apos exclusao.
+    const pendente=auth.saveCreds();auth.invalidarPersistencia();
+    await criarRepositorioSessao({env,fetch:fetchMock,id:'usuario-lucas-teste'}).apagar();
+    await pendente;await tick(130);assert.equal(pacote,null);
+    // 515: concorrencia durante persistencia/recriacao + limite em nova tentativa manual.
+    let criados=0;const sockets=[];
+    const deps={gerarQr:async(q)=>'data:,'+q,criarSocket:async()=>{criados++;const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};sockets.push(sock);
+      return{sock,saveCreds:async()=>{await tick(120);},aguardarPersistencia:async()=>{await tick(120);}};}};
+    await wa.conectar('lucas-teste',deps);
+    // Redefinicao rejeitada com conexao ativa e para outro usuario em homologacao.
+    await assert.rejects(()=>wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}}),/conexao\/operacao ativa/);
+    await assert.rejects(()=>wa.redefinirSessao('mariana',{repositorio:{apagar:async()=>{}}}),/restrita ao operador piloto/);
+    sockets[0].ev.emit('creds.update',{});
+    sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await assert.rejects(()=>wa.conectar('lucas-teste',deps),/Operacao de sessao em andamento/);
+    await tick(300);assert.equal(criados,2);
+    sockets[1].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick(20);assert.equal(criados,2);assert.equal(wa.estadoPublico('lucas-teste').fase,'encerrada');
+    // Nova tentativa MANUAL: ganha uma unica recriacao 515 de novo.
+    await wa.conectar('lucas-teste',deps);assert.equal(criados,3);
+    sockets[2].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick(300);assert.equal(criados,4);assert.equal(wa.estadoPublico('lucas-teste').fase,'aguardando-qr');
+    // Segundo 515 na mesma tentativa manual: limite nao reinicia na continuacao.
+    sockets[3].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:515}}}});
+    await tick(20);assert.equal(criados,4);assert.equal(wa.estadoPublico('lucas-teste').fase,'encerrada');
+    // 401 persiste no registro (sobrevive reinicio) e API expoe campos p/ botao.
+    await wa.conectar('lucas-teste',deps);
+    sockets[4].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:401}}}});
+    await tick(20);
+    assert.equal(wa.registro('lucas-teste').bloqueado401,true);
+    const rotas={};const app={get:(p,f)=>rotas['GET '+p]=f,post:(p,f)=>rotas['POST '+p]=f};
+    wa.registrarRotas(app,{sessaoValida:()=>true,usuarioDaSessao:()=>({usuario:'lucas-teste',papel:'operador'}),repositorioSessao:{apagar:async()=>{}}});
+    let corpo=null;const res={status(){return this;},json(b){corpo=b;return this;}};
+    await rotas['GET /api/meu-whatsapp']({},res);
+    assert.equal(corpo.bloqueado401,true);assert.equal(corpo.motivoFechamento,'sessao-invalida');
+    const ui=fs.readFileSync('public/js/app/configuracoes.js','utf8');
+    assert.ok(ui.includes('meu.bloqueado401'));assert.ok(ui.includes('Redefinir minha sessão'));
+    await rotas['POST /api/meu-whatsapp/redefinir-sessao']({body:{confirmacao:true}},res);
+    assert.equal(corpo.ok,true);assert.equal(wa.registro('lucas-teste').bloqueado401,false);
+  }finally{
+    wa.encerrarTentativa('lucas-teste');
+    if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
+  }
+});
+
+test('M4 continuidade: falha persistencia 401 visivel, socket antigo nao sobrescreve',async()=>{
+  const {EventEmitter}=require('events');
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  const tick=(ms)=>new Promise(r=>setTimeout(r,ms||5));
+  const logs=[];const warnOriginal=console.warn;console.warn=(...a)=>logs.push(a.join(' '));
+  try{
+    wa.gravar('lucas-teste',{aceiteRisco:true,bloqueado401:false});
+    await wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}});
+    // Armazenamento falhando: bloqueio 401 nao e silencioso.
+    let tentativasGravar=0;const sockets=[];
+    const deps={gerarQr:async(q)=>'data:,'+q,tentativasPersistencia401:2,esperaPersistencia401:async()=>{},
+      gravarRegistro:async()=>{tentativasGravar++;throw new Error('armazenamento indisponivel');},
+      criarSocket:async()=>{const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};sockets.push(sock);return{sock};}};
+    await wa.conectar('lucas-teste',deps);
+    sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:401}}}});
+    await tick(30);
+    const pub=wa.estadoPublico('lucas-teste');
+    assert.equal(pub.bloqueado401,true);assert.equal(pub.bloqueio401PersistenciaFalhou,true);
+    assert.equal(pub.bloqueio401PersistenciaPendente,false);assert.equal(tentativasGravar,2);
+    assert.ok(logs.join('\n').includes('bloqueio401-persistencia-falha'));
+    assert.ok(!logs.join('\n').includes('armazenamento indisponivel'));
+    // Bloqueio em memoria impede reconectar mesmo sem persistir.
+    await assert.rejects(()=>wa.conectar('lucas-teste',deps),/redefina manualmente/);
+    // Redefinir com armazenamento falhando: erro explicito, bloqueio mantido.
+    await assert.rejects(()=>wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}},gravarRegistro:deps.gravarRegistro,tentativasPersistencia401:1,esperaPersistencia401:async()=>{}}),/falhou ao gravar a liberacao/);
+    assert.equal(wa.estadoPublico('lucas-teste').bloqueado401,true);
+    // Armazenamento volta: redefinir limpa e flag some.
+    await wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}});
+    assert.equal(wa.estadoPublico('lucas-teste').bloqueado401,false);
+    assert.equal(wa.estadoPublico('lucas-teste').bloqueio401PersistenciaFalhou,false);
+    // Reinicio simulado: bloqueio gravado no registro impede conectar.
+    wa.gravar('lucas-teste',{aceiteRisco:true,bloqueado401:true});
+    wa.estado('lucas-teste').bloqueado401=false;wa.limparCacheRegistros(); // memoria "nova" pos-reinicio
+    await assert.rejects(()=>wa.conectar('lucas-teste',deps),/redefina manualmente/);
+    await wa.redefinirSessao('lucas-teste',{repositorio:{apagar:async()=>{}}});
+    // Instancia antiga do adaptador nao sobrescreve sessao mais recente.
+    const {criarAuthStateCriptografado}=require('../sessaoCriptografada');
+    const baileys=require('@whiskeysockets/baileys');
+    let posts=0;const env={HOMOLOGACAO:'1',SUPABASE_URL:'https://exemplo.supabase.co',SUPABASE_SERVICE_ROLE_KEY:'chave-teste',WHATSAPP_SESSION_KEY:'b'.repeat(64)};
+    const fetchMock=async(url,opts)=>{const m=(opts&&opts.method)||'GET';if(m==='POST')posts++;
+      return{ok:true,status:200,text:async()=>JSON.stringify([])};};
+    const authAntiga=await criarAuthStateCriptografado({baileys,env,fetch:fetchMock,id:'usuario-lucas-teste'});
+    const authNova=await criarAuthStateCriptografado({baileys,env,fetch:fetchMock,id:'usuario-lucas-teste'});
+    await authAntiga.saveCreds();assert.equal(posts,0);
+    await authNova.saveCreds();assert.equal(posts,1);
+    // Concorrencia: cliques simultaneos seguem um socket so.
+    let criados=0;const deps2={gerarQr:async(q)=>'data:,'+q,criarSocket:async()=>{criados++;await tick(20);
+      const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};return{sock};}};
+    await Promise.all([wa.conectar('lucas-teste',deps2),wa.conectar('lucas-teste',deps2)]);
+    assert.equal(criados,1);
+  }finally{
+    console.warn=warnOriginal;wa.encerrarTentativa('lucas-teste');
+    if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
   }
 });

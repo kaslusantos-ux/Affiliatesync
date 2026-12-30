@@ -108,6 +108,7 @@ function criarRepositorioSessao(opcoes) { const id = idSessaoAmbiente((opcoes ||
 }
 
 
+const geracoesSessao = new Map();
 // Auth state compativel com o Baileys (mesma interface do
 // useMultiFileAuthState), mas persistido criptografado no Supabase.
 async function criarAuthStateCriptografado(opcoes) {
@@ -128,10 +129,17 @@ async function criarAuthStateCriptografado(opcoes) {
     creds = baileys.initAuthCreds();
   }
   let filaPersistencia = Promise.resolve();
+  let persistenciaInvalidada = false;
+  // Geracao por id: uma instancia antiga (socket anterior) nunca
+  // sobrescreve credenciais de uma sessao mais recente do mesmo id.
+  const geracao = (geracoesSessao.get(idSessaoAmbiente(opts.id, opts.env)) || 0) + 1;
+  geracoesSessao.set(idSessaoAmbiente(opts.id, opts.env), geracao);
+  const vigente = () => geracoesSessao.get(idSessaoAmbiente(opts.id, opts.env)) === geracao;
   function persistir() {
+    if (persistenciaInvalidada || !vigente()) return filaPersistencia;
     const texto = JSON.stringify({ creds, chaves }, baileys.BufferJSON.replacer);
     const novoPacote = criptografar(texto, chave);
-    filaPersistencia = filaPersistencia.then(() => repo.salvarPacote(novoPacote));
+    filaPersistencia = filaPersistencia.then(() => { if (!persistenciaInvalidada && vigente()) return repo.salvarPacote(novoPacote); });
     return filaPersistencia;
   }
   const keys = {
@@ -162,6 +170,7 @@ async function criarAuthStateCriptografado(opcoes) {
     state: { creds, keys },
     saveCreds: async () => { await persistir(); },
     aguardarPersistencia: () => filaPersistencia,
+    invalidarPersistencia: () => { persistenciaInvalidada = true; },
     restaurada: Boolean(pacote)
   };
 }

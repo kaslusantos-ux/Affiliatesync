@@ -9,6 +9,8 @@
   var consultaQrTimer = null;
   var consultaQrPrazo = 0;
   var consultaQrViuAtiva = false;
+  var consultaQrInicio = 0;
+  var consultaQrPareamentoIniciado = false;
   function pararConsultaQr() {
     if (consultaQrTimer) clearInterval(consultaQrTimer);
     consultaQrTimer = null;
@@ -16,12 +18,19 @@
   function iniciarConsultaQr() {
     pararConsultaQr();
     consultaQrViuAtiva = false;
+    consultaQrPareamentoIniciado = false;
+    consultaQrInicio = Date.now();
     consultaQrPrazo = Date.now() + 120000;
     var consultar = async function () {
       if (!document.querySelector('[data-action="meu-wa-conectar"]')) {
         pararConsultaQr(); return;
       }
       if (Date.now() >= consultaQrPrazo) {
+        // Timeout visual nao encerra pareamento ja iniciado (QR visto):
+        // prorroga em janelas de 60s ate o teto seguro de 600s.
+        if (consultaQrPareamentoIniciado && Date.now() - consultaQrInicio < 600000) {
+          consultaQrPrazo = Date.now() + 60000;
+        } else {
         pararConsultaQr();
         var fim = null;
         try { fim = await A.api('/api/meu-whatsapp/encerrar', 'POST', {}); } catch (e) {}
@@ -32,12 +41,14 @@
         E.meuWa = Object.assign({}, E.meuWa, { qr: null, fase: 'encerrada', conectado: false });
         A.toast('Tentativa encerrada. Toque em Conectar para tentar novamente.');
         A.render(); return;
+        }
       }
       var anterior = JSON.stringify([E.meuWa && E.meuWa.qr, E.meuWa && E.meuWa.fase,
         E.meuWa && E.meuWa.conectado]);
       try { E.meuWa = await A.api('/api/meu-whatsapp'); } catch (e) { return; }
       if (E.meuWa.fase === 'aguardando-qr' || E.meuWa.fase === 'qr') {
         consultaQrViuAtiva = true;
+        if (E.meuWa.fase === 'qr') consultaQrPareamentoIniciado = true;
       }
       var atual = JSON.stringify([E.meuWa.qr, E.meuWa.fase, E.meuWa.conectado]);
       if (atual !== anterior) A.render();
@@ -227,7 +238,9 @@
         : qrMeu + (estadoQrTexto ? '<p class="muted" role="status">' + estadoQrTexto + '</p>' : '') + '<div class="row" style="margin-top:14px">' +
           '<button type="button" class="btn primary" data-action="meu-wa-conectar"' +
           (E.homologacao && !pilotoQr ? ' disabled' : '') + '>Conectar meu WhatsApp</button>' +
-          '<button type="button" class="btn secondary" data-action="atualizar-operacao">Atualizar grupos</button></div>' +
+          '<button type="button" class="btn secondary" data-action="atualizar-operacao">Atualizar grupos</button>' +
+          (meu.bloqueado401 ? '<button type="button" class="btn danger-btn" data-action="meu-wa-redefinir">Redefinir minha sessão</button>' : '') + '</div>' +
+          (meu.bloqueado401 ? '<p class="muted">Sessão inválida (401). Redefina somente a sua sessão para conectar novamente.</p>' : '') +
           ((meu.grupos || []).length ? '<h3 style="margin-top:16px">Meus grupos</h3>' +
             meu.grupos.map(function (g) {
               var jid = g.jid || g.id;
@@ -558,6 +571,14 @@
         A.render();
         throw e;
       }
+    },
+    'meu-wa-redefinir': async function () {
+      var ok = await A.confirmar('Redefinir minha sessão?',
+        'Somente a sessão do seu WhatsApp individual será apagada. Conta, aceite e filas são preservados.', 'Redefinir');
+      if (!ok) return;
+      E.meuWa = await A.api('/api/meu-whatsapp/redefinir-sessao', 'POST', { confirmacao: true });
+      A.toast('Sessão redefinida. Toque em Conectar para novo QR.');
+      A.render();
     },
     'modelo-novo': function () {
       modeloEditando = {
