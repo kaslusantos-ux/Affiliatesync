@@ -281,3 +281,41 @@ test('M4 ciclo QR: rotacao, limpeza, socket unico, eventos antigos, polling',asy
     if(!existia&&fs.existsSync(arquivoEstado))fs.rmSync(arquivoEstado);
   }
 });
+
+test('M4 observabilidade sessao piloto sanitizada',async()=>{
+  const {EventEmitter}=require('events');
+  const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
+  const arquivoEstado='whatsapp-usuario-estado.json';const existia=fs.existsSync(arquivoEstado);
+  const logs=[];const warnOriginal=console.warn;console.warn=(...a)=>logs.push(a.join(' '));
+  let salvos=0;const sockets=[];
+  const deps={gerarQr:async(q)=>'data:image/png;base64,'+q,criarSocket:async()=>{
+    const sock={ev:new EventEmitter(),groupFetchAllParticipating:async()=>({}),end(){}};
+    sockets.push(sock);return{sock,restaurada:true,saveCreds:async()=>{salvos++;}};
+  }};
+  const tick=()=>new Promise(r=>setTimeout(r,5));
+  try{
+    wa.gravar('lucas-teste',{aceiteRisco:true});
+    await wa.conectar('lucas-teste',deps);
+    sockets[0].ev.emit('connection.update',{connection:'connecting'});
+    sockets[0].ev.emit('connection.update',{qr:'SEGREDO-QR-1'});await tick();
+    sockets[0].ev.emit('creds.update',{creds:{me:{id:'5511999999999@s.whatsapp.net'}}});await tick();
+    sockets[0].ev.emit('connection.update',{connection:'close',lastDisconnect:{error:{output:{statusCode:401}}}});await tick();
+    const texto=logs.join('\n');
+    for(const ev of ['tentativa-iniciada','sessao-restaurada','conectando','qr-atualizado','credenciais-registradas','encerrado'])assert.ok(texto.includes('"evento":"'+ev+'"'),ev);
+    assert.ok(texto.includes('"sessaoRestaurada":true'));
+    assert.ok(texto.includes('"qrsEmitidos":1'));
+    assert.ok(texto.includes('"credenciaisRegistradas":1'));
+    assert.ok(texto.includes('"codigo":401'));
+    assert.equal(salvos,1);
+    // Sanitizacao: nenhum QR, telefone ou credencial nos logs.
+    assert.ok(!texto.includes('SEGREDO-QR'));
+    assert.ok(!texto.includes('5511999999999'));
+    assert.ok(!texto.includes('whatsapp.net'));
+    // Evento atrasado do socket encerrado nao registra credenciais.
+    sockets[0].ev.emit('creds.update',{});await tick();assert.equal(salvos,1);
+  }finally{
+    console.warn=warnOriginal;wa.encerrarTentativa('lucas-teste');
+    if(anterior===undefined)delete process.env.HOMOLOGACAO;else process.env.HOMOLOGACAO=anterior;
+    if(!existia&&fs.existsSync(arquivoEstado))fs.rmSync(arquivoEstado);
+  }
+});

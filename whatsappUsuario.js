@@ -24,12 +24,12 @@ function registroCache(u){u=limpar(u);return cacheRegistros.get(u)||registro(u);
 
 function estado(u) { u = limpar(u); if (!estados.has(u)) estados.set(u, { sock: null, qr: null, conectado: false, grupos: [], fase: "desconectado", tentativa: 0, conectando: null, codigoDesconexao: null, precisaNovoQr: false, ultimoErro: null }); return estados.get(u); }
 function estadoPublico(u) { const e = estado(u); return { conectado: !!e.conectado, qr: e.fase === "qr" && !e.conectado ? e.qr : null, fase: e.fase, tentativa: e.tentativa, codigoDesconexao: e.codigoDesconexao || null, precisaNovoQr: !!e.precisaNovoQr, ultimoErro: e.ultimoErro || null, grupos: e.grupos || [] }; }
-function logQr(u, evento, codigo) { console.warn("[whatsapp-usuario]", JSON.stringify({ usuario: limpar(u), evento, codigo: Number.isFinite(codigo) ? codigo : null })); }
+function logQr(u, evento, codigo, extras) { const e=estado(u); const seguro={}; for(const k of ["sessaoRestaurada","credenciaisRegistradas","qrsEmitidos","fase","tentativa"]) if(extras&&k in extras) seguro[k]=extras[k]; console.warn("[whatsapp-usuario]", JSON.stringify({ usuario: limpar(u), evento, codigo: Number.isFinite(codigo) ? codigo : null, tentativa:e.tentativa, fase:e.fase, qrsEmitidos:e.qrsEmitidos||0, credenciaisRegistradas:e.credenciaisRegistradas||0, sessaoRestaurada:!!e.sessaoRestaurada, ...seguro })); }
 async function criarSocketPadrao(u) {
   const baileys = await import("@whiskeysockets/baileys");
   const auth = await criarAuthStateCriptografado({ baileys, id: sessaoId(u) });
   const sock = baileys.default({ auth: auth.state, printQRInTerminal: false });
-  return { sock, saveCreds: auth.saveCreds };
+  return { sock, saveCreds: auth.saveCreds, restaurada: !!auth.restaurada };
 }
 function conectar(u, deps) {
   u = limpar(u);
@@ -42,7 +42,7 @@ function conectar(u, deps) {
     if (e.sock) return e;
     e.tentativa += 1;
     const tentativa = e.tentativa;
-    e.fase = "aguardando-qr"; e.qr = null; e.conectado = false; e.codigoDesconexao = null; e.ultimoErro = null;
+    e.fase = "aguardando-qr"; e.qr = null; e.conectado = false; e.codigoDesconexao = null; e.ultimoErro = null; e.qrsEmitidos = 0; e.credenciaisRegistradas = 0; e.sessaoRestaurada = false;
     logQr(u, "tentativa-iniciada", null);
     const criar = (deps && deps.criarSocket) || criarSocketPadrao;
     const gerado = await criar(u);
@@ -51,11 +51,14 @@ function conectar(u, deps) {
     // nao adota socket orfao nem sobrescreve o estado vigente.
     if (e.tentativa !== tentativa || e.sock) { try { sock.end && sock.end(); } catch {} return e; }
     e.sock = sock;
-    if (gerado && gerado.saveCreds) sock.ev.on("creds.update", gerado.saveCreds);
+    e.sessaoRestaurada = !!(gerado && gerado.restaurada);
+    logQr(u, e.sessaoRestaurada ? "sessao-restaurada" : "sessao-nova", null);
+    if (gerado && gerado.saveCreds) sock.ev.on("creds.update", async (...args) => { if (e.sock !== sock || e.tentativa !== tentativa) return; e.credenciaisRegistradas = (e.credenciaisRegistradas || 0) + 1; try { await gerado.saveCreds(...args); logQr(u, "credenciais-registradas", null); } catch { logQr(u, "credenciais-falha-persistencia", null); } });
     const vigente = () => e.sock === sock && e.tentativa === tentativa;
     sock.ev.on("connection.update", async (up) => {
       if (!vigente()) return;
       if (up.qr) {
+        e.qrsEmitidos = (e.qrsEmitidos || 0) + 1;
         e.qrSeq = (e.qrSeq || 0) + 1; const seq = e.qrSeq;
         let qr = null;
         try { qr = deps && deps.gerarQr ? await deps.gerarQr(up.qr) : await require("qrcode").toDataURL(up.qr); } catch { qr = null; }
@@ -63,6 +66,7 @@ function conectar(u, deps) {
         e.qr = qr; e.fase = qr ? "qr" : "aguardando-qr";
         logQr(u, "qr-atualizado", null);
       }
+      if (up.connection === "connecting") { logQr(u, "conectando", null); }
       if (up.connection === "open") { e.conectado = true; e.qr = null; e.fase = "conectado"; e.precisaNovoQr = false; logQr(u, "conectado", null); await atualizarGrupos(u).catch(() => {}); }
       if (up.connection === "close") {
         const bruto = up.lastDisconnect && up.lastDisconnect.error && up.lastDisconnect.error.output && up.lastDisconnect.error.output.statusCode;
