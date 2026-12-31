@@ -1030,6 +1030,11 @@
       (E.modeloAviso ? '<p class="danger" role="alert">' + esc(E.modeloAviso) + '</p>' : '') +
       '</div>';
   }
+  // Excecao controlada Mariana: servidor sinaliza transporte vigente
+  // (E.excecaoTransportePermitida); so ela ve o envio real de teste.
+  function excecaoMarianaAtiva() {
+    return Boolean(E.homologacao && E.excecaoTransportePermitida);
+  }
   function ehFixtureSimulacao(item) {
     var p = A.itemProduto(item);
     return Boolean(p.simuladaHomologacao ||
@@ -1112,7 +1117,9 @@
       (E.revisaoErro ? '<div class="alert" role="alert" style="margin-top:16px">' +
         esc(E.revisaoErro) + '</div>' : '') +
       '</div><aside class="sticky-panel">' +
-      (E.homologacao ? '<div class="notice">Homologação: envio real bloqueado. Use a simulação no Laboratório; nada é enviado ao WhatsApp.</div>' : '') +
+      (excecaoMarianaAtiva()
+        ? '<div class="notice">Homologação: autorização temporária de teste ativa para você. Envie uma oferta aprovada por vez, somente para o seu grupo de teste.</div>'
+        : E.homologacao ? '<div class="notice">Homologação: envio real bloqueado. Use a simulação no Laboratório; nada é enviado ao WhatsApp.</div>' : '') +
       '<section class="card"><div class="card-head"><h2>Configurar envio</h2></div>' +
       '<div class="stack">' + seletorDestino() + seletorModelo() +
       '<div class="field"><label for="lote-quando">Quando enviar</label>' +
@@ -1151,7 +1158,10 @@
       (E.revisando ? 'Montando mensagem final…' : 'Ver mensagem final completa') + '</button>' +
       '<button type="button" class="btn primary full" data-action="lote-aprovar"' +
       (sel.length ? '' : ' disabled') + '>✓ Aprovar selecionadas</button>' +
-      (E.homologacao
+      (excecaoMarianaAtiva()
+        ? '<button type="button" class="btn primary full" data-action="lote-enviar"' +
+          (sel.length ? '' : ' disabled') + '>Enviar oferta de teste</button>'
+        : E.homologacao
         ? '<button type="button" class="btn primary full" data-action="lote-simular"' +
           (sel.length ? '' : ' disabled') + '>Revisar e simular</button>'
         : '<button type="button" class="btn primary full" data-action="lote-enviar"' +
@@ -1228,7 +1238,8 @@
        E.lotTab === 'historico' ? historico : montar);
   }
   async function enviarLote() {
-    if (!A.ehAdmin()) {
+    var excecaoMariana = E.homologacao && E.excecaoTransportePermitida;
+    if (!A.ehAdmin() && !excecaoMariana) {
       throw new Error('Somente Lucas e Bárbara podem enviar para o grupo oficial.');
     }
     if (!E.destino) throw new Error('Marque explicitamente o grupo de destino antes de enviar.');
@@ -1236,16 +1247,23 @@
     var aprovadas = sel.filter(function (x) {
       return A.aprovada(x.item) && !A.precisaNovaAprovacao(x.item);
     });
+    if (excecaoMariana && !A.ehAdmin() && aprovadas.length !== 1) {
+      throw new Error('Exceção de homologação: envie exatamente uma oferta aprovada por vez para o seu grupo de teste.');
+    }
     if (!aprovadas.length) {
       throw new Error('Nenhuma oferta selecionada está aprovada. Revise a mensagem final e aprove explicitamente.');
+    }
+    if (aprovadas.some(function (x) { return ehFixtureSimulacao(x.item); })) {
+      throw new Error('Oferta fictícia do Laboratório de Testes não pode ser enviada de verdade. Selecione uma oferta real aprovada.');
     }
     if (aprovadas.length !== sel.length) {
       throw new Error('Há oferta selecionada sem aprovação válida. Aprove ou desmarque antes de enviar.');
     }
-    var ok = await A.confirmar('Enviar lote?',
+    var ok = await A.confirmar(
+      excecaoMariana ? 'Enviar oferta de teste?' : 'Enviar lote?',
       aprovadas.length + ' oferta(s) aprovada(s) para ' + E.destino.nome +
       '. Preço, link, titularidade e destino serão reconfirmados pelo servidor.',
-      'Enviar lote');
+      excecaoMariana ? 'Enviar oferta de teste' : 'Enviar lote');
     if (!ok) return;
     var ofertas = aprovadas.map(function (x) {
       var item = x.item;
@@ -1663,7 +1681,8 @@
         '<button type="button" data-menu="mensagem">Ver mensagem</button>' +
         '<button type="button" data-menu="copiar">Copiar mensagem</button>' +
         '<button type="button" data-menu="enviar">' +
-        (E.homologacao ? 'Simular individual aprovada' : 'Enviar individual aprovada') +
+        (excecaoMarianaAtiva() ? 'Enviar oferta de teste'
+          : E.homologacao ? 'Simular individual aprovada' : 'Enviar individual aprovada') +
         '</button>' +
         '<button type="button" data-menu="remover" class="destructive">Remover da fila</button></div>');
       document.querySelectorAll('[data-menu]').forEach(function (b) {
@@ -1677,7 +1696,7 @@
           } else if (b.dataset.menu === 'enviar') {
             A.fecharModal();
             A.ir('lotes');
-            if (E.homologacao) {
+            if (E.homologacao && !excecaoMarianaAtiva()) {
               await simularIndividual(i);
             } else if (itemBloqueadoFila(item)) {
               A.aviso('Oferta bloqueada', motivoItemBloqueado(item));

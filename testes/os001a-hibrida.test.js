@@ -61,8 +61,10 @@ test('4. oferta simulada nunca envia real nem fora da homologacao', async () => 
   const antes = process.env.HOMOLOGACAO;
   delete process.env.HOMOLOGACAO;
   try {
+    // Bloqueio explicito de oferta ficticia do Laboratorio no
+    // transporte real, mesmo fora da homologacao.
     await assert.rejects(() => wa.enviarLote(amb.ofertasSimuladas(), { simulacao: false, usuario: 'lucas-barbara' }),
-      (e) => e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO');
+      (e) => e.codigo === 'OFERTA_FICTICIA_LABORATORIO');
   } finally { if (antes !== undefined) process.env.HOMOLOGACAO = antes; }
 });
 

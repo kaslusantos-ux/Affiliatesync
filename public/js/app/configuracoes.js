@@ -205,11 +205,11 @@
       : meu.fase === 'qr' ? 'Escaneie o QR com seu WhatsApp.'
       : meu.fase === 'encerrada'
         ? 'Tentativa encerrada. Toque em Conectar para tentar novamente.' : '';
-    var pilotoQr = E.homologacao && E.conta && E.conta.login === 'lucas-teste' &&
-      meu.aceiteRisco;
+    var pilotoQr = E.homologacao && meu.aceiteRisco &&
+      ((E.conta && E.conta.login === 'lucas-teste') || E.excecaoConexaoPermitida || meu.excecaoConexaoPermitida);
     return '<div class="stack">' +
       (E.homologacao ? '<div class="notice">' + (pilotoQr
-        ? 'Homologação: exceção do piloto lucas-teste para conectar o WhatsApp individual por QR. ' +
+        ? 'Homologação: exceção temporária para conectar o WhatsApp individual por QR. ' +
           'Disparos reais continuam bloqueados; nenhum WhatsApp oficial é conectado aqui.'
         : 'Homologação: conexão de WhatsApp bloqueada. ' +
           'Use o Laboratório de Testes; nenhum WhatsApp oficial é conectado aqui.') + '</div>' : '') +

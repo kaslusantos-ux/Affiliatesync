@@ -990,6 +990,8 @@
       apiOpcional('/api/disparos/bloqueio-global')
     ]);
     estado.homologacao = Boolean(essenciais[0] && !essenciais[0].__erro && essenciais[0].homologacao);
+    estado.excecaoConexaoPermitida = Boolean(essenciais[0] && !essenciais[0].__erro && essenciais[0].excecaoConexaoPermitida);
+    estado.excecaoTransportePermitida = Boolean(essenciais[0] && !essenciais[0].__erro && essenciais[0].excecaoTransportePermitida);
     estado.waStatus = essenciais[1] && !essenciais[1].__erro ? essenciais[1] : null;
     estado.loteAtual = essenciais[2] && !essenciais[2].__erro ? essenciais[2] : null;
     estado.log = essenciais[3] && !essenciais[3].__erro ? (essenciais[3].log || []) : [];

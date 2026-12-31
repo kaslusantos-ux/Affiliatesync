@@ -22,6 +22,13 @@ function arquivoLocal(opcoes) {
   return op.arquivo || process.env.REGISTRO_OPERACIONAL_ARQUIVO ||
     path.join(__dirname, '.registro-operacional.json');
 }
+// Reserva de envio real da excecao: armazenamento duravel obrigatorio.
+// Sem Supabase configurado, FALHA FECHADO (sem fallback local/efemero).
+function exigirSupabase(opcoes) {
+  if ((opcoes || {}).exigirSupabase && !configSupabase((opcoes || {}).env)) {
+    throw erroRegistro('Reserva durável indisponível: Supabase não configurado; envio real bloqueado sem fallback local.', 'reserva_duravel_indisponivel');
+  }
+}
 function erroRegistro(mensagem, codigo) {
   const e = new Error(mensagem); e.codigo = codigo || 'registro_indisponivel'; return e;
 }
@@ -404,6 +411,7 @@ async function buscarAuditoriaPorChave(chaveIdempotencia, opcoes) {
 // sincrono no mesmo processo.
 function idReserva(chave) { return 'res_' + hash(chave); }
 async function reservarEnvio(evento, opcoes) {
+  exigirSupabase(opcoes);
   const chave = evento && evento.chaveIdempotencia;
   if (!chave) return { reservado: false, estado: null };
   const reg = { id: idReserva(chave), usuario: evento.usuario || null,
@@ -454,6 +462,7 @@ async function reservarEnvio(evento, opcoes) {
   return { reservado: true, estado: 'enviando', registro: reg };
 }
 async function atualizarReserva(chave, estado, detalhe, opcoes) {
+  exigirSupabase(opcoes);
   if (!chave) return null;
   const id = idReserva(chave);
   if (configSupabase((opcoes || {}).env)) {
@@ -490,6 +499,6 @@ async function bloqueioGlobalAtivo(opcoes) {
 }
 
 module.exports = {
-  configSupabase, hash, salvarAprovacao, buscarAprovacao, salvarPrevia, buscarPrevia, marcarPreviaAprovada, salvarLink, buscarLink,
+  configSupabase, exigirSupabase, hash, salvarAprovacao, buscarAprovacao, salvarPrevia, buscarPrevia, marcarPreviaAprovada, salvarLink, buscarLink,
   registrarAuditoria, buscarAuditoriaPorChave, reservarEnvio, atualizarReserva, definirBloqueioGlobal, bloqueioGlobalAtivo
 };

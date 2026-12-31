@@ -214,9 +214,13 @@ test('15 ajuste CTO: _usuario da sessao, nunca do navegador', async () => {
 
 test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', async () => {
   const server = fs.readFileSync('server.js', 'utf8');
-  for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'enviar-lote', 'rodar-manual']) {
+  for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'rodar-manual']) {
     assert.match(server, new RegExp("/api/whatsapp-auto/" + rota + "', exigirAdmin"), rota);
   }
+  // Enviar-lote: admin, ou excecao controlada Mariana em homologacao
+  // (1 oferta, socket individual dela; servidor decide).
+  assert.match(server, /enviar-lote', async/);
+  assert.match(server, /origemOperacao: 'individual-manual'/);
   // Retomar e por operador (sessao + dono do lote), nao admin.
   assert.match(server, /\/api\/whatsapp-auto\/retomar', async/);
   const sessao = require('../sessaoCriptografada');

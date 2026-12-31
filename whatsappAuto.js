@@ -642,7 +642,7 @@ async function enviarOfertaPreview(oferta, opcoes) {
   if (!opcoes.simulacao) {
     ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-manual-preview');
     await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
-    if (ambienteHomologacao.ehOfertaSimulada(oferta)) throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
+    if (ambienteHomologacao.ehOfertaFicticiaLaboratorio(oferta)) throw ambienteHomologacao.erroOfertaFicticiaLaboratorio();
     if (!opcoes.__sockTeste && (estadoConexao !== 'conectado' || !sock)) throw new Error('WhatsApp desconectado: reconecte antes de enviar a oferta.');
   }
   const resultado = await enviarLote([oferta], {
@@ -731,8 +731,8 @@ async function enviarLote(ofertas, opcoes) {
       await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
     }
     if (!simulacao && (ofertas || []).some((o) =>
-      ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) {
-      throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
+      ambienteHomologacao.ehOfertaFicticiaLaboratorio(o))) {
+      throw ambienteHomologacao.erroOfertaFicticiaLaboratorio();
     }
     if (!simulacao) {
       if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== '1') {

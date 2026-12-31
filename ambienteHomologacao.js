@@ -49,6 +49,39 @@ function ehOfertaSimulada(oferta) {
     /^\[SIMULAÇÃO\]/.test(String(oferta.titulo || oferta.nome || ''));
 }
 
+// Oferta ficticia do Laboratorio de Testes: qualquer marcador de
+// simulacao barra o TRANSPORTE REAL explicitamente (mesmo se a
+// aprovacao estiver na allowlist da excecao ou fora de homologacao).
+// Diferente de ehOfertaSimulada (identidade estrita do servidor, que
+// libera a simulacao), aqui basta um marcador: flag, origem, id,
+// aprovacao de simulacao, link example.invalid ou titulo [SIMULACAO].
+function ehOfertaFicticiaLaboratorio(oferta) {
+  if (!oferta || typeof oferta !== 'object') return false;
+  if (ehOfertaSimulada(oferta)) return true;
+  const candidatos = [oferta, oferta.p, oferta.oferta].filter(
+    (o) => o && typeof o === 'object');
+  return candidatos.some((o) => {
+    if (o.simuladaHomologacao === true || o.simulado === true ||
+        o.__simulacaoHomologacao === true) return true;
+    if (String(o.origem || '') === 'simulacao-homologacao') return true;
+    if (IDS_SIMULADOS_SERVIDOR.has(String(o.id || ''))) return true;
+    if (/^simulacao-homologacao-/.test(String(o.id || ''))) return true;
+    if (/^simulacao-homologacao-/.test(String(o.aprovacaoId || ''))) return true;
+    const links = [o.linkAfiliado, o.link, o.productLink, o.offerLink];
+    if (links.some((l) => /example\.invalid/.test(String(l || '')))) return true;
+    if (/^\[SIMULA[CÇ][AÃ]O\]/.test(String(o.titulo || o.nome || ''))) return true;
+    const snap = o.precoSnapshot || {};
+    if (String(snap.fonte || '') === 'simulacao-homologacao') return true;
+    return false;
+  });
+}
+function erroOfertaFicticiaLaboratorio() {
+  const erro = new Error('Oferta fictícia do Laboratório de Testes não pode ser enviada de verdade. Nada foi enviado.');
+  erro.codigo = 'OFERTA_FICTICIA_LABORATORIO';
+  erro.transporteIniciado = false;
+  console.log('[homologacao] oferta_ficticia_bloqueada_transporte_real');
+  return erro;
+}
 function ofertasSimuladas() {
   const base = [
     {
@@ -450,6 +483,79 @@ function classificarErroMarketplace(plataforma, erro) {
   return { codigo, mensagem, httpStatus, etapa, codigoOriginal: sanitizarCodigoTecnico(codigoBruto), codigoTecnico, httpOriginal };
 }
 
+
+// --- Excecao controlada Mariana (homologacao, missao 2026-12-31) ---
+// Conexao e transporte sao autorizacoes SEPARADAS: primeiro so a
+// conexao individual (identificar grupos), depois o transporte de ate
+// 3 ofertas aprovadas para o grupo de teste exato. Fail-closed: sem
+// variaveis validas e vigentes, nada muda. Em producao (sem
+// HOMOLOGACAO=1) o portao e inerte mesmo com variaveis presentes; o
+// codigo da excecao nao vai para a versao de producao (decisao CTO).
+const EXCECAO_USUARIO = 'mariana';
+const EXCECAO_LIMITE_TETO = 3;
+const EXCECAO_JANELA_MAX_MS = 24 * 60 * 60 * 1000;
+function janelaValida(expiraEm, agora) {
+  const fim = Date.parse(String(expiraEm || ''));
+  if (!Number.isFinite(fim)) return false;
+  const t = agora instanceof Date ? agora.getTime() : Number(agora) || Date.now();
+  return fim > t && fim - t <= EXCECAO_JANELA_MAX_MS;
+}
+function avaliarExcecaoConexao(opcoes) {
+  const o = opcoes || {}; const env = o.env || process.env;
+  if (!ehHomologacao(env)) return { permitida: false, motivo: 'nao_homologacao' };
+  if (String(o.usuario || '') !== EXCECAO_USUARIO) return { permitida: false, motivo: 'usuario_fora_da_excecao' };
+  if (String(env.HOMOLOGACAO_EXCECAO_CONEXAO_USUARIO || '') !== EXCECAO_USUARIO) {
+    return { permitida: false, motivo: 'conexao_nao_autorizada' };
+  }
+  if (!janelaValida(env.HOMOLOGACAO_EXCECAO_CONEXAO_EXPIRA_EM, o.agora)) {
+    return { permitida: false, motivo: 'conexao_expirada_ou_invalida' };
+  }
+  return { permitida: true, motivo: 'conexao_excecao_vigente' };
+}
+function configExcecaoTransporte(env, agora) {
+  env = env || process.env;
+  if (!ehHomologacao(env)) return null;
+  if (String(env.HOMOLOGACAO_EXCECAO_USUARIO || '') !== EXCECAO_USUARIO) return null;
+  const id = String(env.HOMOLOGACAO_EXCECAO_ID || '').trim();
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) return null;
+  const grupoJid = String(env.HOMOLOGACAO_EXCECAO_GRUPO_JID || '').trim();
+  if (!/^\d+@g\.us$/.test(grupoJid)) return null;
+  const limite = Number(env.HOMOLOGACAO_EXCECAO_LIMITE);
+  if (!Number.isInteger(limite) || limite < 1 || limite > EXCECAO_LIMITE_TETO) return null;
+  const aprovacoes = String(env.HOMOLOGACAO_EXCECAO_APROVACOES || '')
+    .split(',').map((x) => x.trim()).filter(Boolean);
+  if (!aprovacoes.length || aprovacoes.length > limite) return null;
+  if (new Set(aprovacoes).size !== aprovacoes.length) return null;
+  if (!janelaValida(env.HOMOLOGACAO_EXCECAO_EXPIRA_EM, agora)) return null;
+  return { id, usuario: EXCECAO_USUARIO, grupoJid, limite, aprovacoes,
+    expiraEm: String(env.HOMOLOGACAO_EXCECAO_EXPIRA_EM) };
+}
+function avaliarExcecaoTransporte(opcoes) {
+  const o = opcoes || {}; const env = o.env || process.env;
+  const cfg = configExcecaoTransporte(env, o.agora);
+  if (!cfg) return { permitida: false, motivo: 'excecao_inexistente_ou_expirada' };
+  if (String(o.usuario || '') !== cfg.usuario) return { permitida: false, motivo: 'usuario_fora_da_excecao' };
+  if (String(o.destinoJid || '') !== cfg.grupoJid) return { permitida: false, motivo: 'destino_fora_da_excecao' };
+  if (!cfg.aprovacoes.includes(String(o.aprovacaoId || ''))) {
+    return { permitida: false, motivo: 'aprovacao_fora_da_excecao' };
+  }
+  // Origem identificada pelo servidor: somente envio individual
+  // manual. Lote, agendamento, retomada, multi-grupo e principal
+  // nunca transpõem o bloqueio.
+  if (String(o.rota || '') !== 'individual-manual') {
+    return { permitida: false, motivo: 'rota_fora_da_excecao' };
+  }
+  return { permitida: true, motivo: 'excecao_vigente', config: cfg };
+}
+function erroExcecaoNegada(motivo) {
+  const erro = new Error('Homologação: exceção de envio não autorizada para esta operação. Nada foi enviado.');
+  erro.codigo = 'HOMOLOGACAO_EXCECAO_NEGADA';
+  erro.motivo = motivo || '';
+  erro.transporteIniciado = false;
+  console.log('[homologacao] excecao_negada motivo=' + sanitizarCodigoTecnico(motivo));
+  return erro;
+}
+
 module.exports = {
   DESTINO_SIMULACAO,
   ehDestinoSimulacao,
@@ -457,9 +563,15 @@ module.exports = {
   erroEnvioRealBloqueado,
   bloquearEnvioRealSeHomologacao,
   ehOfertaSimulada,
+  ehOfertaFicticiaLaboratorio,
+  erroOfertaFicticiaLaboratorio,
   ofertasSimuladas,
   simularLote,
   simularFilaSelecionada,
   classificarErroMarketplace,
-  sanitizarCodigoTecnico
+  sanitizarCodigoTecnico,
+  avaliarExcecaoConexao,
+  avaliarExcecaoTransporte,
+  configExcecaoTransporte,
+  erroExcecaoNegada
 };

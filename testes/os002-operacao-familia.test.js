@@ -202,13 +202,14 @@ test('M4 QR homologacao somente piloto lucas-teste apos aceite',async()=>{
   const waSrc=fs.readFileSync('whatsappUsuario.js','utf8');
   assert.ok(ui.includes("E.conta.login === 'lucas-teste'"));
   assert.ok(ui.includes('meu.aceiteRisco'));
-  assert.ok(ui.includes('exceção do piloto lucas-teste'));
+  assert.ok(ui.includes('exceção temporária para conectar o WhatsApp individual'));
+  assert.ok(ui.includes('excecaoConexaoPermitida'));
   assert.ok(ui.includes('Disparos reais continuam bloqueados'));
   assert.ok(ui.includes("(E.homologacao && !pilotoQr ? ' disabled' : '')"));
   // WhatsApp principal segue bloqueado em homologacao
   assert.ok(ui.includes("data-action=\"wa-conectar\""));
   assert.ok(waSrc.includes("process.env.HOMOLOGACAO==='1'&&u!=='lucas-teste'"));
-  assert.ok(waSrc.includes("bloquearEnvioRealSeHomologacao(oficial ? 'meu-whatsapp/oficial'"));
+  assert.ok(waSrc.includes("avaliarExcecaoTransporte"));
   const anterior=process.env.HOMOLOGACAO;process.env.HOMOLOGACAO='1';
   try{
     await assert.rejects(()=>wa.conectar('mariana'),/envio real bloqueado/);

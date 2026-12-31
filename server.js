@@ -418,7 +418,7 @@ app.get('/api/teste-ml', (req, res) => res.status(403).json({ ok: false, codigo:
 app.get('/api/teste-shopee', (req, res) => res.status(403).json({ ok: false, codigo: 'rota_desativada', erro: 'Rota de teste desativada: nenhuma oferta ficticia e gerada.' }));
 
 // --- Homologacao (OS-001A): simulacao, envio real bloqueado ---
-app.get('/api/homologacao/status', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); const h = ambienteHomologacao.ehHomologacao(); res.json({ ok: true, homologacao: h, envioRealBloqueado: h, whatsapp: h ? 'desconectado-de-proposito' : 'normal' }); });
+app.get('/api/homologacao/status', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); const h = ambienteHomologacao.ehHomologacao(); const loginStatus = loginAtual(req); res.json({ ok: true, homologacao: h, envioRealBloqueado: h, whatsapp: h ? 'desconectado-de-proposito' : 'normal', excecaoConexaoPermitida: ambienteHomologacao.avaliarExcecaoConexao({ usuario: loginStatus }).permitida, excecaoTransportePermitida: Boolean(ambienteHomologacao.configExcecaoTransporte()) && loginStatus === 'mariana' }); });
 app.get('/api/homologacao/ofertas-simuladas', (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); res.json({ ok: true, simulacao: true, ofertas: ambienteHomologacao.ofertasSimuladas() }); });
 app.post('/api/homologacao/carregar-simuladas', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Faca login.' }); if (!ambienteHomologacao.ehHomologacao()) return res.status(404).json({ ok: false, codigo: 'nao_homologacao', erro: 'Ofertas simuladas existem somente em homologacao.' }); try { const usuario = loginAtual(req); const atual = await filaUsuario.carregarFila(usuario); const existentes = new Set((atual.fila || []).map((i) => String((i.p || i.oferta || i).id || ''))); const simuladasPorId = new Map(ambienteHomologacao.ofertasSimuladas().map((o) => [o.id, o])); const filaReparada = (atual.fila || []).map((i) => { const sim = simuladasPorId.get(String((i.p || i.oferta || i).id || '')); return sim ? Object.assign({}, i, { p: sim, oferta: sim, titulo: sim.titulo, msg: sim.mensagemPronta, mensagem: sim.mensagemPronta, estado: 'pendente', simuladaHomologacao: true, aprovacaoId: undefined, mensagemAprovada: undefined, exigeNovaAprovacao: undefined, motivoNovaAprovacao: undefined }) : i; }); const novas = ambienteHomologacao.ofertasSimuladas().filter((o) => !existentes.has(o.id)).map((o) => ({ p: o, oferta: o, titulo: o.titulo, msg: o.mensagemPronta, mensagem: o.mensagemPronta, estado: 'pendente', selecionada: true, simuladaHomologacao: true })); const salva = await filaUsuario.salvarFila(usuario, filaReparada.concat(novas)); console.log('[homologacao] ofertas_simuladas_carregadas=' + novas.length); res.json({ ok: salva.duravel, simulacao: true, adicionadas: novas.length, fila: salva.fila, resumo: salva.resumo, fonte: salva.fonte, duravel: salva.duravel, aviso: salva.aviso }); } catch (e) { res.status(e.status || 500).json({ ok: false, codigo: e.codigo || undefined, duravel: e.duravel, erro: e.codigo ? e.message : 'Nao foi possivel carregar as ofertas simuladas.' }); } });
 
@@ -700,11 +700,52 @@ app.post('/api/modelos-mensagens/previsualizar-oferta', async (req, res) => {
 });
 app.post('/api/disparos/bloqueio-global', exigirAdmin, async (req, res) => { try { const reg = await require('./registroOperacional').definirBloqueioGlobal(Boolean(req.body && req.body.bloqueado)); console.log('[bloqueio-global] bloqueado=' + reg.bloqueado); return res.json({ ok: true, bloqueioGlobal: reg.bloqueado }); } catch (e) { return res.status(500).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); } });
 app.get('/api/disparos/bloqueio-global', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' }); try { return res.json({ ok: true, bloqueioGlobal: await require('./registroOperacional').bloqueioGlobalAtivo() }); } catch (e) { return res.status(500).json({ ok: false, erro: e.message }); } });
-app.post('/api/whatsapp-auto/enviar-lote', exigirAdmin, async (req, res) => {
+app.post('/api/whatsapp-auto/enviar-lote', async (req, res) => {
   try {
     const corpo = req.body || {};
-    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { usuario: loginAtual(req), simulacao: !!corpo.simulacao, destinoJid: destinoDoCorpo(corpo), rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
-  } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); }
+    const login = loginAtual(req);
+    if (!ehAdmin(req)) {
+      // Excecao controlada Mariana (homologacao): usuario da sessao
+      // autenticada, origem fixada pelo servidor, exatamente 1 oferta,
+      // socket individual dela (whatsappUsuario), nunca o principal.
+      // Destino/aprovacao sao conferidos contra a configuracao do
+      // servidor dentro de whatsappUsuario.enviar.
+      const ofertasExcecao = Array.isArray(corpo.ofertas) ? corpo.ofertas : [];
+      if (!ambienteHomologacao.ehHomologacao() || corpo.simulacao ||
+          ofertasExcecao.length !== 1 ||
+          !ambienteHomologacao.configExcecaoTransporte()) {
+        return res.status(403).json({ erro: 'Somente Lucas + Barbara (admin) podem enviar para o grupo oficial.' });
+      }
+      const ofertaExcecao = ofertasExcecao[0];
+      const destinoExcecao = destinoDoCorpo(corpo);
+      const resultadoExcecao = await whatsappUsuario.enviar(login, 'operador',
+        destinoExcecao, '', true,
+        { oferta: ofertaExcecao, origemOperacao: 'individual-manual' });
+      // Conciliacao duravel igual ao motor: Meus Links + sai da fila.
+      let avisoExcecao = resultadoExcecao.aviso || null;
+      try {
+        const conciliacao = await whatsappAuto.conciliarEnviadasServidor(login, null,
+          [{ status: 'enviada', usuario: login, enviado_em: new Date().toISOString(),
+            oferta: Object.assign({}, ofertaExcecao, { _destinoJid: destinoExcecao }) }],
+          { somenteExtras: true });
+        if (!conciliacao.completa) avisoExcecao = avisoExcecao || 'auditoria_pendente';
+      } catch (eConciliacao) { avisoExcecao = avisoExcecao || 'auditoria_pendente'; }
+      let filaAposExcecao = null;
+      try {
+        const fila = await require('./filaUsuario').removerEnviadas(login,
+          [{ titulo: ofertaExcecao.titulo, aprovacaoId: ofertaExcecao.aprovacaoId, estado: 'enviada' }]);
+        filaAposExcecao = fila.fila;
+      } catch (eFila) { /* fila do navegador reconcilia pelo resultado */ }
+      return res.json({ ok: true, usuario: login, destinoJid: destinoExcecao,
+        grupoJid: destinoExcecao, grupoNome: resultadoExcecao.grupoNome || null,
+        filaRestante: filaAposExcecao, excecaoHomologacao: true,
+        resultados: [{ titulo: ofertaExcecao.titulo || null,
+          aprovacaoId: ofertaExcecao.aprovacaoId || null,
+          destinoJid: destinoExcecao, status: 'enviada',
+          mensagemId: resultadoExcecao.mensagemId, aviso: avisoExcecao || undefined }] });
+    }
+    res.json(await whatsappAuto.enviarLote(corpo.ofertas || [], { usuario: login, simulacao: !!corpo.simulacao, destinoJid: destinoDoCorpo(corpo), rota: (corpo.ofertas || []).length === 1 ? 'individual' : 'lote-automatico' }));
+  } catch (e) { res.status(['HOMOLOGACAO_ENVIO_REAL_BLOQUEADO','HOMOLOGACAO_EXCECAO_NEGADA','OFERTA_FICTICIA_LABORATORIO'].includes(e.codigo) ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); }
 });
 
 app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta && typeof corpo.oferta === 'object' ? corpo.oferta : corpo; oferta._usuario = loginAtual(req); oferta.usuario = loginAtual(req); const rota = String(corpo.rota || 'gerador-rapido').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'gerador-rapido'; const resultado = whatsappAuto.aplicarPreviewCompartilhado(oferta, { rota, textoPuro: true }); if (oferta.mensagemAprovada && oferta.precoSnapshot) resultado.payload = require('./ofertaFormato').aplicarFormatoPayload(resultado.payload, oferta); if (!resultado.preview) return res.json({ ok: true, preview: false, motivo: resultado.motivo, texto: resultado.payload.text || '' }); console.log('[preview-compartilhado] rota=' + rota + ' aplicado=sim link_visivel=shopee'); return res.json({ ok: true, preview: true, motivo: 'ok', texto: resultado.payload.text, url: resultado.link, titulo: resultado.titulo, descricao: resultado.descricao }); } catch (erro) { console.log('[preview-compartilhado] erro=' + String(erro && erro.message || erro).slice(0, 120)); return res.status(400).json({ ok: false, preview: false, motivo: 'erro', erro: 'Nao foi possivel montar o preview.' }); } }); app.post('/api/whatsapp-auto/enviar-manual-preview', exigirAdmin, async (req, res) => { try { const corpo = req.body || {}; const oferta = corpo.oferta; if (!oferta || typeof oferta !== 'object' || Array.isArray(oferta)) return res.status(400).json({ ok: false, erro: 'Envie exatamente uma oferta.' }); oferta._usuario = loginAtual(req); const rota = String(corpo.rota || 'manual-preview').replace(/[^a-z0-9_-]/gi, '').slice(0, 40) || 'manual-preview'; const resultado = await whatsappAuto.enviarOfertaPreview(oferta, { usuario: loginAtual(req), simulacao: !!corpo.simulacao, destinoJid: destinoDoCorpo(corpo) }); return res.json(resultado); } catch (erro) { const msg = String(erro && erro.message || erro); return res.status(erro.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : /desconectado/i.test(msg) ? 409 : 400).json({ ok: false, codigo: erro.codigo || undefined, erro: msg }); } }); app.post('/api/whatsapp-auto/teste-preview', exigirAdmin, async (req, res) => {
