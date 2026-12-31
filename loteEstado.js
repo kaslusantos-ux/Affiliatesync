@@ -207,7 +207,11 @@ function criarRepositorioSupabase(opcoes) {
 // { estadoReserva } ou { aviso } sem mascarar o desfecho do item.
 async function processarLote(opcoes) {
   const repo = opcoes.repositorio;
-  const dia = opcoes.dia || diaSaoPaulo();
+  // Final4 adaptado a OS-004: dia mutavel; reserva individual e a
+  // autorizacao de cota e so vale para o dia do inicio do transporte.
+  const agora = opcoes.agora || (() => new Date());
+  const diaAtual = () => (opcoes.dia && !opcoes.agora ? opcoes.dia : diaSaoPaulo(agora()));
+  let dia = opcoes.dia || diaAtual();
   const limite = Number(opcoes.limiteDiario) || 0;
   const simulacao = Boolean(opcoes.simulacao);
   const aguardar = opcoes.aguardar || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -228,6 +232,14 @@ async function processarLote(opcoes) {
     if (v === 'cancelado' || v === 'cancelar') return 'cancelado';
     if (v) return 'pausado';
     return null;
+  }
+  async function renovarDiaSeVirada() {
+    const atual = diaAtual();
+    if (atual === dia || simulacao) return true;
+    // Consulta do novo dia antes de autorizar: falha = fail-closed.
+    contador = await repo.contador(atual);
+    dia = atual;
+    return true;
   }
   function idMensagemDe(payload) {
     if (!payload || typeof payload !== 'object') return null;
@@ -269,7 +281,15 @@ async function processarLote(opcoes) {
         motivo: "ja consta como " + anterior + " para esta aprovacao/destino" });
       continue;
     }
-    if (!simulacao && limite > 0 && contador >= limite) {
+    if (!simulacao) {
+      try { await renovarDiaSeVirada(); } catch (e) {
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          codigo: "contador_diario_indisponivel",
+          motivo: "contador do novo dia indisponivel; envio bloqueado sem consumir cota" });
+        continue;
+      }
+    }
+    if (!simulacao && limite > 0 && contador >= limite && !opcoes.reservarContador) {
       await terminar(item, { id: item.id, status: "pendente", pulada: true,
         codigo: "limite_diario", motivo: "limite diario atingido" });
       continue;
@@ -332,31 +352,98 @@ async function processarLote(opcoes) {
       continue;
     }
     let reservaContador = null;
-    if (!simulacao && opcoes.reservarContador) {
-      try {
-        reservaContador = await opcoes.reservarContador(item);
-      } catch (erroReserva) {
-        // Fail-closed sem travar o item em enviando nem orfanar a
-        // reserva de idempotencia: volta a pendente e o desfecho
-        // cancela a reserva (aoTerminarItem). Nada foi ao transporte.
-        try { await repo.atualizarItem(item.id, "pendente", "falha ao reservar limite diario"); } catch (e) {}
-        await terminar(item, { id: item.id, status: "pendente", pulada: true,
-          codigo: "reserva_contador_falhou",
-          motivo: String((erroReserva && erroReserva.message) || erroReserva) });
-        continue;
+    let diaTransporte = null;
+    // Fluxo unico de autorizacao final (final4 x OS-004): chamado pelo
+    // transporte apos TODAS as preparatorias, colado no sendMessage.
+    // Ordem: parada -> reserva atomica do dia -> protecao assincrona
+    // (bloqueio global) -> confirmacao sincrona de parada e dia.
+    // Virada durante qualquer consulta: libera a reserva do dia
+    // anterior e repete UMA vez no novo dia; segunda virada, cota
+    // cheia ou falha de consulta = fail-closed, sem transporte.
+    async function confirmarDiaECotaAntesTransporte(protecoes) {
+      if (simulacao) return { dia };
+      const prot = protecoes || {};
+      for (let tentativa = 0; tentativa < 2; tentativa++) {
+        const parada = await estadoParada();
+        if (parada) {
+          parado = parada;
+          const erro = new Error(parada + " antes do envio");
+          erro.codigo = parada === 'cancelado' ? 'CANCELADO_ANTES_DO_ENVIO' : 'PAUSADO_ANTES_DO_ENVIO';
+          erro.transporteIniciado = false;
+          throw erro;
+        }
+        const diaAlvo = diaAtual();
+        if (reservaContador && reservaContador.dia !== diaAlvo) {
+          // Reserva do dia anterior nunca autoriza o novo dia.
+          if (opcoes.liberarContador) {
+            const lib = await opcoes.liberarContador(reservaContador);
+            if (lib && lib.dia === dia) contador = lib.contador;
+          }
+          reservaContador = null;
+        }
+        if (!reservaContador && opcoes.reservarContador) {
+          let nova = null;
+          try {
+            nova = await opcoes.reservarContador(item, diaAlvo);
+          } catch (erroReserva) {
+            if (erroReserva && erroReserva.codigo === 'dia_desatualizado' && tentativa === 0) continue;
+            erroReserva.codigo = erroReserva.codigo || 'reserva_contador_falhou';
+            erroReserva.transporteIniciado = false;
+            throw erroReserva;
+          }
+          if (!nova) {
+            const erro = new Error("limite diario atingido");
+            erro.codigo = 'limite_diario'; erro.transporteIniciado = false;
+            throw erro;
+          }
+          reservaContador = nova;
+          if (nova.dia) dia = nova.dia; else dia = diaAlvo;
+          contador = nova.contador;
+        } else if (!opcoes.reservarContador) {
+          // Sem reserva OS-004: contador legado do dia, fail-closed.
+          if (diaAlvo !== dia) {
+            contador = await repo.contador(diaAlvo);
+            dia = diaAlvo;
+          }
+          if (limite > 0 && contador >= limite) {
+            const erro = new Error("limite diario atingido");
+            erro.codigo = 'limite_diario'; erro.transporteIniciado = false;
+            throw erro;
+          }
+        }
+        if (prot.assincrona) await prot.assincrona();
+        // Sincrono daqui ao transporte: nenhum await apos confirmar.
+        if (prot.sincrona) prot.sincrona();
+        if (diaAtual() !== dia) {
+          if (tentativa === 0) continue;
+          const erro = new Error("virada do dia durante a autorizacao final");
+          erro.codigo = 'contador_diario_indisponivel';
+          erro.transporteIniciado = false;
+          throw erro;
+        }
+        diaTransporte = dia;
+        return { dia, contador };
       }
-      if (!reservaContador) {
-        try { await repo.atualizarItem(item.id, "pendente", "limite diario atingido"); } catch (e) {}
-        await terminar(item, { id: item.id, status: "pendente", pulada: true,
-          codigo: "limite_diario", motivo: "limite diario atingido" });
-        continue;
-      }
-      contador = reservaContador.contador;
+      const erro = new Error("virada do dia durante a autorizacao final");
+      erro.codigo = 'contador_diario_indisponivel'; erro.transporteIniciado = false;
+      throw erro;
     }
     let payloadEnvio = null;
     let transporteConcluido = false;
     try {
-      payloadEnvio = await opcoes.enviar(item);
+      // Transporte que nao recebe o callback (fakes/legado sincrono):
+      // confirma antes; o transporte real recebe e confirma colado
+      // no sendMessage, apos thumbnail/preview/bloqueio.
+      if (!simulacao && opcoes.enviar.length < 2) {
+        await confirmarDiaECotaAntesTransporte(opcoes.protecoesFinais);
+      }
+      payloadEnvio = await opcoes.enviar(item, confirmarDiaECotaAntesTransporte);
+      if (!simulacao && !diaTransporte) {
+        // Transporte retornou sem confirmar: nao presumir cota valida.
+        const erro = new Error("transporte sem confirmacao final de dia/cota");
+        erro.codigo = 'confirmacao_final_ausente'; erro.transporteIniciado = true;
+        throw erro;
+      }
       transporteConcluido = true;
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
@@ -382,11 +469,18 @@ async function processarLote(opcoes) {
           codigo: parado, motivo: String(erro.message || erro) });
         continue;
       }
+      if (!transporteIniciado && erro && (erro.codigo === 'limite_diario' || erro.codigo === 'contador_diario_indisponivel' || erro.codigo === 'reserva_contador_falhou')) {
+        try { await repo.atualizarItem(item.id, "pendente", String(erro.message || erro)); } catch (e) {}
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          aviso: avisoLiberacao || undefined,
+          codigo: erro.codigo, motivo: String(erro.message || erro) });
+        continue;
+      }
       if (transporteIniciado && !simulacao) {
         // Transporte acionado e falhou: pode ter entregue. Duvidosa nos
         // dois registros, consome limite, nunca repete automaticamente.
         let aviso = null;
-        try { if (!reservaContador) contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
+        try { if (!reservaContador) contador = await repo.incrementarContador(diaTransporte || dia); } catch (e) { aviso = 'auditoria_pendente'; }
         try { await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro)); }
         catch (e) { aviso = 'auditoria_pendente'; }
         await terminar(item, { id: item.id, status: "duvidosa",
@@ -412,7 +506,7 @@ async function processarLote(opcoes) {
       const mensagemId = idMensagemDe(payloadEnvio);
       let avisoPersistencia = null;
       try {
-        if (!simulacao && !reservaContador) contador = await repo.incrementarContador(dia);
+        if (!simulacao && !reservaContador) contador = await repo.incrementarContador(diaTransporte || dia);
       } catch (e) { avisoPersistencia = 'auditoria_pendente'; }
       try {
         await repo.atualizarItem(item.id, statusFinal,

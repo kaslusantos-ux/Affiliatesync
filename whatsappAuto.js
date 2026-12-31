@@ -93,7 +93,11 @@ function contadorUsuario(usuario, dia, cfg) {
   if (mapa[usuario] != null) return Math.max(0, Number(mapa[usuario]) || 0);
   // Preserva contador existente: legado global pertence a lucas-barbara.
   if (usuario === 'lucas-barbara' && d === hojeLocal()) {
-    return Math.max(enviadosHoje(), Number(estadoRemoto.contadorDiario) || 0);
+    // Final4: contador carregado em dia anterior nao renova sozinho;
+    // so vale se foi lido/espelhado hoje. Novo dia comeca do log de
+    // hoje (fuso Brasilia) / espelho do novo dia, nunca do ontem.
+    const remotoHoje = estadoRemoto.diaContador === d ? Number(estadoRemoto.contadorDiario) || 0 : 0;
+    return Math.max(enviadosHoje(), remotoHoje);
   }
   return 0;
 }
@@ -135,7 +139,14 @@ function espelharContador(usuario, dia, contador) {
   }
   cfg.contadoresDiarios[dia] = Object.assign({}, cfg.contadoresDiarios[dia], { [usuario]: contador });
   gravarJson(ARQ_CONFIG, cfg);
-  estadoRemoto.contadorDiario = contadorUsuario('lucas-barbara', dia, cfg);
+  if (dia === hojeLocal()) {
+    estadoRemoto.contadorDiario = contadorUsuario('lucas-barbara', dia, cfg);
+    estadoRemoto.diaContador = dia;
+  } else if (estadoRemoto.diaContador !== hojeLocal()) {
+    // Liberacao de reserva de ontem apos a virada nao sobrescreve hoje.
+    estadoRemoto.contadorDiario = contadorUsuario('lucas-barbara', hojeLocal(), cfg);
+    estadoRemoto.diaContador = hojeLocal();
+  }
   return cfg;
 }
 function uuidDeterministico(chave) {
@@ -146,11 +157,18 @@ async function reservarContadorDiario(usuario, limite, opcoes) {
   // Sem fallback para a conta principal: reserva exige operador explicito.
   const u = contadoresDiarios.validarUsuario(String(usuario || ''));
   const lim = validarLimiteDiario(limite == null ? limiteEfetivo(null, u) : limite);
-  const dia = hojeLocal();
   const opts = opcoes || {};
+  const dia = opts.dia || hojeLocal();
   // Id estavel por item do lote: retry/reinicio do mesmo item nao conta 2x.
   const reservaId = opts.reservaId || (opts.chave ? uuidDeterministico(u + '|' + dia + '|' + opts.chave) : crypto.randomUUID());
   return serializarContador(async () => {
+    // Reserva de dia anterior nunca autoriza transporte no novo dia:
+    // se a virada caiu na fila/consulta, quem chama repete no novo dia.
+    if (dia !== hojeLocal()) {
+      const erro = new Error('Reserva solicitada para dia anterior; repetir no dia atual.');
+      erro.codigo = 'dia_desatualizado'; erro.transporteIniciado = false;
+      throw erro;
+    }
     const servico = obterServicoContadores();
     // Semeadura atomica dentro da reserva: legado/espelho so vale na
     // criacao da linha no banco; depois o banco e a fonte definitiva e
@@ -215,7 +233,7 @@ function enviadosHoje() {
   });
   return Object.values(ultimoPorChave).filter(function (e) {
     return (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') &&
-      String(e.em).slice(0, 10) === hojeLocal();
+      hojeLocal(e.em) === hojeLocal();
   }).length;
 }
 function mensagemLimpa(msg) {
@@ -316,7 +334,7 @@ function status() {
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, gruposJids: gruposDestino(cfg), gruposNomes: cfg.gruposNomes || [], grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
     intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario, limitesPorOperador: cfg.limitesPorOperador || {}, contadoresDiarios: contadoresHoje(cfg), fonteContadoresDiarios: fonteContadores(), contasLimite: CONTAS_LIMITE, limiteValeProximoLote: processando, auditoriaLimite: cfg.auditoriaLimite || [],
-    enviadosHoje: enviadosHoje(), contadorDiario: estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario, restantesHoje: Math.max(0, cfg.limiteDiario - (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario)), limiteAtingido: (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario) >= cfg.limiteDiario, historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
+    enviadosHoje: enviadosHoje(), contadorDiario: contadorUsuario('lucas-barbara', hojeLocal(), cfg), restantesHoje: Math.max(0, cfg.limiteDiario - contadorUsuario('lucas-barbara', hojeLocal(), cfg)), limiteAtingido: contadorUsuario('lucas-barbara', hojeLocal(), cfg) >= cfg.limiteDiario, historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }
@@ -438,7 +456,7 @@ function esperar(ms) {
 // e contador diario sao do Supabase. Sem as variaveis, cai para o estado
 // local (config.json/log.json), util so para desenvolvimento.
 let promessaEstadoRemoto = null;
-let estadoRemoto = { fonte: "local", carregado: false, erro: null, duvidosasRecuperadas: 0, contadorDiario: null };
+let estadoRemoto = { fonte: "local", carregado: false, erro: null, duvidosasRecuperadas: 0, contadorDiario: null, diaContador: null };
 
 function repositorio() {
   const repo = loteEstado.criarRepositorioSupabase();
@@ -447,7 +465,7 @@ function repositorio() {
 
 async function inicializarEstadoRemoto() {
   const repo = repositorio();
-  if (!repo) { estadoRemoto = { fonte: "local", carregado: true, erro: null, duvidosasRecuperadas: 0, contadorDiario: null }; return estadoRemoto; }
+  if (!repo) { estadoRemoto = { fonte: "local", carregado: true, erro: null, duvidosasRecuperadas: 0, contadorDiario: null, diaContador: hojeLocal() }; return estadoRemoto; }
   if (!promessaEstadoRemoto) {
     promessaEstadoRemoto = (async () => {
       // Recuperacao pos-reinicio, por operador: nenhum lote ativo
@@ -465,7 +483,7 @@ async function inicializarEstadoRemoto() {
       if (fonteContadores() === 'supabase-rpc') {
         try { await atualizarContadoresRemotos(); } catch (e) { registrarErro('contadores diarios (atualizar espelho)', e); }
       }
-      estadoRemoto = { fonte: "supabase", carregado: true, erro: null, duvidosasRecuperadas: duvidosas, contadorDiario: contador };
+      estadoRemoto = { fonte: "supabase", carregado: true, erro: null, duvidosasRecuperadas: duvidosas, contadorDiario: contador, diaContador: loteEstado.diaSaoPaulo() };
       // Recuperacao apos reinicio: concilia enviadas de todos os
       // operadores no servidor (fila + Meus Links), sem navegador.
       // Nao bloqueia a inicializacao; falha fica registrada.
@@ -514,7 +532,7 @@ async function inicializarEstadoRemoto() {
       return estadoRemoto;
     })().catch((erro) => {
       promessaEstadoRemoto = null;
-      estadoRemoto = { fonte: "supabase", carregado: false, erro: mensagemQrNaoGerado("estado do lote", erro), duvidosasRecuperadas: 0, contadorDiario: null };
+      estadoRemoto = { fonte: "supabase", carregado: false, erro: mensagemQrNaoGerado("estado do lote", erro), duvidosasRecuperadas: 0, contadorDiario: null, diaContador: null };
       return estadoRemoto;
     });
   }
@@ -761,7 +779,7 @@ async function enviarLote(ofertas, opcoes) {
     const saida = await loteEstado.processarLote({
       itens, repositorio: repo, simulacao,
       limiteDiario: limiteEfetivo(cfg, usuarioLote),
-      reservarContador: simulacao ? null : (item) => reservarContadorDiario(usuarioLote, limiteEfetivo(cfg, usuarioLote), { chave: item && item.id }),
+      reservarContador: simulacao ? null : (item, diaAlvo) => reservarContadorDiario(usuarioLote, limiteEfetivo(cfg, usuarioLote), { chave: item && item.id, dia: diaAlvo }),
       liberarContador: (r) => liberarReservaContador(r),
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
@@ -800,7 +818,7 @@ async function enviarLote(ofertas, opcoes) {
         if (!simulacao) item.oferta.etapaOferta = 'reconfirmada';
         return { ok: true, codigo: simulacao ? 'autorizado_simulacao' : 'autorizado_envio_seguro' };
       },
-      enviar: async (item) => {
+      enviar: async (item, confirmarDiaECota) => {
         // Thumbnail e transitorio do envio: nunca reter na oferta do
         // lote (acumulava um buffer por item ate o fim do processo).
         let thumbnail = null;
@@ -862,17 +880,23 @@ async function enviarLote(ofertas, opcoes) {
             erro.codigo = 'destino_invalido';
             throw erro;
           }
-          await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
+          // Fluxo unico final4 x OS-004 colado no sendMessage: reserva
+          // do dia + bloqueio global assincrono + confirmacao sincrona
+          // de parada/dia; virada repete uma vez no novo dia.
+          await confirmarDiaECota({
+            assincrona: () => require('./envioSeguro').garantirBloqueioGlobal(opcoes),
+            sincrona: () => {
+              if (canceladoFila || pararFila || (!opcoes.ignorarPausa && pausadoAgora())) {
+                const erroParada = new Error(canceladoFila ? 'Envio cancelado antes de enviar esta oferta.' : 'Envio pausado antes de enviar esta oferta.');
+                erroParada.codigo = canceladoFila ? 'CANCELADO_ANTES_DO_ENVIO' : 'PAUSADO_ANTES_DO_ENVIO';
+                erroParada.transporteIniciado = false;
+                throw erroParada;
+              }
+            }
+          });
         } catch (erro) {
-          erro.transporteIniciado = false;
+          if (erro.transporteIniciado == null) erro.transporteIniciado = false;
           throw erro;
-        }
-        // Reverificacao final imediatamente antes do transporte.
-        if (canceladoFila || pararFila || (!opcoes.ignorarPausa && pausadoAgora())) {
-          const erroParada = new Error(canceladoFila ? 'Envio cancelado antes de enviar esta oferta.' : 'Envio pausado antes de enviar esta oferta.');
-          erroParada.codigo = canceladoFila ? 'CANCELADO_ANTES_DO_ENVIO' : 'PAUSADO_ANTES_DO_ENVIO';
-          erroParada.transporteIniciado = false;
-          throw erroParada;
         }
         try {
           const respostaEnvio = await (opcoes.__sockTeste || sock).sendMessage(destino.jid, payload);
@@ -936,7 +960,10 @@ async function enviarLote(ofertas, opcoes) {
         });
       }
     });
-    estadoRemoto.contadorDiario = saida.contadorDiario;
+    if (!simulacao && saida.dia === hojeLocal()) {
+      estadoRemoto.contadorDiario = saida.contadorDiario;
+      estadoRemoto.diaContador = saida.dia;
+    }
     const porId = {};
     itens.forEach((item) => { porId[item.id] = item; });
     const resultados = saida.resultados.map((r) => {
