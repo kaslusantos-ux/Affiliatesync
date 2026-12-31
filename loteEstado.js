@@ -150,7 +150,7 @@ function criarRepositorioSupabase(opcoes) {
 // { estadoReserva } ou { aviso } sem mascarar o desfecho do item.
 async function processarLote(opcoes) {
   const repo = opcoes.repositorio;
-  const dia = opcoes.dia || diaSaoPaulo();
+  let dia = opcoes.dia || diaSaoPaulo(opcoes.agora && opcoes.agora());
   const limite = Number(opcoes.limiteDiario) || 0;
   const simulacao = Boolean(opcoes.simulacao);
   const aguardar = opcoes.aguardar || ((ms) => new Promise((r) => setTimeout(r, ms)));
@@ -198,6 +198,23 @@ async function processarLote(opcoes) {
 
   for (let i = 0; i < opcoes.itens.length; i++) {
     const item = opcoes.itens[i];
+    // Lote cruzando a meia-noite de Brasilia: o novo dia renova o limite e
+    // os envios seguintes contam na linha do novo dia (preservando os que
+    // ja existirem nela). Dia forcado por opcoes.dia (teste) nao muda.
+    if (!opcoes.dia && !simulacao) {
+      const diaAtual = diaSaoPaulo(opcoes.agora && opcoes.agora());
+      if (diaAtual !== dia) {
+        dia = diaAtual;
+        contador = await repo.contador(dia);
+      }
+    }
+    // Dia de atribuicao deste item = dia de Brasilia no INICIO EFETIVO
+    // do transporte, confirmado imediatamente antes dele (ver
+    // confirmarDiaECotaAntesTransporte). Se a meia-noite cair entre
+    // inicio e confirmacao, o incremento vai uma unica vez para
+    // diaEnvio (sem dupla contagem e sem vazar para o novo dia); o item
+    // seguinte reavalia e ja usa o novo dia.
+    let diaEnvio = dia;
     const anterior = statusPorId[item.id];
     const donoAnterior = donoPorId[item.id];
     const donoAtual = item.oferta && item.oferta._usuario;
@@ -213,6 +230,10 @@ async function processarLote(opcoes) {
       continue;
     }
     if (!simulacao && limite > 0 && contador >= limite) {
+      // Politica comercial preservada: atingida a cota, o item fica
+      // pendente e o lote encerra sem aguardar a virada do dia. A
+      // renovacao vale para lote ativo que cruza a meia-noite entre
+      // envios e para retomada autorizada apos a renovacao.
       await terminar(item, { id: item.id, status: "pendente", pulada: true,
         codigo: "limite_diario", motivo: "limite diario atingido" });
       continue;
@@ -274,16 +295,114 @@ async function processarLote(opcoes) {
         pulada: true, codigo: paradaAntesTransporte, motivo: paradaAntesTransporte });
       continue;
     }
+    // Confirmacao final de dia/cota IMEDIATAMENTE antes do transporte,
+    // apos todas as operacoes preparatorias (reivindicacao, revalidacao
+    // em antesDeEnviar e reverificacao de parada). Se a revalidacao
+    // comecou antes da meia-noite e o transporte so comecaria depois, o
+    // dia e reavaliado aqui: consulta o contador do novo dia e so
+    // autoriza com cota disponivel nele. Cota cheia ou consulta falha
+    // = fail-closed: sem transporte, item pendente e reserva de
+    // idempotencia finalizada (cancelada) pelo ciclo unico.
+    // O callback tambem e passado a enviar(item, confirmar) para o
+    // transporte real (whatsappAuto) reconfirmar apos as preparacoes
+    // internas dele (thumbnail/preview/bloqueio), colado no sendMessage.
+    // Fluxo unico de autorizacao final do transporte. Todas as
+    // consultas assincronas (contador do novo dia, parada e protecao
+    // final assincrona, ex. bloqueio global) acontecem aqui; depois
+    // delas, ainda sem nenhum await, confirma-se SINCRONAMENTE que o
+    // dia autorizado continua sendo o dia atual de Brasilia e que a
+    // protecao sincrona (pausa/cancelamento) continua livre. Se a
+    // meia-noite caiu durante a ultima consulta assincrona, repete a
+    // validacao completa (contador + protecoes) UMA unica vez; se o
+    // dia mudar de novo, fail-closed: sem transporte, item pendente e
+    // reserva finalizada (cancelada) pelo ciclo unico.
+    async function confirmarDiaECotaAntesTransporte(protecoesFinais) {
+      const protecaoAssincrona = protecoesFinais &&
+        (typeof protecoesFinais === 'function' ? protecoesFinais : protecoesFinais.assincrona);
+      const protecaoSincrona = protecoesFinais && protecoesFinais.sincrona;
+      for (let tentativa = 0; tentativa <= 1; tentativa++) {
+        if (!simulacao && !opcoes.dia) {
+          const diaAtual = diaSaoPaulo(opcoes.agora && opcoes.agora());
+          if (diaAtual !== diaEnvio) {
+            let contadorNovoDia;
+            try {
+              contadorNovoDia = await repo.contador(diaAtual);
+            } catch (erroConsulta) {
+              const erro = new Error("contador diario do novo dia indisponivel; envio nao realizado");
+              erro.codigo = "contador_diario_indisponivel";
+              erro.transporteIniciado = false;
+              erro.bloqueioCotaAntesTransporte = true;
+              throw erro;
+            }
+            dia = diaAtual;
+            diaEnvio = diaAtual;
+            contador = contadorNovoDia;
+          }
+        }
+        // Parada reconfirmada apos a consulta do contador: pausa ou
+        // cancelamento durante a consulta impede o transporte.
+        const paradaFinal = simulacao ? null : await estadoParada();
+        if (paradaFinal) {
+          const erro = new Error(paradaFinal + " antes do envio");
+          erro.codigo = paradaFinal === 'cancelado'
+            ? "CANCELADO_ANTES_DO_ENVIO" : "PAUSADO_ANTES_DO_ENVIO";
+          erro.transporteIniciado = false;
+          throw erro;
+        }
+        if (!simulacao && limite > 0 && contador >= limite) {
+          const erro = new Error("limite diario atingido");
+          erro.codigo = "limite_diario";
+          erro.transporteIniciado = false;
+          erro.bloqueioCotaAntesTransporte = true;
+          throw erro;
+        }
+        if (!simulacao && protecaoAssincrona) {
+          try {
+            await protecaoAssincrona();
+          } catch (erroProtecao) {
+            if (erroProtecao && typeof erroProtecao === 'object') {
+              erroProtecao.transporteIniciado = false;
+            }
+            throw erroProtecao;
+          }
+        }
+        // Daqui ate o retorno nao ha await: protecao sincrona e dia
+        // autorizado conferidos no mesmo instante do transporte.
+        if (!simulacao && protecaoSincrona) protecaoSincrona();
+        if (!simulacao && !opcoes.dia) {
+          const diaFinal = diaSaoPaulo(opcoes.agora && opcoes.agora());
+          if (diaFinal !== diaEnvio) {
+            if (tentativa === 0) continue;
+            const erro = new Error("virada do dia durante a autorizacao final; envio nao realizado");
+            erro.codigo = "contador_diario_indisponivel";
+            erro.transporteIniciado = false;
+            erro.bloqueioCotaAntesTransporte = true;
+            throw erro;
+          }
+        }
+        return diaEnvio;
+      }
+    }
     let payloadEnvio = null;
     let transporteConcluido = false;
     try {
-      payloadEnvio = await opcoes.enviar(item);
+      await confirmarDiaECotaAntesTransporte();
+      payloadEnvio = await opcoes.enviar(item, confirmarDiaECotaAntesTransporte);
       transporteConcluido = true;
     } catch (erro) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
       // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
       if (erro && erro.simularQueda) throw erro;
       const transporteIniciado = Boolean(erro && erro.transporteIniciado);
+      if (erro && erro.bloqueioCotaAntesTransporte && !transporteIniciado) {
+        // Nada saiu: item preservado pendente, sem consumir cota de
+        // nenhum dia; terminar() finaliza a reserva (cancelada).
+        try { await repo.atualizarItem(item.id, "pendente", String(erro.message || erro)); } catch (e) {}
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          codigo: erro.codigo || "limite_diario",
+          motivo: String(erro.message || erro) });
+        continue;
+      }
       if (erro && (erro.codigo === "PAUSADO_ANTES_DO_ENVIO" || erro.codigo === "CANCELADO_ANTES_DO_ENVIO")) {
         const cancelado = erro.codigo === "CANCELADO_ANTES_DO_ENVIO";
         parado = cancelado ? 'cancelado' : 'pausado';
@@ -296,7 +415,7 @@ async function processarLote(opcoes) {
         // Transporte acionado e falhou: pode ter entregue. Duvidosa nos
         // dois registros, consome limite, nunca repete automaticamente.
         let aviso = null;
-        try { contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
+        try { contador = await repo.incrementarContador(diaEnvio); } catch (e) { aviso = 'auditoria_pendente'; }
         try { await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro)); }
         catch (e) { aviso = 'auditoria_pendente'; }
         await terminar(item, { id: item.id, status: "duvidosa",
@@ -321,7 +440,7 @@ async function processarLote(opcoes) {
       const mensagemId = idMensagemDe(payloadEnvio);
       let avisoPersistencia = null;
       try {
-        if (!simulacao) contador = await repo.incrementarContador(dia);
+        if (!simulacao) contador = await repo.incrementarContador(diaEnvio);
       } catch (e) { avisoPersistencia = 'auditoria_pendente'; }
       try {
         await repo.atualizarItem(item.id, statusFinal,
