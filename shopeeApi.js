@@ -48,7 +48,7 @@ function gerarAssinaturaShopee(appId, timestamp, corpo, appSecret) {
         .digest('hex');
 }
 
-const cacheBuscaShopee = new Map();
+const cacheBuscaShopee = new (require('./cacheLimitado').CacheLimitado)(100);
 function cloneJson(v) { return v == null ? v : JSON.parse(JSON.stringify(v)); }
 async function chamarShopeeGraphQL(query, credenciais, opcoes) {
     const opts = opcoes || {};
@@ -82,9 +82,6 @@ async function chamarShopeeGraphQL(query, credenciais, opcoes) {
           cacheBuscaShopee.set(opts.cacheKey, {
             expiraEm: Date.now() + 60000, valor: cloneJson(resultado)
           });
-          if (cacheBuscaShopee.size > 100) {
-            cacheBuscaShopee.delete(cacheBuscaShopee.keys().next().value);
-          }
         }
         return resultado;
       } catch (erro) {

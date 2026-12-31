@@ -12,6 +12,9 @@ const sessaoCriptografada = require('./sessaoCriptografada');
 const ofertaFormato = require('./ofertaFormato');
 const alertasAcesso = require('./alertasAcesso');
 const ambienteHomologacao = require('./ambienteHomologacao');
+const contadoresDiarios = require('./contadoresDiarios');
+const { lerBufferCompletoLimitado, imagemIntegra } = require('./respostaLimitada');
+const TETO_THUMBNAIL = 256 * 1024;
 
 const DIR = process.env.WHATSAPP_AUTO_DIR || path.join(__dirname, '.whatsapp-auto');
 const DIR_SESSAO = path.join(DIR, 'session');
@@ -26,6 +29,34 @@ let qrDataUrl = null;
 let ultimoErro = '';
 let sessaoInfo = { fonte: 'local', precisaNovoQr: false, aviso: null }; let qrPendente = false; let desconexaoManual = false;
 let processando = false;
+const processandoUsuarios = new Set(); // lote principal e operadores nao se bloqueiam
+// Reivindicacao SINCRONA de processamento por operador (ressalva
+// 14e5604): retomarLote/enviarLote reservam o operador antes de
+// qualquer await. Dois pedidos simultaneos de retomada do mesmo
+// operador: o segundo enxerga a reserva e retorna jaEmAndamento sem
+// selecionar pendentes, sem marcar duvidosas e sem conciliar por
+// cima da execucao ativa. Token distingue o dono da reserva do
+// enviarLote interno da retomada (mesma execucao, nao libera).
+const reivindicacoesProcessamento = new Map(); // usuario -> token
+function reivindicarProcessamento(usuario, tokenExistente) {
+  const atual = reivindicacoesProcessamento.get(usuario);
+  if (atual) {
+    return tokenExistente && atual === tokenExistente
+      ? { token: atual, proprio: false } : null;
+  }
+  const token = tokenExistente || crypto.randomUUID();
+  reivindicacoesProcessamento.set(usuario, token);
+  processandoUsuarios.add(usuario);
+  if (usuario === filaUsuario.USUARIO_LEGADO) processando = true;
+  return { token, proprio: true };
+}
+function liberarProcessamento(usuario, reivindicacao) {
+  if (!reivindicacao || !reivindicacao.proprio) return;
+  if (reivindicacoesProcessamento.get(usuario) !== reivindicacao.token) return;
+  reivindicacoesProcessamento.delete(usuario);
+  processandoUsuarios.delete(usuario);
+  if (usuario === filaUsuario.USUARIO_LEGADO) processando = false;
+}
 let pararFila = false; let canceladoFila = false; let cacheGrupos = { quando: 0, grupos: [] };
 
 function garantirDir() { fs.mkdirSync(DIR_SESSAO, { recursive: true }); }
@@ -33,7 +64,133 @@ function lerJson(arq, padrao) { try { return JSON.parse(fs.readFileSync(arq, 'ut
 function gravarJson(arq, valor) { garantirDir(); fs.writeFileSync(arq, JSON.stringify(valor, null, 2), { mode: 0o600 }); }
 
 function configPadrao() {
-  return { enabled: false, pausado: false, grupoJid:'',grupoNome:'',gruposJids:[],gruposNomes:[], intervaloSegundos: 50, limiteDiario: 30, agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
+  return { enabled: false, pausado: false, grupoJid:'',grupoNome:'',gruposJids:[],gruposNomes:[], intervaloSegundos: 50, limiteDiario: 100, limitesPorOperador: {}, contadoresDiarios: {}, auditoriaLimite: [], agendamento: { ativo: false, horarios: [], fuso: 'America/Sao_Paulo', proximoLoteEm: null, ultimoLoteEm: null, ultimoResultado: null } };
+}
+const LIMITE_DIARIO_MAX = 400; // OS-004 retificacao CEO: faixa 1..400/conta, padrao 100
+function validarLimiteDiario(v) { const n = Number(v); if (!Number.isInteger(n) || n < 1 || n > LIMITE_DIARIO_MAX) throw new Error('Limite diario invalido: informe um numero inteiro entre 1 e 400.'); return n; }
+// Motor central: limite efetivo do operador (individual se configurado, senao geral).
+// Snapshot no inicio do lote: alterar durante lote ativo nao muda o lote em curso
+// (sem inconsistencia); vale do proximo lote. Contador do dia nunca e zerado aqui.
+function limiteEfetivo(cfg, usuario) { const c = cfg || lerConfig(); const ind = usuario && c.limitesPorOperador ? c.limitesPorOperador[usuario] : null; const bruto = ind != null ? ind : c.limiteDiario; try { return validarLimiteDiario(bruto); } catch (e) { return 100; } }
+function restantesDoDia(limite, enviados) { return Math.max(0, limite - Math.max(0, Number(enviados) || 0)); }
+
+// OS-004: contadores persistentes por usuario+data (Brasilia), na config
+// (local + Supabase via lote_estado principal; sem migracao). Reserva
+// serializada em processo: check+incremento+persistencia atomicos entre
+// operadores simultaneos; liberar so se o transporte nao foi acionado.
+const CONTAS_LIMITE = ['lucas-barbara', 'patricia', 'mariana', 'rafael'];
+// OS-004 fechamento: fila UNICA para toda mutacao da config (alteracao
+// administrativa, reserva e liberacao). Sem isso, salvarConfig com snapshot
+// antigo sobrescrevia contador incrementado durante o await remoto
+// (perda de contador) e vice-versa. Fonte de verdade: config persistida
+// (local + Supabase lote_estado principal), relida dentro da fila.
+let filaContador = Promise.resolve();
+function serializarContador(fn) { const r = filaContador.then(fn, fn); filaContador = r.catch(() => {}); return r; }
+const reservasLiberadas = new Set(); // ids ja liberados: liberacao idempotente
+function contadorUsuario(usuario, dia, cfg) {
+  const c = cfg || lerConfig(); const d = dia || hojeLocal();
+  const mapa = (c.contadoresDiarios && c.contadoresDiarios[d]) || {};
+  if (mapa[usuario] != null) return Math.max(0, Number(mapa[usuario]) || 0);
+  // Preserva contador existente: legado global pertence a lucas-barbara.
+  if (usuario === 'lucas-barbara' && d === hojeLocal()) {
+    return Math.max(enviadosHoje(), Number(estadoRemoto.contadorDiario) || 0);
+  }
+  return 0;
+}
+function contadoresHoje(cfg) {
+  const out = {};
+  for (const u of CONTAS_LIMITE) out[u] = contadorUsuario(u, hojeLocal(), cfg);
+  return out;
+}
+// OS-004 consolidacao: fonte unica persistente no Supabase (RPC atomica,
+// contadoresDiarios.js + supabase-os004-contadores.sql). A config guarda
+// apenas espelho de exibicao; quem decide e o banco. Sem Supabase
+// configurado (dev/teste isolado), adaptador simulado em memoria semeado
+// do espelho. Falha do Supabase propaga (fail-closed, sem envio no escuro).
+let servicoContadores = null;
+let adaptadorContadoresInjetado = null;
+function obterServicoContadores() {
+  if (servicoContadores) return servicoContadores;
+  if (adaptadorContadoresInjetado) {
+    servicoContadores = contadoresDiarios.criarServico(adaptadorContadoresInjetado);
+  } else if (contadoresDiarios.configuracao().configurado) {
+    servicoContadores = contadoresDiarios.criarServico(contadoresDiarios.criarAdaptadorSupabase());
+  } else {
+    const estado = { contadores: {}, reservas: {} };
+    const cfg = lerConfig(); const dia = hojeLocal();
+    for (const u of contadoresDiarios.USUARIOS_APROVADOS) {
+      const n = contadorUsuario(u, dia, cfg);
+      if (n > 0) estado.contadores[u + '|' + dia] = n;
+    }
+    servicoContadores = contadoresDiarios.criarServico(contadoresDiarios.criarAdaptadorMemoria(estado));
+  }
+  return servicoContadores;
+}
+function fonteContadores() { return obterServicoContadores().fonte; }
+function espelharContador(usuario, dia, contador) {
+  const cfg = lerConfig();
+  cfg.contadoresDiarios = cfg.contadoresDiarios || {};
+  for (const d of Object.keys(cfg.contadoresDiarios)) {
+    if (d < new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10)) delete cfg.contadoresDiarios[d];
+  }
+  cfg.contadoresDiarios[dia] = Object.assign({}, cfg.contadoresDiarios[dia], { [usuario]: contador });
+  gravarJson(ARQ_CONFIG, cfg);
+  estadoRemoto.contadorDiario = contadorUsuario('lucas-barbara', dia, cfg);
+  return cfg;
+}
+function uuidDeterministico(chave) {
+  const h = crypto.createHash('sha256').update(String(chave)).digest('hex');
+  return h.slice(0,8)+'-'+h.slice(8,12)+'-4'+h.slice(13,16)+'-a'+h.slice(17,20)+'-'+h.slice(20,32);
+}
+async function reservarContadorDiario(usuario, limite, opcoes) {
+  // Sem fallback para a conta principal: reserva exige operador explicito.
+  const u = contadoresDiarios.validarUsuario(String(usuario || ''));
+  const lim = validarLimiteDiario(limite == null ? limiteEfetivo(null, u) : limite);
+  const dia = hojeLocal();
+  const opts = opcoes || {};
+  // Id estavel por item do lote: retry/reinicio do mesmo item nao conta 2x.
+  const reservaId = opts.reservaId || (opts.chave ? uuidDeterministico(u + '|' + dia + '|' + opts.chave) : crypto.randomUUID());
+  return serializarContador(async () => {
+    const servico = obterServicoContadores();
+    // Semeadura atomica dentro da reserva: legado/espelho so vale na
+    // criacao da linha no banco; depois o banco e a fonte definitiva e
+    // valor desatualizado nunca sobrescreve a contagem valida.
+    const existente = contadorUsuario(u, dia, lerConfig());
+    const reserva = await servico.reservar({ usuario: u, dia, limite: lim, reservaId, enviadosExistentes: existente });
+    if (!reserva) return null;
+    const cfg = espelharContador(u, dia, reserva.contador);
+    try { await salvarConfigRemota(cfg); } catch (e) { /* espelho apenas; banco ja decidiu */ }
+    return reserva;
+  });
+}
+async function liberarReservaContador(reserva) {
+  if (!reserva || !reserva.id) return null;
+  return serializarContador(async () => {
+    // Idempotente no banco: liberar 2x / apos reinicio decrementa 1x.
+    // Retry limitado: falha transitoria nao pode consumir limite de
+    // envio que nunca chegou ao transporte.
+    let liberada = null; let ultimoErro = null;
+    for (let tentativa = 1; tentativa <= 3; tentativa++) {
+      try { liberada = await obterServicoContadores().liberar(reserva.id); ultimoErro = null; break; }
+      catch (e) { ultimoErro = e; if (tentativa < 3) await new Promise((r) => setTimeout(r, 50 * tentativa)); }
+    }
+    if (ultimoErro) throw ultimoErro;
+    if (!liberada) return null;
+    const cfg = espelharContador(liberada.usuario, liberada.dia, liberada.contador);
+    try { await salvarConfigRemota(cfg); } catch (e) { /* espelho apenas */ }
+    return liberada;
+  });
+}
+async function atualizarContadoresRemotos() {
+  const dia = hojeLocal();
+  const mapa = await obterServicoContadores().consultar(dia);
+  return serializarContador(async () => {
+    let cfg = lerConfig();
+    // Banco definitivo onde ha linha (inclusive 0); null = sem linha,
+    // preserva legado/espelho para a semeadura atomica da 1a reserva.
+    for (const u of CONTAS_LIMITE) if (mapa[u] != null) cfg = espelharContador(u, dia, mapa[u]);
+    return contadoresHoje(cfg);
+  });
 }
 function lerConfig() { return Object.assign(configPadrao(), lerJson(ARQ_CONFIG, {})); } function gruposDestino(cfg){var lista=[];var vistos={};[cfg&&cfg.grupoJid].concat((cfg&&cfg.gruposJids)||[]).forEach(function(j){if(j&&/@g\.us$/.test(j)&&!vistos[j]){vistos[j]=1;lista.push(j);}});return lista;} // destinos autorizados; cada lote dispara para UM destino escolhido (multi-grupo desabilitado)
 function lerLog() { const l = lerJson(ARQ_LOG, []); return Array.isArray(l) ? l : []; }
@@ -47,7 +204,7 @@ function registrarLog(entrada) {
   supabaseHistorico.registrar({ id: completo.eventoId, chaveIdempotencia: chave || completo.eventoId, tipo: 'whatsapp_auto_log', status: completo.status, usuario: completo.usuario || null, ofertaId: completo.ofertaId, grupoJid: completo.grupoJid, detalhe: completo }).catch((e) => registrarErro("histórico Supabase (whatsapp_auto_log)", e));
   return completo;
 }
-function hojeLocal() { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); }
+function hojeLocal(agora) { return new Intl.DateTimeFormat('en-CA',{timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit'}).format(agora ? new Date(agora) : new Date()); }
 function enviadosHoje() {
   // Contador pelo desfecho final de cada item (ultimo estado por chave),
   // nao por cada linha do log: bloqueado/falha previa nao consome limite.
@@ -80,8 +237,11 @@ function chaveItemLote(modo, usuario, destinoJid, oferta) {
   return 'os001c:' + crypto.createHash('sha256')
     .update([modo, usuario || '', destinoJid || '', identidade].join('|')).digest('hex');
 }
-function marcarDuvidosas(){const log=lerLog();let mudou=false;log.forEach(function(e){if(e.status==='enviando'){e.status='duvidosa';mudou=true;}});if(mudou)gravarJson(ARQ_LOG,log);}
-marcarDuvidosas();
+// Escopo obrigatorio: operador e/ou ids da execucao interrompida.
+// A chamada de inicializacao e a recuperacao pos-reinicio do processo
+// (nenhum lote ativo ainda neste processo), explicitada no escopo.
+function marcarDuvidosas(escopo){const e=escopo||{};const ids=Array.isArray(e.ids)?e.ids.map(String):null;const log=lerLog();let mudou=false;let total=0;log.forEach(function(r){if(r.status!=='enviando')return;if(!e.execucaoInterrompida){if(e.usuario&&r.usuario!==e.usuario)return;if(ids&&!ids.includes(String(r.chave)))return;if(!e.usuario&&!ids)return;}r.status='duvidosa';mudou=true;total++;});if(mudou)gravarJson(ARQ_LOG,log);return total;}
+marcarDuvidosas({execucaoInterrompida:true});
 let verificarOferta=null;function definirVerificador(fn){verificarOferta=fn;}
 // Camada obrigatoria unica (envioSeguro.autorizarEnvio) para lote e
 // individual/manual: usuario, destino, aprovacao imutavel, titularidade
@@ -155,12 +315,13 @@ function status() {
     qr: estadoConexao === 'aguardando_qr' ? qrDataUrl : null,
     ultimoErro: ultimoErro,
     grupoJid: cfg.grupoJid, gruposJids: gruposDestino(cfg), gruposNomes: cfg.gruposNomes || [], grupoNome: nomeVisivel(normalizarNomeGrupo(cfg.grupoNome)),
-    intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario,
+    intervaloSegundos: cfg.intervaloSegundos, limiteDiario: cfg.limiteDiario, limitesPorOperador: cfg.limitesPorOperador || {}, contadoresDiarios: contadoresHoje(cfg), fonteContadoresDiarios: fonteContadores(), contasLimite: CONTAS_LIMITE, limiteValeProximoLote: processando, auditoriaLimite: cfg.auditoriaLimite || [],
     enviadosHoje: enviadosHoje(), contadorDiario: estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario, restantesHoje: Math.max(0, cfg.limiteDiario - (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario)), limiteAtingido: (estadoRemoto.contadorDiario == null ? enviadosHoje() : estadoRemoto.contadorDiario) >= cfg.limiteDiario, historicoSupabase: supabaseHistorico.status(), estadoLote: estadoRemoto, sessao: sessaoInfo, alertasAcesso: alertasAcesso.central().listar(), alertaAcessoRecente: alertasAcesso.central().ultimo(), agendamento: cfg.agendamento,
     aviso: 'Modelo nao oficial: o numero conectado pode ser banido pela Meta. Use numero separado, nunca o principal sem decisao explicita.'
   };
 }
-async function salvarConfig(parcial) {
+async function salvarConfigInterno(parcial) {
+  const cfgAnterior = lerConfig();
   const cfg = lerConfig();
   if (typeof parcial.enabled === 'boolean') cfg.enabled = parcial.enabled;
   if (typeof parcial.pausado === 'boolean') cfg.pausado = parcial.pausado;
@@ -176,8 +337,18 @@ async function salvarConfig(parcial) {
   if (parcial.intervaloSegundos != null) {
     cfg.intervaloSegundos = Math.min(600, Math.max(INTERVALO_MINIMO, parseInt(parcial.intervaloSegundos, 10) || 50));
   }
-  if (parcial.limiteDiario != null) {
-    cfg.limiteDiario = Math.min(100, Math.max(1, parseInt(parcial.limiteDiario, 10) || 30));
+  const validarLimite = validarLimiteDiario;
+  const auditar = (campo, anterior, novo) => { cfg.auditoriaLimite = (Array.isArray(cfg.auditoriaLimite) ? cfg.auditoriaLimite : []).concat([{ em: new Date().toISOString(), ator: String(parcial._ator || 'admin'), campo, anterior, novo }]).slice(-50); };
+  if (parcial.limiteDiario != null) { const novo = validarLimite(parcial.limiteDiario); if (novo !== cfg.limiteDiario) auditar('limiteDiario', cfg.limiteDiario, novo); cfg.limiteDiario = novo; }
+  if (parcial.limitesPorOperador != null) {
+    if (typeof parcial.limitesPorOperador !== 'object' || Array.isArray(parcial.limitesPorOperador)) throw new Error('limitesPorOperador invalido.');
+    const mapa = Object.assign({}, cfg.limitesPorOperador || {});
+    for (const [op, v] of Object.entries(parcial.limitesPorOperador)) {
+      if (!/^[a-z0-9_-]{1,64}$/i.test(op)) throw new Error('Operador invalido: ' + op);
+      if (v == null) { if (op in mapa) { auditar('limite:' + op, mapa[op], null); delete mapa[op]; } }
+      else { const novo = validarLimite(v); if (mapa[op] !== novo) auditar('limite:' + op, mapa[op] == null ? null : mapa[op], novo); mapa[op] = novo; }
+    }
+    cfg.limitesPorOperador = mapa;
   }
   if (parcial.agendamento && typeof parcial.agendamento === "object") {
     const ag = parcial.agendamento;
@@ -192,12 +363,15 @@ async function salvarConfig(parcial) {
     };
   }
   gravarJson(ARQ_CONFIG, cfg);
-  await salvarConfigRemota(cfg);
+  try { await salvarConfigRemota(cfg); } catch (e) { gravarJson(ARQ_CONFIG, cfgAnterior); throw e; } // falha armazenamento: reverte local, sem divergencia silenciosa
   if (!cfg.enabled) { pararFila = true; desconectarSocket(); }
   if (cfg.pausado) pararFila = true;
   else if (cfg.enabled) { pararFila = false; canceladoFila = false; }
   return status();
 }
+// Alteracao administrativa entra na MESMA fila das reservas: le a config
+// mais recente dentro da fila, nunca sobrescreve contador com snapshot velho.
+function salvarConfig(parcial) { return serializarContador(() => salvarConfigInterno(parcial || {})); }
 function desconectarSocket() {
   if (sock) { try { sock.end(undefined); } catch (e) {} sock = null; }
   if (estadoConexao !== 'erro') estadoConexao = 'desconectado';
@@ -276,12 +450,67 @@ async function inicializarEstadoRemoto() {
   if (!repo) { estadoRemoto = { fonte: "local", carregado: true, erro: null, duvidosasRecuperadas: 0, contadorDiario: null }; return estadoRemoto; }
   if (!promessaEstadoRemoto) {
     promessaEstadoRemoto = (async () => {
-      const duvidosas = await repo.marcarDuvidosas();
+      // Recuperacao pos-reinicio, por operador: nenhum lote ativo
+      // neste processo ainda; escopo nunca e varredura global.
+      let duvidosas = 0;
+      for (const operador of ['lucas-barbara', 'patricia', 'mariana', 'rafael', 'lucas-teste']) {
+        duvidosas += await repo.marcarDuvidosas({ usuario: operador });
+      }
       const configRemota = await repo.carregarConfig();
       if (configRemota) gravarJson(ARQ_CONFIG, Object.assign({}, configPadrao(), configRemota));
       else await repo.salvarConfig(lerConfig());
       const contador = await repo.contador(loteEstado.diaSaoPaulo());
+      // OS-004: espelho de exibicao relido do banco (fonte definitiva)
+      // apos reinicio; falha aqui nao bloqueia (reserva e fail-closed).
+      if (fonteContadores() === 'supabase-rpc') {
+        try { await atualizarContadoresRemotos(); } catch (e) { registrarErro('contadores diarios (atualizar espelho)', e); }
+      }
       estadoRemoto = { fonte: "supabase", carregado: true, erro: null, duvidosasRecuperadas: duvidosas, contadorDiario: contador };
+      // Recuperacao apos reinicio: concilia enviadas de todos os
+      // operadores no servidor (fila + Meus Links), sem navegador.
+      // Nao bloqueia a inicializacao; falha fica registrada.
+      (async () => {
+        try {
+          const usuarios = new Set();
+          for (let deslocamento = 0; ; deslocamento += 500) {
+            const pagina = await repo.listarEnviadasPagina({ limite: 500, deslocamento });
+            pagina.forEach((item) => {
+              const dono = item.usuario || (item.oferta && item.oferta._usuario);
+              if (dono) usuarios.add(dono);
+            });
+            if (pagina.length < 500) break;
+          }
+          for (const dono of usuarios) {
+            await conciliarEnviadasServidor(dono).catch(() => {});
+          }
+          // Agendamentos ja concluidos (ou pausados/cancelados) com
+          // enviadas confirmadas tambem conciliam na recuperacao:
+          // falha de fila/Meus Links anterior ao reinicio nao fica
+          // orfa so porque o agendamento nao sera mais executado.
+          // Falha aqui entra na recuperacao automatica repetida.
+          const repoAg = require('./agendamentosLote')
+            .criarRepositorioSupabase();
+          if (repoAg) {
+            for (const operador of ['lucas-barbara', 'patricia',
+              'mariana', 'rafael', 'lucas-teste']) {
+              try {
+                const agendamentos = await repoAg.listar(operador);
+                for (const ag of agendamentos || []) {
+                  const temEnviada = (ag.ofertas || []).some((i) =>
+                    String(i && i.status || '').toLowerCase() === 'enviada');
+                  if (temEnviada) {
+                    await conciliarEnviadasServidor(operador, ag)
+                      .catch(() => {});
+                  }
+                }
+              } catch (e) {
+                registrarErro('conciliacao inicial agendamentos ' +
+                  operador, e);
+              }
+            }
+          }
+        } catch (e) { registrarErro('conciliacao inicial pos-reinicio', e); }
+      })();
       return estadoRemoto;
     })().catch((erro) => {
       promessaEstadoRemoto = null;
@@ -338,7 +567,7 @@ function repositorioLocal(cfg, modo, itens, destino) {
     async atualizarItem(id, status, detalhe) {
       registrarItem(id, status, detalhe);
     },
-    async marcarDuvidosas() { marcarDuvidosas(); return 0; },
+    async marcarDuvidosas(escopo) { return marcarDuvidosas(escopo); },
     async contador() { return enviadosHoje(); },
     async incrementarContador() { return enviadosHoje(); }
   };
@@ -425,8 +654,13 @@ async function enviarOfertaPreview(oferta, opcoes) {
 // unico destino do MVP. Nome vem da configuracao do servidor (nunca do
 // cliente) e acompanha autorizacao, transporte, auditoria e resposta.
 function resolverDestino(cfg, opcoes) {
-  const validos = gruposDestino(cfg);
   const pedido = opcoes && (opcoes.destinoJid || opcoes.grupoJid);
+  // Simulacao de homologacao tem destino proprio, nunca grupo real.
+  if (opcoes && opcoes.simulacao && String(pedido || '') === 'homologacao-simulacao') {
+    return { jid: 'homologacao-simulacao', nome: 'Destino simulado (homologação)',
+      validos: ['homologacao-simulacao'] };
+  }
+  const validos = gruposDestino(cfg);
   if (pedido && !validos.includes(String(pedido))) {
     const erro = new Error('Destino selecionado nao esta entre os grupos autorizados desta conta; envio bloqueado.');
     erro.codigo = 'destino_invalido';
@@ -462,46 +696,73 @@ async function enviarLote(ofertas, opcoes) {
   // o mesmo destino vai para autorizacao, transporte, auditoria e
   // resposta. Pedido fora dos autorizados bloqueia sem tocar reserva.
   const destino = resolverDestino(cfg, opcoes);
-  if (!simulacao) {
-    ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote');
-    await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
+  const usuarioLotePre = filaUsuario.normalizarUsuario(opcoes.usuario) ||
+    filaUsuario.USUARIO_LEGADO;
+  // Reserva sincrona antes de qualquer await: pedido simultaneo do
+  // mesmo operador (outro lote ou retomada) nao entra na preparacao
+  // nem interfere na execucao ativa. Token da retomada = mesma
+  // execucao, nao libera aqui.
+  const reivindicacao = reivindicarProcessamento(
+    usuarioLotePre, opcoes.__tokenProcessamento);
+  if (!reivindicacao) {
+    throw new Error('Ja existe um lote em andamento para este operador.');
   }
-  if (!simulacao && (ofertas || []).some((o) =>
-    ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) {
-    throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
-  }
-  if (processando) throw new Error('Ja existe um lote em andamento.');
-  if (!simulacao) {
-    if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== '1') {
-      throw new Error('Envio real bloqueado nesta etapa. Use a simulacao.');
-    }
-    if (!cfg.enabled) throw new Error('Envio automatico desativado.');
-    if (cfg.pausado && !opcoes.ignorarPausa) throw new Error('Envio automatico pausado.');
-    if (!opcoes.__sockTeste && (estadoConexao !== 'conectado' || !sock)) {
-      throw new Error('WhatsApp nao conectado.');
-    }
-    if (!destino.jid) throw new Error('Grupo de destino nao selecionado.');
-  }
-  await inicializarEstadoRemoto();
-  if (repositorio() && !estadoRemoto.carregado) {
-    throw new Error('Estado do lote no Supabase indisponivel: ' + estadoRemoto.erro);
-  }
-  processando = true;
-  pararFila = false; canceladoFila = false;
   try {
-    const usuarioLote = filaUsuario.normalizarUsuario(opcoes.usuario) ||
-      filaUsuario.USUARIO_LEGADO;
+    if (!simulacao) {
+      ambienteHomologacao.bloquearEnvioRealSeHomologacao('enviar-lote');
+      await require('./envioSeguro').garantirBloqueioGlobal(opcoes);
+    }
+    if (!simulacao && (ofertas || []).some((o) =>
+      ambienteHomologacao.ehOfertaSimulada(o && o.oferta ? o.oferta : o))) {
+      throw ambienteHomologacao.erroEnvioRealBloqueado('oferta-simulada');
+    }
+    if (!simulacao) {
+      if (process.env.WHATSAPP_AUTO_REAL_LIBERADO !== '1') {
+        throw new Error('Envio real bloqueado nesta etapa. Use a simulacao.');
+      }
+      if (!cfg.enabled) throw new Error('Envio automatico desativado.');
+      if (cfg.pausado && !opcoes.ignorarPausa) throw new Error('Envio automatico pausado.');
+      if (!opcoes.__sockTeste && (estadoConexao !== 'conectado' || !sock)) {
+        throw new Error('WhatsApp nao conectado.');
+      }
+      if (!destino.jid) throw new Error('Grupo de destino nao selecionado.');
+    }
+    await inicializarEstadoRemoto();
+    if (repositorio() && !estadoRemoto.carregado) {
+      throw new Error('Estado do lote no Supabase indisponivel: ' + estadoRemoto.erro);
+    }
+  } catch (e) {
+    liberarProcessamento(usuarioLotePre, reivindicacao);
+    throw e;
+  }
+  const usuarioLote = usuarioLotePre;
+  if (usuarioLote === filaUsuario.USUARIO_LEGADO) {
+    pararFila = false; canceladoFila = false;
+  }
+  try {
+    const loteIdNovo = usuarioLote + ':' + new Date().toISOString().slice(0, 16);
     const itens = (ofertas || []).map((oferta) => ({
       id: chaveItemLote(modo, usuarioLote, destino.jid, oferta),
       oferta: Object.assign({}, oferta, {
         _usuario: usuarioLote,
-        _loteId: usuarioLote + ':' + new Date().toISOString().slice(0, 16)
+        // Retomada preserva o lote e o destino originais: o progresso
+        // nao reinicia e nada muda de grupo em silencio.
+        _loteId: oferta._loteId || loteIdNovo,
+        _modo: modo, _simulacao: simulacao,
+        _destinoJid: destino.jid,
+        _destinoNome: destino.nome
       })
     }));
-    const repo = repositorio() || repositorioLocal(cfg, modo, itens, destino);
+    const repoBase = repositorio() || repositorioLocal(cfg, modo, itens, destino);
+    const repo = Object.assign({}, repoBase, {
+      contador: async () => contadorUsuario(usuarioLote),
+      incrementarContador: async () => contadorUsuario(usuarioLote)
+    });
     const saida = await loteEstado.processarLote({
       itens, repositorio: repo, simulacao,
-      limiteDiario: cfg.limiteDiario,
+      limiteDiario: limiteEfetivo(cfg, usuarioLote),
+      reservarContador: simulacao ? null : (item) => reservarContadorDiario(usuarioLote, limiteEfetivo(cfg, usuarioLote), { chave: item && item.id }),
+      liberarContador: (r) => liberarReservaContador(r),
       intervaloMs: (cfg.intervaloSegundos || 0) * 1000,
       aguardar: esperar,
       deveParar: () => {
@@ -540,23 +801,38 @@ async function enviarLote(ofertas, opcoes) {
         return { ok: true, codigo: simulacao ? 'autorizado_simulacao' : 'autorizado_envio_seguro' };
       },
       enviar: async (item) => {
-        if (item.oferta && typeof item.oferta === 'object' &&
-            !Buffer.isBuffer(item.oferta.thumbnailBuffer)) {
-          const imagem = imagemOferta(item.oferta);
-          if (imagem) {
-            try {
-              let resposta = await fetch(imagem.includes('susercontent.com') &&
-                !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem);
-              if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem);
-              if (resposta.ok) item.oferta.thumbnailBuffer = Buffer.from(await resposta.arrayBuffer());
-            } catch (e) {
-              console.error('[WhatsApp auto] thumbnail preview:', e && e.message);
+        // Thumbnail e transitorio do envio: nunca reter na oferta do
+        // lote (acumulava um buffer por item ate o fim do processo).
+        let thumbnail = null;
+        if (item.oferta && typeof item.oferta === 'object') {
+          if (Buffer.isBuffer(item.oferta.thumbnailBuffer)) {
+            // Acima do teto ou truncado: descartar inteiro, nunca
+            // cortar (prefixo de JPEG corrompe o preview).
+            const pre = item.oferta.thumbnailBuffer;
+            thumbnail = (pre.length <= TETO_THUMBNAIL && imagemIntegra(pre)) ? pre : null;
+            delete item.oferta.thumbnailBuffer;
+          } else {
+            const imagem = imagemOferta(item.oferta);
+            if (imagem) {
+              try {
+                let resposta = await fetch(imagem.includes('susercontent.com') &&
+                  !imagem.endsWith('_tn') && !imagem.includes('?') ? imagem + '_tn' : imagem);
+                if (!resposta.ok && imagem.includes('susercontent.com')) resposta = await fetch(imagem);
+                if (resposta.ok) {
+                  const baixado = await lerBufferCompletoLimitado(resposta, TETO_THUMBNAIL);
+                  thumbnail = (baixado && imagemIntegra(baixado)) ? baixado : null;
+                }
+              } catch (e) {
+                console.error('[WhatsApp auto] thumbnail preview:', e && e.message);
+              }
             }
           }
         }
-        let payload = montarPayloadOferta(item.oferta, {
+        let payload = montarPayloadOferta(
+          thumbnail ? Object.assign({}, item.oferta, { thumbnailBuffer: thumbnail }) : item.oferta, {
           textoPuro: Boolean(opcoes.textoPuro)
         });
+        thumbnail = null;
         if (simulacao) {
           payload = await prepararPreviewHq(payload);
           return payload;
@@ -628,6 +904,30 @@ async function enviarLote(ofertas, opcoes) {
         }
       },
       registrar: async (item, statusFinal) => {
+        if (statusFinal === 'enviada') {
+          // Conciliacao duravel no servidor, item a item, sem depender
+          // do navegador aberto: Meus Links idempotente + sai da fila
+          // de aprovadas. Falha aqui nao mascara o envio confirmado e
+          // entra em recuperacao automatica (repete relendo as fontes
+          // duraveis ate completar), sem depender de reinicio/retomada.
+          try {
+            const conciliacaoItem = await conciliarEnviadasServidor(
+              usuarioLote, null,
+              [{ status: 'enviada', usuario: usuarioLote,
+                enviado_em: new Date().toISOString(),
+                oferta: Object.assign({}, item.oferta, { _destinoJid: destino.jid }) }],
+              { somenteExtras: true });
+            if (!conciliacaoItem.completa) {
+              throw new Error('conciliacao incompleta: ' +
+                conciliacaoItem.falhas.map((f) => f.etapa).join(', '));
+            }
+          } catch (e) {
+            registrarLog({ usuario: usuarioLote, modo, status: 'auditoria_pendente',
+              titulo: item.oferta.titulo, aprovacaoId: item.oferta.aprovacaoId || null,
+              grupoNome: destino.nome, grupoJid: destino.jid, chave: item.id,
+              motivo: 'conciliacao_pos_envio_falhou' });
+          }
+        }
         registrarLog({
           usuario: item.oferta._usuario || null, modo, status: statusFinal,
           titulo: item.oferta.titulo,
@@ -673,7 +973,7 @@ async function enviarLote(ofertas, opcoes) {
       };
     });
     const resumo = resumoFeedbackLote({
-      selecionadas: itens.length, limiteDiario: cfg.limiteDiario,
+      selecionadas: itens.length, limiteDiario: limiteEfetivo(cfg, usuarioLote),
       contadorDiario: saida.contadorDiario, resultados,
       simulacao, grupoNome: destino.nome
     });
@@ -703,20 +1003,420 @@ async function enviarLote(ofertas, opcoes) {
       resultados
     };
   } finally {
-    processando = false;
+    liberarProcessamento(usuarioLote, reivindicacao);
   }
 }
 
 async function enviarLoteGrupos() { return { enviado: false, bloqueado: true, motivo: OfertasRegras.MOTIVO_BLOQUEIO }; }
 async function pausar(){pararFila=true;return salvarConfig({pausado:true});}
-async function retomar(){pararFila=false;canceladoFila=false;return salvarConfig({pausado:false});}
+async function listarEnviadasUsuario(usuario) {
+  const repo = repositorio();
+  if (!repo) return [];
+  const todos = [];
+  for (let deslocamento = 0; ; deslocamento += 500) {
+    const pagina = await repo.listarItensUsuarioPagina(usuario,
+      { status: 'enviada', limite: 500, deslocamento });
+    todos.push(...pagina);
+    if (pagina.length < 500) break;
+  }
+  return todos;
+}
+// Recuperacao apos reinicio/interrupcao: enviadas confirmadas saem
+// da fila e entram em Meus Links no servidor, sem navegador.
+// Ressalva 14e5604: falha ao atualizar fila ou Meus Links nao pode
+// ficar orfa (antes era catch silencioso e agendamento concluido
+// nunca mais era revisitado). Conciliacao incompleta entra em
+// recuperacao automatica: repeticao dedupada por operador/
+// agendamento/item confirmado, com espera crescente, relendo as
+// fontes duraveis a cada tentativa ate completar (idempotente).
+// Serializada por operador: conciliacoes simultaneas do mesmo dono
+// nao se atropelam; operadores diferentes nao se bloqueiam.
+const conciliacoesPendentes = new Map(); // chave -> registro
+const filaConciliacaoPorUsuario = new Map(); // dono -> promessa
+let atrasosRecuperacaoConciliacao = [30000, 120000, 300000];
+function chaveConciliacao(dono, agendamento, itensExtras) {
+  const extras = (Array.isArray(itensExtras) ? itensExtras : [])
+    .map((i) => (i && i.oferta && i.oferta.aprovacaoId) || '')
+    .filter(Boolean).sort().join(',');
+  return dono + '|' + ((agendamento && agendamento.id) || '') + '|' + extras;
+}
+function agendarRecuperacaoConciliacao(chave, dados) {
+  let registro = conciliacoesPendentes.get(chave);
+  if (!registro) {
+    registro = { chave, dados, tentativas: 0, timer: null };
+    conciliacoesPendentes.set(chave, registro);
+  }
+  registro.dados = dados;
+  if (registro.timer) return registro;
+  const atraso = atrasosRecuperacaoConciliacao[
+    Math.min(registro.tentativas, atrasosRecuperacaoConciliacao.length - 1)];
+  registro.tentativas += 1;
+  registro.timer = setTimeout(() => {
+    registro.timer = null;
+    // Dados mais recentes do registro: conciliacao posterior (ex.:
+    // segundo item do mesmo agendamento) atualiza o retrato; usar o
+    // retrato da primeira falha deixaria enviadas novas de fora.
+    const recentes = registro.dados;
+    conciliarEnviadasServidor(recentes.usuario, recentes.agendamento,
+      recentes.itensExtras).catch(() => {});
+  }, atraso);
+  if (registro.timer.unref) registro.timer.unref();
+  return registro;
+}
+function concluirRecuperacaoConciliacao(chave) {
+  const registro = conciliacoesPendentes.get(chave);
+  if (registro && registro.timer) clearTimeout(registro.timer);
+  conciliacoesPendentes.delete(chave);
+}
+async function executarConciliacaoServidor(dono, agendamento, itensExtras, opcoes) {
+  const conciliacao = require('./conciliacaoLote');
+  const falhasFonte = [];
+  // Fontes duraveis corretas: lote_itens enviadas + itens enviados do
+  // agendamento (agendamentos_lote.ofertas) + item confirmado cuja
+  // persistencia no lote falhou (nunca volta a pendente).
+  // somenteExtras: caminho quente item a item do motor de lote nao
+  // relista o historico; a repeticao de recuperacao relê tudo.
+  let doLote = [];
+  if (repositorio() && !(opcoes && opcoes.somenteExtras)) {
+    try {
+      doLote = await listarEnviadasUsuario(dono);
+    } catch (e) {
+      registrarErro('conciliacao lote_itens', e);
+      falhasFonte.push({ etapa: 'fonte_lote_itens',
+        erro: String((e && e.message) || e).slice(0, 200) });
+    }
+  }
+  // Agendamento relido do banco quando possivel (concluido incluido):
+  // a repeticao nao depende do retrato antigo. Sem banco local, o
+  // retrato recebido ja traz as enviadas duraveis.
+  let agAtual = agendamento || null;
+  if (agAtual && agAtual.id) {
+    try {
+      const repoAg = require('./agendamentosLote')
+        .criarRepositorioSupabase();
+      if (repoAg) {
+        const fresco = await repoAg.obter(agAtual.id);
+        if (fresco && fresco.usuario === dono) agAtual = fresco;
+      }
+    } catch (e) {
+      registrarErro('conciliacao agendamento (releitura)', e);
+    }
+  }
+  const itens = doLote
+    .concat(conciliacao.itensEnviadosDoAgendamento(agAtual))
+    .concat(Array.isArray(itensExtras) ? itensExtras : []);
+  const resultado = await conciliacao.conciliarEnviadas(dono, {
+    itens,
+    removerEnviadas: (u, r) => filaUsuario.removerEnviadas(u, r),
+    registrarLink: (u, r) => require('./linksUsuario').registrarEnviadaAsync(u, r)
+  });
+  if (falhasFonte.length) {
+    resultado.falhas = falhasFonte.concat(resultado.falhas || []);
+    resultado.completa = false;
+  }
+  return resultado;
+}
+async function conciliarEnviadasServidor(usuario, agendamento, itensExtras, opcoes) {
+  const dono = filaUsuario.normalizarUsuario(usuario) || filaUsuario.USUARIO_LEGADO;
+  const chave = chaveConciliacao(dono, agendamento, itensExtras);
+  const anterior = filaConciliacaoPorUsuario.get(dono) || Promise.resolve();
+  const execucao = anterior.then(() =>
+    executarConciliacaoServidor(dono, agendamento, itensExtras, opcoes));
+  filaConciliacaoPorUsuario.set(dono, execucao.catch(() => {}));
+  let resultado;
+  try {
+    resultado = await execucao;
+  } catch (e) {
+    // executarConciliacaoServidor isola as etapas; erro inesperado
+    // aqui tambem entra em recuperacao, nunca some em silencio.
+    registrarErro('conciliacao enviadas servidor', e);
+    resultado = { usuario: dono, enviadas: 0, removidasDaFila: 0,
+      linksRegistrados: 0, completa: false,
+      falhas: [{ etapa: 'conciliacao',
+        erro: String((e && e.message) || e).slice(0, 200) }] };
+  }
+  if (resultado.completa) {
+    concluirRecuperacaoConciliacao(chave);
+  } else {
+    registrarErro('conciliacao incompleta, recuperacao agendada (' +
+      chave + ')', new Error(resultado.falhas
+        .map((f) => f.etapa).join(', ')));
+    agendarRecuperacaoConciliacao(chave,
+      { usuario: dono, agendamento: agendamento || null,
+        itensExtras: Array.isArray(itensExtras) ? itensExtras : null });
+    resultado.recuperacaoAgendada = true;
+  }
+  return resultado;
+}
+
+// Retomada de operador individual: transporte e o WhatsApp do proprio
+// operador (whatsappUsuario.enviar, com autorizacao/reconfirmacao/
+// contador individual), nunca o socket/configuracao do principal.
+// Reivindica cada pendente antes de enviar; enviada concilia fila +
+// Meus Links; duvidosa preserva; limite/falha pre-transporte volta a
+// pendente sem consumir a oferta.
+async function executarRetomadaOperador(dono, pendentes, destinoJid, repo, op) {
+  const o = op || {};
+  const enviarOperador = o.__enviarOperadorTeste || ((item) =>
+    require('./whatsappUsuario').enviar(dono, 'operador', destinoJid, '', true,
+      { oferta: item.oferta, verificarOferta: o.verificarOferta }));
+  const conciliar = o.__conciliarTeste ||
+    ((itemConfirmado) => conciliarEnviadasServidor(dono, null,
+      itemConfirmado ? [itemConfirmado] : null));
+  const intervaloMs = o.__intervaloMsTeste != null ? o.__intervaloMsTeste
+    : Math.max(0, (lerConfig().intervaloSegundos || 0) * 1000);
+  const resultados = [];
+  let limiteAtingido = false;
+  for (let i = 0; i < pendentes.length; i++) {
+    const item = pendentes[i];
+    const reivindicado = await repo.reivindicar(item.id);
+    if (!reivindicado) {
+      resultados.push({ id: item.id, status: 'duvidosa', pulada: true, codigo: 'nao_reivindicado' });
+      continue;
+    }
+    let r = null;
+    try {
+      r = await enviarOperador(item);
+    } catch (e) {
+      // So pre-transporte comprovado volta a pendente; transporte
+      // iniciado/desconhecido = duvidosa, sem reenvio automatico.
+      const duvidosa = require('./conciliacaoLote')
+        .classificarFalhaEnvio(e) === 'duvidosa';
+      if (duvidosa) {
+        await repo.atualizarItem(item.id, 'duvidosa', String(e.message || e)).catch(() => {});
+        resultados.push({ id: item.id, status: 'duvidosa', codigo: e.codigo || 'envio_duvidoso' });
+      } else {
+        await repo.atualizarItem(item.id, 'pendente', String((e && e.message) || e)).catch(() => {});
+        resultados.push({ id: item.id, status: 'pendente', pulada: true,
+          codigo: (e && e.codigo) || 'falha_antes_transporte' });
+        if (e && e.codigo === 'limite_diario') { limiteAtingido = true; break; }
+      }
+    }
+    if (r) {
+    // Transporte confirmou: falha de persistencia depois disso nunca
+    // retorna a pendente. Tenta enviada; se nao gravar, duvidosa com
+    // aviso e conciliacao pelo item confirmado (fila/Meus Links).
+    let persistiu = true;
+    try {
+      await repo.atualizarItem(item.id, 'enviada',
+        r && r.mensagemId ? 'mensagem:' + r.mensagemId : null);
+    } catch (ePersistencia) {
+      persistiu = false;
+      await repo.atualizarItem(item.id, 'duvidosa',
+        'enviada sem persistencia confirmada').catch(() => {});
+    }
+    await conciliar({ status: 'enviada', usuario: dono,
+      enviado_em: new Date().toISOString(),
+      oferta: Object.assign({}, item.oferta, { _destinoJid: destinoJid }) })
+      .catch(() => {});
+    resultados.push({ id: item.id,
+      status: persistiu ? 'enviada' : 'duvidosa',
+      codigo: persistiu ? undefined : 'persistencia_pos_envio',
+      aviso: persistiu ? ((r && r.aviso) || undefined) : 'auditoria_pendente',
+      persistenciaPendente: !persistiu,
+      mensagemId: (r && r.mensagemId) || undefined });
+    }
+    if (intervaloMs && i < pendentes.length - 1) {
+      await new Promise((r) => setTimeout(r, intervaloMs));
+    }
+  }
+  return { resultados, limiteAtingido,
+    enviadas: resultados.filter((r) => r.status === 'enviada').length,
+    pendentesRestantes: pendentes.length -
+      resultados.filter((r) => r.status === 'enviada' || r.status === 'duvidosa').length };
+}
+
+// Retomar efetivo (OS-003 ajustes): alem de limpar a pausa, recupera
+// do servidor exclusivamente os pendentes do lote atual do operador
+// e reinicia o processamento, sem selecao manual. Enviada/duvidosa/
+// erro nao reenviam. Destino original precisa estar comprovado
+// (gravado no item ou chave identica com o destino configurado);
+// sem prova, bloqueia com aviso claro em vez de arriscar duplicar
+// ou mandar para outro grupo.
+async function retomarLote(usuario, opcoes) {
+  const op = opcoes || {};
+  const dono = filaUsuario.normalizarUsuario(usuario) || filaUsuario.USUARIO_LEGADO;
+  const principal = dono === filaUsuario.USUARIO_LEGADO;
+  // Reserva SINCRONA do operador antes de qualquer await (ressalva
+  // 14e5604): segundo pedido simultaneo do mesmo operador retorna
+  // jaEmAndamento sem selecionar pendentes, sem marcar duvidosas e
+  // sem conciliar por cima da execucao ativa. Principal com lote
+  // ativo pausado: Retomar continua limpando a pausa (idempotente).
+  const reivindicacao = reivindicarProcessamento(dono);
+  if (!reivindicacao) {
+    let stAtivo = {};
+    if (principal) {
+      pararFila = false; canceladoFila = false;
+      stAtivo = await salvarConfig({ pausado: false });
+    }
+    return Object.assign({}, stAtivo, { retomada: {
+      iniciada: false, jaEmAndamento: true, pendentes: null,
+      mensagem: 'Lote ja em andamento para este operador.' } });
+  }
+  let execucaoEmSegundoPlano = false;
+  try {
+  // Operador retoma somente o proprio lote: nao limpa a pausa global
+  // nem altera a configuracao do principal.
+  let st = {};
+  if (principal) {
+    pararFila = false; canceladoFila = false;
+    st = await salvarConfig({ pausado: false });
+  }
+  await inicializarEstadoRemoto();
+  const repo = op.__repoTeste || repositorio();
+  if (!repo) {
+    return Object.assign({}, st, { retomada: {
+      iniciada: false, pendentes: 0,
+      mensagem: 'Estado do lote no servidor indisponivel; nada foi retomado.' } });
+  }
+  const itens = op.__itensTeste || await loteEstado.listarItensUsuario(dono);
+  const modoRetomada = op.simulacao ? 'simulacao' : 'real';
+  // Legado sem _modo/destino: so classifica com prova por chave
+  // identica (real ou simulacao); sem prova fica fora das duas.
+  for (const item of itens) {
+    const oferta = item.oferta || (item.oferta = {});
+    if (require('./conciliacaoLote').modoDoItem(item) !== 'desconhecido') continue;
+    const cfgTmp = lerConfig(); const destTmp = resolverDestino(cfgTmp, {});
+    if (destTmp.jid && chaveItemLote('real', dono, destTmp.jid, oferta) === item.id) oferta._modo = 'real';
+    else if (chaveItemLote('simulacao', dono, 'homologacao-simulacao', oferta) === item.id) oferta._modo = 'simulacao';
+  }
+  const selecao = require('./conciliacaoLote')
+    .selecionarPendentesRetomada(itens, dono, modoRetomada);
+  // Item preso em enviando = duvidosa, mas SOMENTE o do lote atual
+  // deste operador (execucao interrompida; ele nao esta processando,
+  // verificado acima). Lote ativo de outro operador nunca e tocado.
+  const idsEnviando = itens.filter((item) =>
+    String(item.status || '').toLowerCase() === 'enviando' &&
+    require('./conciliacaoLote').donoDoItem(item) === dono &&
+    require('./conciliacaoLote').modoDoItem(item) === modoRetomada &&
+    (!selecao.loteId ||
+      String((item.oferta && item.oferta._loteId) || '') === selecao.loteId))
+    .map((item) => item.id);
+  if (idsEnviando.length) {
+    try {
+      await repo.marcarDuvidosas({ usuario: dono, loteId: selecao.loteId, ids: idsEnviando });
+      selecao.duvidosasPreservadas += idsEnviando.length;
+    } catch (e) {}
+  }
+  // Concilia enviadas antes de retomar (fila/Meus Links duraveis).
+  try { await (op.__conciliarTeste || (() => conciliarEnviadasServidor(dono)))(); } catch (e) {}
+  if (!selecao.pendentes.length) {
+    return Object.assign({}, st, { retomada: {
+      iniciada: false, pendentes: 0,
+      duvidosasPreservadas: selecao.duvidosasPreservadas,
+      mensagem: 'Nenhuma oferta pendente para retomar.' } });
+  }
+  const cfg = lerConfig();
+  const destinoCfg = resolverDestino(cfg, {});
+  const ofertas = [];
+  let destinoJid = null;
+  for (const item of selecao.pendentes) {
+    const oferta = item.oferta || {};
+    const destinoItem = oferta._destinoJid || null;
+    if (destinoItem) {
+      if (destinoJid && destinoJid !== destinoItem) {
+        throw new Error('Pendentes com destinos diferentes; retomada bloqueada para nao misturar grupos.');
+      }
+      destinoJid = destinoItem;
+    }
+    ofertas.push(oferta);
+  }
+  if (!destinoJid) {
+    // Lote legado sem destino gravado: so retoma se a chave de cada
+    // pendente for identica com o destino configurado (prova de que
+    // era esse o destino); senao, nada e enviado em silencio.
+    const candidatosDestino = principal
+      ? [destinoCfg.jid].filter(Boolean)
+      : require('./whatsappUsuario').destinosAutorizadosUsuario(dono);
+    const destinoComprovado = candidatosDestino.find((jid) =>
+      selecao.pendentes.every((item) =>
+        chaveItemLote('real', dono, jid, item.oferta || {}) === item.id));
+    const comprovado = Boolean(destinoComprovado);
+    if (!comprovado) {
+      const erro = new Error('Destino original das ofertas pendentes nao comprovado; retomada bloqueada para nao duplicar nem trocar de grupo. Confira o grupo de destino e tente de novo.');
+      erro.codigo = 'destino_retomada_nao_comprovado';
+      throw erro;
+    }
+    destinoJid = destinoComprovado;
+  }
+  if (!principal && !op.simulacao) {
+    const waUsuario = require('./whatsappUsuario');
+    if (!op.__enviarOperadorTeste) {
+      await waUsuario.carregarRegistro(dono).catch(() => {});
+      if (!waUsuario.destinosAutorizadosUsuario(dono).includes(destinoJid)) {
+        const erro = new Error('Destino pendente fora dos grupos deste operador; retomada bloqueada.');
+        erro.codigo = 'destino_invalido'; erro.pendentes = selecao.pendentes.length;
+        throw erro;
+      }
+      if (!waUsuario.conectado(dono)) {
+        const erro = new Error('Seu WhatsApp nao esta conectado. Reconecte e toque em Retomar: as ' +
+          selecao.pendentes.length + ' oferta(s) pendente(s) continuam salvas.');
+        erro.codigo = 'whatsapp_desconectado'; erro.pendentes = selecao.pendentes.length;
+        throw erro;
+      }
+    }
+    const promessaOp = executarRetomadaOperador(dono, selecao.pendentes, destinoJid, repo, op)
+      .finally(() => liberarProcessamento(dono, reivindicacao));
+    if (op.aguardarConclusao) {
+      const resultado = await promessaOp;
+      return { ok: true, usuario: dono, retomada: {
+        iniciada: true, pendentes: selecao.pendentes.length,
+        duvidosasPreservadas: selecao.duvidosasPreservadas, resultado } };
+    }
+    execucaoEmSegundoPlano = true;
+    promessaOp.catch((e) => registrarLog({ usuario: dono, modo: 'real',
+      status: 'erro', titulo: 'Retomada do lote do operador',
+      motivo: String(e && e.message || e) }));
+    return { ok: true, usuario: dono, retomada: {
+      iniciada: true, pendentes: selecao.pendentes.length,
+      duvidosasPreservadas: selecao.duvidosasPreservadas,
+      mensagem: 'Retomando ' + selecao.pendentes.length +
+        ' oferta(s) pendente(s) do seu lote, sem reenviar as ja enviadas.' } };
+  }
+  if (!op.simulacao && !op.__sockTeste && (estadoConexao !== 'conectado' || !sock)) {
+    const erro = new Error('WhatsApp nao conectado. Reconecte e toque em Retomar: as ' +
+      selecao.pendentes.length + ' oferta(s) pendente(s) continuam salvas.');
+    erro.codigo = 'whatsapp_desconectado';
+    erro.pendentes = selecao.pendentes.length;
+    throw erro;
+  }
+  const promessa = enviarLote(ofertas, {
+    usuario: dono, destinoJid: op.simulacao ? 'homologacao-simulacao' : destinoJid,
+    simulacao: Boolean(op.simulacao), rota: 'lote-retomada',
+    __sockTeste: op.__sockTeste, __cfgTeste: op.__cfgTeste,
+    __tokenProcessamento: reivindicacao.token,
+    verificarOferta: op.verificarOferta
+  }).finally(() => liberarProcessamento(dono, reivindicacao));
+  if (op.aguardarConclusao) {
+    const resultado = await promessa;
+    return Object.assign({}, status(), { retomada: {
+      iniciada: true, pendentes: selecao.pendentes.length,
+      duvidosasPreservadas: selecao.duvidosasPreservadas,
+      resultado } });
+  }
+  execucaoEmSegundoPlano = true;
+  promessa.catch((e) => registrarLog({ usuario: dono, modo: 'real',
+    status: 'erro', titulo: 'Retomada do lote', motivo: String(e && e.message || e) }));
+  return Object.assign({}, status(), { retomada: {
+    iniciada: true, pendentes: selecao.pendentes.length,
+    duvidosasPreservadas: selecao.duvidosasPreservadas,
+    mensagem: 'Retomando ' + selecao.pendentes.length +
+      ' oferta(s) pendente(s), sem reenviar as ja enviadas.' } });
+  } finally {
+    // Segundo plano: a reserva vive ate a execucao terminar (finally
+    // da promessa). Demais caminhos (sem pendentes, erro, aguardado):
+    // libera aqui, sem vazar reserva para o proximo pedido.
+    if (!execucaoEmSegundoPlano) liberarProcessamento(dono, reivindicacao);
+  }
+}
+async function retomar(usuario, opcoes) { return retomarLote(usuario, opcoes); }
 async function cancelar(){canceladoFila=true;pararFila=true;const st=await salvarConfig({pausado:true});return Object.assign({},st,{cancelado:true});}
-module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, retomar, cancelar, resumoFeedbackLote,
+module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, retomar, retomarLote, conciliarEnviadasServidor, cancelar, resumoFeedbackLote,
   planejarDisparoGrupos: OfertasRegras.planejarDisparoGrupos,
   prepararModoAutomatico: OfertasRegras.prepararModoAutomatico,
   validarAntesDoEnvio: OfertasRegras.validarAntesDoEnvio,
-  enviarLoteGrupos, definirVerificador, status, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, destinoSelecionado, resolverDestino, destinosAutorizados, chaveItemLote,
-  __definirTransporteParaTeste: function (fake, cfg) { sock = fake; estadoConexao = fake ? 'conectado' : 'desconectado'; if (cfg) gravarJson(ARQ_CONFIG, Object.assign(configPadrao(), cfg)); }, log: function () { return lerLog().slice(0, 50); } };
+  enviarLoteGrupos, definirVerificador, status, limiteEfetivo, validarLimiteDiario, restantesDoDia, LIMITE_DIARIO_MAX, contadorUsuario, contadoresHoje, reservarContadorDiario, liberarReservaContador, atualizarContadoresRemotos, fonteContadores, hojeLocal, CONTAS_LIMITE, montarPayloadOferta, aplicarPreviewCompartilhado, montarLinkPreviewHq, prepararPreviewHq, normalizarTextoUmLinkShopee, normalizarNomeGrupo, destinoTesteValido, LINHA_FINAL_OFERTA, mensagemLimpa, nomeVisivel, salvarConfig, conectar, desconectar, listarGrupos, enviarLote, enviarOfertaPreview, inicializarEstadoRemoto, destinoSelecionado, resolverDestino, destinosAutorizados, chaveItemLote,
+  __executarRetomadaOperadorParaTeste: executarRetomadaOperador, __definirAtrasosRecuperacaoConciliacaoParaTeste: function (atrasos) { atrasosRecuperacaoConciliacao = atrasos; }, __conciliacoesPendentesParaTeste: function () { return [...conciliacoesPendentes.keys()]; }, __definirAdaptadorContadoresParaTeste: function (adaptador) { adaptadorContadoresInjetado = adaptador; servicoContadores = null; }, __definirTransporteParaTeste: function (fake, cfg) { sock = fake; estadoConexao = fake ? 'conectado' : 'desconectado'; if (cfg) gravarJson(ARQ_CONFIG, Object.assign(configPadrao(), cfg)); }, log: function () { return lerLog().slice(0, 50); } };
 
 /* Valores exatos ML 2026-12-25 (Lucas): reconfirmar pelo link exato antes
    de enviar lote/individual; De so do mesmo anuncio, centavos preservados.

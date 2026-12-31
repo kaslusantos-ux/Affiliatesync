@@ -93,14 +93,11 @@ function reconciliarResultados(fila, resultados) {
       if (resultado) mantidas.push(resultado);
       continue;
     }
-    // Remove exatamente a aprovacao enviada; titulo repetido de outra
-    // oferta/aprovacao nunca sai da fila por engano. Titulo so e
-    // reserva para resultado legado sem aprovacaoId.
+    // Remove exclusivamente por identificador inequivoco; sem
+    // aprovacaoId, nunca remover por titulo.
     const aprovacaoId = resultado.aprovacaoId || null;
-    const titulo = String(resultado.titulo || '').trim();
-    const indice = aprovacaoId
-      ? restante.findIndex((item) => aprovacaoDoItem(item) === aprovacaoId)
-      : restante.findIndex((item) => tituloDoItem(item) === titulo);
+    if (!aprovacaoId) continue;
+    const indice = restante.findIndex((item) => aprovacaoDoItem(item) === aprovacaoId);
     if (indice >= 0) removidas.push(restante.splice(indice, 1)[0]);
   }
   return { fila: limparFila(restante), removidas, mantidas };
@@ -823,6 +820,16 @@ function criarServicoFila(opcoes) {
       throw erroPersistenciaFila(erro);
     }
   }
+  // Trava por operador (processo unico): salvar/remover/rebaixar da
+  // mesma fila nunca intercalam; a conciliação automatica nao
+  // sobrescreve alteracao simultanea do operador.
+  const travas = new Map();
+  function comTrava(usuario, fn) {
+    const anterior = travas.get(usuario) || Promise.resolve();
+    const atual = anterior.then(fn, fn);
+    travas.set(usuario, atual.catch(() => {}));
+    return atual;
+  }
   const servico = {
     async carregarFila(usuarioBruto) {
       const usuario = normalizarUsuario(usuarioBruto);
@@ -851,6 +858,10 @@ function criarServicoFila(opcoes) {
       };
     },
     async salvarFila(usuarioBruto, itens, opcoesSalvar) {
+      return comTrava(normalizarUsuario(usuarioBruto) || '?',
+        () => servico.__salvarFilaInterno(usuarioBruto, itens, opcoesSalvar));
+    },
+    async __salvarFilaInterno(usuarioBruto, itens, opcoesSalvar) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       const base = opcoesSalvar && opcoesSalvar.baseAtualizadoEm;
@@ -898,6 +909,10 @@ function criarServicoFila(opcoes) {
     // concorrente em outro item (ou nova aprovacao do mesmo item)
     // nunca e sobrescrita; conflito relê e reaplica ate 4 vezes.
     async rebaixarAprovacoes(usuarioBruto, resultados) {
+      return comTrava(normalizarUsuario(usuarioBruto) || '?',
+        () => servico.__rebaixarInterno(usuarioBruto, resultados));
+    },
+    async __rebaixarInterno(usuarioBruto, resultados) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       if (erroConfiguracao) throw erroConfiguracao;
@@ -941,9 +956,30 @@ function criarServicoFila(opcoes) {
       throw erro;
     },
     async removerEnviadas(usuarioBruto, resultados) {
-      const atual = await servico.carregarFila(usuarioBruto);
-      const reconciliada = reconciliarResultados(atual.fila, resultados);
-      const salva = await servico.salvarFila(atual.usuario, reconciliada.fila);
+      return comTrava(normalizarUsuario(usuarioBruto) || '?',
+        () => servico.__removerEnviadasInterno(usuarioBruto, resultados));
+    },
+    // Conciliacao com CAS + releitura: se o operador alterou a fila
+    // entre a leitura e a gravacao (outro aparelho/processo), relê a
+    // fila nova e reaplica SO a remocao das enviadas confirmadas;
+    // adicao/edicao simultanea nunca e sobrescrita nem perdida.
+    async __removerEnviadasInterno(usuarioBruto, resultados) {
+      let atual = null; let reconciliada = null; let salva = null;
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
+        atual = await servico.carregarFila(usuarioBruto);
+        reconciliada = reconciliarResultados(atual.fila, resultados);
+        if (!reconciliada.removidas.length) {
+          salva = atual; break;
+        }
+        try {
+          salva = await servico.__salvarFilaInterno(atual.usuario,
+            reconciliada.fila,
+            atual.atualizadoEm ? { baseAtualizadoEm: atual.atualizadoEm } : null);
+          break;
+        } catch (e) {
+          if (e.codigo !== 'FILA_DESATUALIZADA' || tentativa === 3) throw e;
+        }
+      }
       return {
         ok: salva.duravel,
         usuario: atual.usuario,

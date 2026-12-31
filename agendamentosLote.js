@@ -62,6 +62,12 @@ function criarServico(deps){
   deps=deps||{};const repo=deps.repositorio||criarRepositorioSupabase(deps)||criarRepositorioMemoria();
   const agoraFn=deps.agora||(()=>Date.now());const esperar=deps.esperar||(ms=>new Promise(r=>setTimeout(r,ms)));
   const bloqueio=deps.bloqueioGlobalAtivo||(()=>require('./registroOperacional').bloqueioGlobalAtivo());
+  const conciliarUsuario=deps.conciliarUsuario||(async(usuario,agendamento)=>{
+    // Fila + Meus Links duraveis no servidor, por operador, sem
+    // navegador, a partir do registro duravel do agendamento
+    // (agendamentos_lote.ofertas) + lote_itens.
+    return require('./whatsappAuto').conciliarEnviadasServidor(usuario,agendamento);
+  });
   const enviarItem=deps.enviarItem||(async(ag,item)=>{
     if(String(process.env.HOMOLOGACAO||'')==='1')return{status:'simulada'};
     const papel=ag.usuario==='lucas-barbara'?'admin':'operador';
@@ -97,11 +103,30 @@ function criarServico(deps){
       if(!r)throw Object.assign(new Error('Agendamento não pode ser pausado agora.'),{status:409});return r;
     }
     if(acao==='retomar'){
-      if(atual.estado!=='pausado')throw Object.assign(new Error('Agendamento não está pausado.'),{status:409});
-      if(!atual.iniciado_em&&agoraFn()-Date.parse(atual.executar_em)>TOLERANCIA_MS){
-        return repo.atualizarSe(id,['pausado'],{estado:'nao_executado',erro:'Horário perdido além da tolerância de 10 minutos; crie novo agendamento.'});
+      // Retomada pela interface: concilia enviadas confirmadas do
+      // registro duravel (fila/Meus Links) antes de reagendar; so
+      // pendentes/erro retomam, enviada/duvidosa nunca reenviam.
+      // Falha de conciliacao entra em recuperacao automatica no
+      // servidor (whatsappAuto), inclusive se ja estiver concluido.
+      await conciliarUsuario(usuario,atual).catch(()=>{});
+      // Dois pedidos simultaneos: a transicao e CAS; quem perde nao
+      // interfere na execucao ativa nem retorna null — relê e devolve
+      // o estado ja retomado (idempotente).
+      const jaRetomado=async()=>{
+        const fresco=await repo.obter(id);
+        if(fresco&&fresco.usuario===usuario&&['agendado','executando'].includes(fresco.estado))return fresco;
+        throw Object.assign(new Error('Agendamento não está pausado.'),{status:409});
+      };
+      if(atual.estado==='concluido_com_erros'){
+        const retomaveis=(atual.ofertas||[]).some(i=>['pendente','erro'].includes(i.status));
+        if(!retomaveis)throw Object.assign(new Error('Agendamento sem itens retomáveis.'),{status:409});
+        return (await repo.atualizarSe(id,['concluido_com_erros'],{estado:'agendado',executar_em:new Date(agoraFn()).toISOString(),erro:null}))||jaRetomado();
       }
-      return repo.atualizarSe(id,['pausado'],{estado:'agendado',executar_em:atual.iniciado_em?new Date(agoraFn()).toISOString():atual.executar_em,erro:null});
+      if(atual.estado!=='pausado')return jaRetomado();
+      if(!atual.iniciado_em&&agoraFn()-Date.parse(atual.executar_em)>TOLERANCIA_MS){
+        return (await repo.atualizarSe(id,['pausado'],{estado:'nao_executado',erro:'Horário perdido além da tolerância de 10 minutos; crie novo agendamento.'}))||jaRetomado();
+      }
+      return (await repo.atualizarSe(id,['pausado'],{estado:'agendado',executar_em:atual.iniciado_em?new Date(agoraFn()).toISOString():atual.executar_em,erro:null}))||jaRetomado();
     }
     throw Object.assign(new Error('Ação inválida.'),{status:400});
   }
@@ -110,7 +135,7 @@ function criarServico(deps){
     for(const ag of expirados){
       const ofertas=ag.ofertas.map(i=>i.status==='enviando'?{...i,status:'duvidosa'}:i);
       const r=await repo.atualizarSe(ag.id,['executando'],{estado:'pausado',ofertas,lease_ate:null,erro:'Execução interrompida reconciliada; confirmados/incertos não serão reenviados. Retome para continuar os pendentes.'});
-      if(r)total++;
+      if(r){total++;await conciliarUsuario(ag.usuario,r).catch(()=>{});}
     }return total;
   }
   async function executarUm(ag){
@@ -130,6 +155,9 @@ function criarServico(deps){
     try{atual=await repo.atualizarSe(ag.id,['agendado'],{estado:'executando',executor_token:token,iniciado_em:ag.iniciado_em||new Date(agora).toISOString(),tentativas:(ag.tentativas||0)+1,lease_ate:new Date(agora+leaseMs).toISOString(),erro:null});}
     catch(e){if(e.codigoSupabase==='23505')return repo.obter(ag.id);throw e;}
     if(!atual)return null;
+    // Retomada: enviadas de execucao anterior conciliam do registro
+    // duravel antes de qualquer novo envio.
+    await conciliarUsuario(atual.usuario,atual).catch(()=>{});
     const renovar=setInterval(()=>{repo.atualizarExecutor(atual.id,token,{lease_ate:new Date(agoraFn()+leaseMs).toISOString()}).catch(()=>{});},deps.leaseRenovarMs||60000);if(renovar.unref)renovar.unref();
     try{
     for(let i=0;i<atual.ofertas.length;i++){
@@ -141,13 +169,29 @@ function criarServico(deps){
       atual.ofertas[i]={...atual.ofertas[i],status:'enviando'};
       atual=await repo.atualizarExecutor(atual.id,token,{ofertas:atual.ofertas,lease_ate:new Date(agoraFn()+leaseMs).toISOString()});
       if(!atual)return null;
-      try{const resultado=await enviarItem(atual,atual.ofertas[i]);atual.ofertas[i]={...atual.ofertas[i],status:resultado&&resultado.status==='simulada'?'simulada':'enviada',resultado:resultado&&resultado.mensagemId?{mensagemId:resultado.mensagemId}:undefined};}
-      catch(e){atual.ofertas[i]={...atual.ofertas[i],status:e.codigo==='envio_duvidoso'||e.status==='duvidosa'?'duvidosa':'erro',erro:String(e.message||e).slice(0,200)};}
+      let confirmada=false;
+      try{const resultado=await enviarItem(atual,atual.ofertas[i]);confirmada=!(resultado&&resultado.status==='simulada');atual.ofertas[i]={...atual.ofertas[i],status:confirmada?'enviada':'simulada',enviadoEm:confirmada?new Date(agoraFn()).toISOString():undefined,resultado:resultado&&resultado.mensagemId?{mensagemId:resultado.mensagemId}:undefined,aviso:resultado&&resultado.aviso?resultado.aviso:undefined};}
+      catch(e){
+        // So pre-transporte comprovado volta a pendente; transporte
+        // iniciado/desconhecido = duvidosa, nunca pendente automatico.
+        const preTransporte=require('./conciliacaoLote').classificarFalhaEnvio(e)==='pre_transporte';
+        atual.ofertas[i]={...atual.ofertas[i],status:preTransporte?'pendente':'duvidosa',erro:String(e.message||e).slice(0,200),codigo:e.codigo||undefined};
+        if(e.codigo==='limite_diario'){
+          const gravadoLimite=await repo.atualizarResultado(atual.id,token,atual.ofertas);
+          if(!gravadoLimite)return null;
+          return repo.atualizarExecutor(atual.id,token,{estado:'pausado',lease_ate:null,executor_token:null,erro:'Limite diário atingido; pendentes preservados. Retome após elevar o limite ou no próximo dia.'});
+        }
+      }
       const gravado=await repo.atualizarResultado(atual.id,token,atual.ofertas);
       if(!gravado)return null;atual=gravado;
+      // Concilia DEPOIS de gravar o resultado duravel, a partir dele:
+      // enviada sai da fila e entra em Meus Links sem duplicar.
+      if(confirmada)await conciliarUsuario(atual.usuario,atual).catch(()=>{});
       if(atual.estado!=='executando')return atual;
       if(i<atual.ofertas.length-1)await esperar(atual.intervalo_segundos*1000);
     }
+    const pendentes=atual.ofertas.some(i=>i.status==='pendente');
+    if(pendentes)return repo.atualizarExecutor(atual.id,token,{estado:'pausado',lease_ate:null,executor_token:null,erro:'Itens pendentes preservados (bloqueio antes do transporte). Retome após corrigir.'});
     const erros=atual.ofertas.some(i=>['erro','duvidosa'].includes(i.status));
     return repo.atualizarExecutor(atual.id,token,{estado:erros?'concluido_com_erros':'concluido',lease_ate:null,executor_token:null});
     }finally{clearInterval(renovar);}

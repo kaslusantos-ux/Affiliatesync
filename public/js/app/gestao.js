@@ -163,8 +163,24 @@
       return true;
     });
   }
+  function aplicarPaginaLinks(r) {
+    E.linksServidor = r.links || [];
+    E.linksPagina = {
+      pagina: r.pagina || 1,
+      total: r.total != null ? r.total : E.linksServidor.length,
+      totalPaginas: r.totalPaginas || 1,
+      temProxima: !!r.temProxima,
+      temAnterior: !!r.temAnterior
+    };
+  }
+  async function irPaginaLinks(pagina) {
+    var r = await A.api('/api/meus-links?pagina=' + pagina);
+    aplicarPaginaLinks(r);
+    A.render();
+  }
   function paginaLinks() {
     var lista = linksCombinados();
+    var pag = E.linksPagina || { pagina: 1, total: (E.linksServidor || []).length, totalPaginas: 1 };
     var filtrada = lista.filter(function (l) {
       return !buscaLink || (l.titulo + ' ' + l.marketplace + ' ' + l.url)
         .toLowerCase().includes(buscaLink.toLowerCase());
@@ -175,7 +191,7 @@
       'data-change="links-importar" hidden></label>' +
       '<button type="button" class="btn primary" data-action="link-novo">＋ Novo link</button>') +
       '<div class="grid metrics">' +
-      A.metrica('Links', lista.length, 'Registros reais encontrados', 'links') +
+      A.metrica('Links', pag.total, 'Registros reais no servidor (página ' + pag.pagina + ' de ' + pag.totalPaginas + ')', 'links') +
       A.metrica('Cliques', '—', 'Sem fonte real ainda', 'garimpo') +
       A.metrica('Vendas', '—', 'Sem fonte real ainda', 'check') +
       A.metrica('Comissão', '—', 'Sem fonte real ainda', 'estatisticas') + '</div>' +
@@ -211,6 +227,13 @@
           '</div></div>';
       }).join('') : A.vazio('Nenhum link encontrado',
         'Gere uma oferta no Garimpo ou cadastre um link real.')) +
+      '<div class="row" style="margin-top:14px">' +
+      '<button type="button" class="btn secondary" data-action="links-pagina-anterior"' +
+      (pag.temAnterior ? '' : ' disabled') + '>Anterior</button>' +
+      '<span class="tiny">Página ' + pag.pagina + ' de ' + pag.totalPaginas +
+      ' · ' + pag.total + ' link(s) no servidor, sem descarte</span>' +
+      '<button type="button" class="btn secondary" data-action="links-pagina-proxima"' +
+      (pag.temProxima ? '' : ' disabled') + '>Próxima</button></div>' +
       '</section>';
   }
   function abrirLink() {
@@ -373,6 +396,14 @@
       A.render();
     },
     'link-novo': function () { abrirLink(); },
+    'links-pagina-anterior': function () {
+      var pag = E.linksPagina || { pagina: 1 };
+      return irPaginaLinks(Math.max(1, pag.pagina - 1));
+    },
+    'links-pagina-proxima': function () {
+      var pag = E.linksPagina || { pagina: 1 };
+      return irPaginaLinks(pag.pagina + 1);
+    },
     'form:link-salvar': async function (form) {
       var d = Object.fromEntries(new FormData(form));
       var url = String(d.url || '').trim();
@@ -382,7 +413,7 @@
         preco: d.preco ? Number(String(d.preco).replace(',', '.')) : null,
         criadaEm: new Date().toISOString()
       });
-      E.linksServidor = r.links || [];
+      aplicarPaginaLinks(r);
       A.fecharModal();
       A.toast('Link salvo no servidor.');
       A.render();
@@ -398,7 +429,7 @@
         'O link sairá da sua conta no servidor.', 'Remover');
       if (!ok) return;
       var r = await A.api('/api/meus-links/excluir', 'POST', { ids: [btn.dataset.id] });
-      E.linksServidor = r.links || [];
+      aplicarPaginaLinks(r);
       linksEscolhidos.delete(btn.dataset.id);
       A.render();
     },
@@ -410,7 +441,7 @@
       var r = await A.api('/api/meus-links/excluir', 'POST', {
         ids: Array.from(linksEscolhidos)
       });
-      E.linksServidor = r.links || [];
+      aplicarPaginaLinks(r);
       linksEscolhidos.clear();
       A.render();
     },
@@ -423,7 +454,7 @@
       var r = await A.api('/api/meus-links/ordem', 'POST', {
         ids: lista.map(function (l) { return l.id; })
       });
-      E.linksServidor = r.links || lista;
+      if (r.links) aplicarPaginaLinks(r); else E.linksServidor = lista;
       A.render();
     },
     'links-revalidar': async function () {

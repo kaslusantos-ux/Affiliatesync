@@ -55,14 +55,11 @@
       if (!resultado || estado(resultado) !== 'enviada') return;
       var aprovacaoAlvo = resultado.aprovacaoId ||
         (resultado.p && resultado.p.aprovacaoId) || null;
-      var alvo = String(resultado.titulo || '').trim();
+      if (!aprovacaoAlvo) return; // sem ID inequivoco, nunca remover por titulo
       var indice = restante.findIndex(function (item) {
         var p = produto(item);
-        if (aprovacaoAlvo) {
-          return String(item.aprovacaoId || p.aprovacaoId || '') ===
-            String(aprovacaoAlvo);
-        }
-        return titulo(item) === alvo;
+        return String(item.aprovacaoId || p.aprovacaoId || '') ===
+          String(aprovacaoAlvo);
       });
       if (indice >= 0) removidas.push(restante.splice(indice, 1)[0]);
     });
@@ -378,7 +375,10 @@
     opcoesInicio = opcoes;
     aplicarAtual = opcoes.aplicar || null;
     if (opcoes.lerLocal) lerLocalAtual = opcoes.lerLocal;
-    if (!intervalo) intervalo = setInterval(sincronizarTempoReal, 5000);
+    if (!intervalo && typeof setInterval === 'function') {
+      intervalo = setInterval(sincronizarTempoReal, 5000);
+      if (intervalo && intervalo.unref) intervalo.unref();
+    }
     var local = [];
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
     promessaInicio = pedir('GET').then(function (r) {

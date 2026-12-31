@@ -66,7 +66,7 @@ test('fixtures: resumo nao conta aprovada/pendente e card canonico tem preco', a
   }
   const op = ler('public/js/app/operacao.js');
   assert.ok(op.includes("'Simulação (homologação)'"));
-  assert.ok(op.includes('não precisam de aprovação'));
+  assert.ok(op.includes('ehFixtureSimulacao'), 'fixture identificada sem aprovacao fabricada');
 });
 
 test('resumo simulacao: toast unico (inline), sem duplicar', () => {

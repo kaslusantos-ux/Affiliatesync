@@ -218,7 +218,7 @@
     agendamentosServidor: [], agendamentosErro: '',
     credenciais: null, shopeeStatus: null, oauthStatus: null,
     mlSessaoStatus: null,
-    linksServidor: [], bloqueioGlobal: null, labResultado: null,
+    linksServidor: [], linksPagina: null, bloqueioGlobal: null, labResultado: null,
     labStatus: '', geradorProduto: null, geradorStatus: '', geradorLink: '', geradorSeq: 0, buscaSeq: 0, simulando: false,
     contas: [], expandidos: new Set(), ultimoResultadoLote: null,
     filaPendentePersistencia: false, filaErroPersistencia: '',
@@ -860,7 +860,7 @@
     estado.shopeeStatus = null;
     estado.oauthStatus = null;
     estado.mlSessaoStatus = null;
-    estado.linksServidor = [];
+    estado.linksServidor = []; estado.linksPagina = null;
     estado.bloqueioGlobal = null;
     estado.labResultado = null;
     estado.labStatus = '';
@@ -903,6 +903,43 @@
     }
     salvarFilaLocal(filaLocal);
   }
+  // OS-003: enviada confirmada no lote atual sai da fila ativa mesmo
+  // quando o lote roda assincrono (sem depender do retorno do POST).
+  // Pendente/erro/duvidosa permanecem; historico fica no servidor/log.
+  function reconciliarEnviadasLote() {
+    var itens = (estado.loteAtual && estado.loteAtual.itens) || [];
+    var enviadas = itens.filter(function (i) { return i.status === 'enviada'; });
+    if (!enviadas.length || !window.FilaUsuario) return 0;
+    var rec = window.FilaUsuario.reconciliar(estado.fila, enviadas);
+    if (!rec.removidas.length) return 0;
+    estado.fila = rec.fila;
+    salvarFilaLocal(rec.fila);
+    if (window.GarimpoEnviados) {
+      window.GarimpoEnviados.marcarEnviados(rec.removidas
+        .map(function (i) { return itemProduto(i); }));
+    }
+    persistirFila();
+    return rec.removidas.length;
+  }
+  var atualizandoIndicadores = false;
+  async function atualizarIndicadores() {
+    if (atualizandoIndicadores || estado.carregando || document.hidden) return;
+    if (estado.pagina !== 'inicio' && estado.pagina !== 'estatisticas' &&
+        estado.pagina !== 'lotes') return;
+    atualizandoIndicadores = true;
+    try {
+      var r = await Promise.all([
+        apiOpcional('/api/whatsapp-auto/status'),
+        apiOpcional('/api/whatsapp-auto/lote-atual'),
+        apiOpcional('/api/disparos/bloqueio-global')
+      ]);
+      if (r[0] && !r[0].__erro) estado.waStatus = r[0];
+      if (r[1] && !r[1].__erro) estado.loteAtual = r[1];
+      if (r[2] && !r[2].__erro) estado.bloqueioGlobal = Boolean(r[2].bloqueioGlobal);
+      reconciliarEnviadasLote();
+      render();
+    } finally { atualizandoIndicadores = false; }
+  }
   async function carregarTudo() {
     estado.carregando = true;
     estado.erroCarga = '';
@@ -940,39 +977,25 @@
         }
       }).catch(function () {});
     }
-    var pedidos = [
+    // OS-003: carga progressiva. Dashboard abre apos os essenciais;
+    // grupos/credenciais/links/contas chegam em segundo plano e
+    // atualizam a tela sem bloquear a abertura (~20s relatados).
+    var essenciais = await Promise.all([
       apiOpcional('/api/homologacao/status'),
       apiOpcional('/api/whatsapp-auto/status'),
-      apiOpcional('/api/whatsapp-auto/grupos'),
       apiOpcional('/api/whatsapp-auto/lote-atual'),
-      apiOpcional('/api/whatsapp-auto/log'),
+      apiOpcional('/api/whatsapp-auto/log?limite=20'),
       apiOpcional('/api/meu-whatsapp'),
-      apiOpcional('/api/minhas-credenciais'),
-      apiOpcional('/api/shopee/status'),
       apiOpcional('/api/modelos-mensagens'),
-      apiOpcional('/api/meus-links'),
       apiOpcional('/api/disparos/bloqueio-global')
-    ];
-    if (ehAdmin()) {
-      pedidos.push(apiOpcional('/api/mercadolivre/oauth/status'));
-      pedidos.push(apiOpcional('/api/contas'));
-    } else {
-      pedidos.push(Promise.resolve(null));
-      pedidos.push(Promise.resolve(null));
-    }
-    pedidos.push(apiOpcional('/api/agendamentos'));
-    var r = await Promise.all(pedidos);
-    estado.homologacao = Boolean(r[0] && !r[0].__erro && r[0].homologacao);
-    estado.waStatus = r[1] && !r[1].__erro ? r[1] : null;
-    estado.grupos = r[2] && !r[2].__erro ? (r[2].grupos || []) : [];
-    estado.gruposErro = r[2] && r[2].__erro ? r[2].__erro.message : '';
-    estado.loteAtual = r[3] && !r[3].__erro ? r[3] : null;
-    estado.log = r[4] && !r[4].__erro ? (r[4].log || []) : [];
-    estado.meuWa = r[5] && !r[5].__erro ? r[5] : null;
-    estado.credenciais = r[6] && !r[6].__erro ? (r[6].status || r[6]) : null;
-    estado.shopeeStatus = r[7] && !r[7].__erro ? r[7] : null;
-    if (r[8] && !r[8].__erro) {
-      estado.modelos = r[8].modelos || [];
+    ]);
+    estado.homologacao = Boolean(essenciais[0] && !essenciais[0].__erro && essenciais[0].homologacao);
+    estado.waStatus = essenciais[1] && !essenciais[1].__erro ? essenciais[1] : null;
+    estado.loteAtual = essenciais[2] && !essenciais[2].__erro ? essenciais[2] : null;
+    estado.log = essenciais[3] && !essenciais[3].__erro ? (essenciais[3].log || []) : [];
+    estado.meuWa = essenciais[4] && !essenciais[4].__erro ? essenciais[4] : null;
+    if (essenciais[5] && !essenciais[5].__erro) {
+      estado.modelos = essenciais[5].modelos || [];
       estado.modelosErro = '';
     } else {
       estado.modelos = [];
@@ -981,22 +1004,46 @@
       estado.modeloInvalido = true;
       estado.modeloAviso = estado.modelosErro;
     }
-    estado.linksServidor = r[9] && !r[9].__erro ? (r[9].links || []) : [];
-    estado.bloqueioGlobal = r[10] && !r[10].__erro ? Boolean(r[10].bloqueioGlobal) : null;
-    estado.oauthStatus = r[11] && !r[11].__erro ? r[11] : null;
-    estado.contas = r[12] && !r[12].__erro ? (r[12].contas || []) : [];
-    estado.agendamentosServidor = r[13] && !r[13].__erro ? (r[13].agendamentos || []) : [];
-    estado.agendamentosErro = r[13] && r[13].__erro ? r[13].__erro.message : '';
+    estado.bloqueioGlobal = essenciais[6] && !essenciais[6].__erro
+      ? Boolean(essenciais[6].bloqueioGlobal) : null;
     if (!estado.modelosErro) aplicarEscolhaModelo(escolhaModeloSalva());
+    reconciliarEnviadasLote();
     estado.carregando = false;
     render();
+    var secundarios = [
+      apiOpcional('/api/whatsapp-auto/grupos'),
+      apiOpcional('/api/minhas-credenciais'),
+      apiOpcional('/api/shopee/status'),
+      apiOpcional('/api/meus-links')
+    ];
+    if (ehAdmin()) {
+      secundarios.push(apiOpcional('/api/mercadolivre/oauth/status'));
+      secundarios.push(apiOpcional('/api/contas'));
+    } else {
+      secundarios.push(Promise.resolve(null));
+      secundarios.push(Promise.resolve(null));
+    }
+    secundarios.push(apiOpcional('/api/agendamentos'));
+    Promise.all(secundarios).then(function (r) {
+      if (r[0] && !r[0].__erro) { estado.grupos = r[0].grupos || []; estado.gruposErro = ''; }
+      else if (r[0] && r[0].__erro) estado.gruposErro = r[0].__erro.message;
+      estado.credenciais = r[1] && !r[1].__erro ? (r[1].status || r[1]) : estado.credenciais;
+      estado.shopeeStatus = r[2] && !r[2].__erro ? r[2] : estado.shopeeStatus;
+      estado.linksServidor = r[3] && !r[3].__erro ? (r[3].links || []) : estado.linksServidor;
+      estado.linksPagina = r[3] && !r[3].__erro ? { pagina: r[3].pagina || 1, total: r[3].total != null ? r[3].total : estado.linksServidor.length, totalPaginas: r[3].totalPaginas || 1, temProxima: !!r[3].temProxima, temAnterior: !!r[3].temAnterior } : estado.linksPagina;
+      estado.oauthStatus = r[4] && !r[4].__erro ? r[4] : estado.oauthStatus;
+      estado.contas = r[5] && !r[5].__erro ? (r[5].contas || []) : estado.contas;
+      if (r[6] && !r[6].__erro) { estado.agendamentosServidor = r[6].agendamentos || []; estado.agendamentosErro = ''; }
+      else if (r[6] && r[6].__erro) estado.agendamentosErro = r[6].__erro.message;
+      if (!estado.carregando) render();
+    }).catch(function () {});
   }
   async function atualizarOperacao() {
     var r = await Promise.all([
       apiOpcional('/api/whatsapp-auto/status'),
       apiOpcional('/api/whatsapp-auto/grupos'),
       apiOpcional('/api/whatsapp-auto/lote-atual'),
-      apiOpcional('/api/whatsapp-auto/log'),
+      apiOpcional('/api/whatsapp-auto/log?limite=20'),
       apiOpcional('/api/meu-whatsapp'),
       apiOpcional('/api/agendamentos')
     ]);
@@ -1008,6 +1055,7 @@
     if (r[4] && !r[4].__erro) estado.meuWa = r[4];
     if (r[5] && !r[5].__erro) { estado.agendamentosServidor = r[5].agendamentos || []; estado.agendamentosErro = ''; }
     else if (r[5] && r[5].__erro) estado.agendamentosErro = r[5].__erro.message;
+    reconciliarEnviadasLote();
     render();
   }
   function abrirNotificacoes() {
@@ -1133,9 +1181,14 @@
     salvarFilaLocal: salvarFilaLocal, invalidarRevisao: invalidarRevisao,
     aplicarEscolhaModelo: aplicarEscolhaModelo, gruposReais: gruposReais,
     carregarTudo: carregarTudo, atualizarOperacao: atualizarOperacao,
+    atualizarIndicadores: atualizarIndicadores,
     registrarPagina: registrarPagina, registrarAcoes: registrarAcoes
   };
   window.addEventListener('hashchange', aplicarHash);
   aplicarHash();
   window.addEventListener('DOMContentLoaded', carregarTudo);
+  if (typeof setInterval === 'function') {
+    var timerIndicadores = setInterval(atualizarIndicadores, 10000);
+    if (timerIndicadores && timerIndicadores.unref) timerIndicadores.unref();
+  }
 })();

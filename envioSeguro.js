@@ -129,7 +129,7 @@ async function buscarPaginaMlSegura(link, opcoes, fetchFn) {
     if (status < 200 || status >= 300 || (resp && resp.ok === false)) {
       throw erroCodigo('preco_nao_encontrado', 'Pagina do anuncio respondeu HTTP ' + status + '; preco nao confirmado.', { httpStatus: status });
     }
-    const html = resp && resp.text ? await resp.text() : '';
+    const html = resp ? await require('./respostaLimitada').lerTextoLimitado(resp) : '';
     const finalUrl = (resp && resp.url && urlMlAutorizada(resp.url)) ? resp.url : atual;
     return { html: String(html || ''), finalUrl, status };
   }
@@ -870,7 +870,7 @@ async function resolverLinkMarketplace(urlBruta, opcoes) {
     // Pagina de erro/verify (403 etc.) tambem carrega canonical/next
     // do anuncio exato; ler o corpo nao flexibiliza a identidade.
     if (resp && resp.text) {
-      try { html = String(await resp.text()).slice(0, 400000); } catch (e) {}
+      try { html = await require('./respostaLimitada').lerTextoLimitado(resp, 400000); } catch (e) {}
     }
     if (status >= 200 && status < 300 && html) {
       const idPagina = identidadeDaPagina(html, atual);

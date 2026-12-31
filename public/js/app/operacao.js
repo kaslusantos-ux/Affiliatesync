@@ -184,48 +184,73 @@
     });
   }
   async function adicionarProdutos(produtos) {
-    var adicionadas = 0, puladas = 0, falhas = [], avisos = [];
-    for (var i = 0; i < produtos.length; i++) {
-      var p = produtos[i];
-      if (jaNaFila(p)) { puladas++; continue; }
-      var linkFinal = A.linkProduto(p);
-      var servidor = null;
-      if (!produtoElegivelGarimpo(p) || !linkFinal) {
-        falhas.push((A.tituloProduto(p) || 'Produto') + ': ' +
-          (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.'));
-        continue;
+    // OS-003: encurtar Shopee em paralelo (4 trabalhadores), preservando
+    // ordem, dedupe e falhas por item. Antes era sequencial: 30 ofertas
+    // somavam 30 latencias antes da confirmacao.
+    var resultados = new Array(produtos.length);
+    var chavesPlanejadas = new Set();
+    var filaTrabalho = [];
+    produtos.forEach(function (p, indice) {
+      var chave = String(p.itemId || p.id || A.linkProduto(p) || A.tituloProduto(p));
+      if (jaNaFila(p) || chavesPlanejadas.has(chave)) {
+        resultados[indice] = { tipo: 'pulada' }; return;
       }
-      if (A.marketplaceProduto(p) === 'shopee') {
-        try {
-          var origem = p.productLink || p.offerLink || linkFinal;
-          var r = await A.api('/api/shopee/encurtar', 'POST', {
-            originUrl: origem, itemId: p.itemId || null, shopId: p.shopId || null,
-            linkExistente: p.offerLink || p.linkAfiliado || null,
-            oferta: {
-              titulo: A.tituloProduto(p), preco: p.preco != null ? p.preco : p.price,
-              priceMin: p.priceMin, priceMax: p.priceMax,
-              imagem: A.imagemProduto(p),
-              variacaoId: p.variacaoId || p.modelId || null,
-              offerLink: p.offerLink || null,
-              linkAfiliado: p.linkAfiliado || null
-            }
-          });
-          if (!r.shortLink) throw new Error('link curto não retornado');
-          linkFinal = r.shortLink;
-          servidor = r;
-        } catch (e) {
-          falhas.push(A.tituloProduto(p) + ': ' + e.message);
+      chavesPlanejadas.add(chave);
+      filaTrabalho.push(indice);
+    });
+    var cursor = 0;
+    async function trabalhador() {
+      while (cursor < filaTrabalho.length) {
+        var indice = filaTrabalho[cursor++];
+        var p = produtos[indice];
+        var linkFinal = A.linkProduto(p);
+        var servidor = null;
+        if (!produtoElegivelGarimpo(p) || !linkFinal) {
+          resultados[indice] = { tipo: 'falha', texto: (A.tituloProduto(p) || 'Produto') + ': ' +
+            (p.motivoBloqueio || 'título, preço, foto ou link não confirmado; não entrou na fila.') };
           continue;
         }
+        if (A.marketplaceProduto(p) === 'shopee') {
+          try {
+            var origem = p.productLink || p.offerLink || linkFinal;
+            var r = await A.api('/api/shopee/encurtar', 'POST', {
+              originUrl: origem, itemId: p.itemId || null, shopId: p.shopId || null,
+              linkExistente: p.offerLink || p.linkAfiliado || null,
+              oferta: {
+                titulo: A.tituloProduto(p), preco: p.preco != null ? p.preco : p.price,
+                priceMin: p.priceMin, priceMax: p.priceMax,
+                imagem: A.imagemProduto(p),
+                variacaoId: p.variacaoId || p.modelId || null,
+                offerLink: p.offerLink || null,
+                linkAfiliado: p.linkAfiliado || null
+              }
+            });
+            if (!r.shortLink) throw new Error('link curto não retornado');
+            linkFinal = r.shortLink;
+            servidor = r;
+          } catch (e) {
+            resultados[indice] = { tipo: 'falha', texto: A.tituloProduto(p) + ': ' + e.message };
+            continue;
+          }
+        }
+        var cupomProduto = cupomParaProduto(p);
+        var avisos = [];
+        if (E.cupomSelecionado && !cupomProduto) {
+          avisos.push('Cupom selecionado não aplicado a ' +
+            A.tituloProduto(p) + ' (marketplace ou validade divergente).');
+        }
+        resultados[indice] = { tipo: 'adicionada',
+          item: produtoParaFila(p, linkFinal, cupomProduto, servidor), avisos: avisos };
       }
-      var cupomProduto = cupomParaProduto(p);
-      if (E.cupomSelecionado && !cupomProduto) {
-        avisos.push('Cupom selecionado não aplicado a ' +
-          A.tituloProduto(p) + ' (marketplace ou validade divergente).');
-      }
-      E.fila.push(produtoParaFila(p, linkFinal, cupomProduto, servidor));
-      adicionadas++;
     }
+    await Promise.all([trabalhador(), trabalhador(), trabalhador(), trabalhador()]);
+    var adicionadas = 0, puladas = 0, falhas = [], avisos = [];
+    resultados.forEach(function (r) {
+      if (!r) return;
+      if (r.tipo === 'pulada') puladas++;
+      else if (r.tipo === 'falha') falhas.push(r.texto);
+      else { E.fila.push(r.item); adicionadas++; avisos = avisos.concat(r.avisos || []); }
+    });
     if (adicionadas) {
       A.invalidarRevisao();
       await A.salvarFilaAgora();
@@ -1107,7 +1132,7 @@
       '<input id="lote-intervalo" type="number" min="5" max="600" value="' +
       esc(intervalo) + '" data-change="lote-intervalo"></div>' +
       '<div class="field"><label for="lote-limite">Limite diário</label>' +
-      '<input id="lote-limite" type="number" min="1" max="100" value="' +
+      '<input id="lote-limite" type="number" min="1" max="400" value="' +
       esc(limite) + '" data-change="lote-limite"></div></div></details>' +
       '<div class="select-summary"><span>Resumo</span><strong>' + sel.length +
       ' selecionada(s) · ' + aprovadasSel + ' aprovada(s)</strong></div>' +
@@ -1144,6 +1169,9 @@
         esc(E.loteAtual.progresso ? E.loteAtual.progresso.texto : '') + '</span></div>' +
         '<div class="bar"><span style="width:' +
         esc(E.loteAtual.progresso ? E.loteAtual.progresso.percentual : 0) + '%"></span></div>' +
+        '<div class="row"><button type="button" class="btn secondary" data-action="lote-pausar">Pausar</button>' +
+        '<button type="button" class="btn primary" data-action="lote-retomar">Retomar pendentes</button>' +
+        '<button type="button" class="btn plain" data-action="atualizar-operacao">Atualizar estado</button></div>' +
         E.loteAtual.itens.map(function (i) {
           return '<div class="line"><div><h3>' + esc(i.posicao + '. ' + i.titulo) +
             '</h3><p class="muted">' + esc(A.dataHora(i.horario)) + '</p></div>' +
@@ -1374,9 +1402,13 @@
     if (A.ehAdmin()) {
       // Admin: painel principal (WhatsApp principal), como antes.
       E.waStatus = await A.api('/api/whatsapp-auto/' + acao, 'POST', {});
+      // Retomada efetiva no servidor: so pendentes, sem selecao manual.
+      var ret = (E.waStatus && E.waStatus.retomada) || {};
       A.toast(acao === 'pausar' ? 'Lote pausado pelo servidor.' :
         acao === 'cancelar' ? 'Lote cancelado pelo servidor. Itens restantes não serão enviados.' :
-        'Pausa removida pelo servidor.');
+        (ret.mensagem || (ret.iniciada
+          ? 'Retomando ' + ret.pendentes + ' oferta(s) pendente(s).'
+          : 'Pausa removida pelo servidor.')));
       A.render();
       return;
     }
@@ -1802,13 +1834,23 @@
       A.render();
     },
     'change:lote-limite': async function (campo) {
-      var valor = Math.min(100, Math.max(1, Number(campo.value) || 30));
+      var valor = Math.min(400, Math.max(1, Number(campo.value) || 100));
       if (A.ehAdmin()) {
         E.waStatus = await A.api('/api/whatsapp-auto/config', 'POST', {
           limiteDiario: valor
         });
       }
-      A.toast('Limite diário salvo: ' + valor + '.');
+      A.toast('Limite diário salvo: ' + valor + '. Vale a partir do próximo lote.');
+      A.render();
+    },
+    'change:lote-limite-operador': async function (campo) {
+      var valor = Math.min(400, Math.max(1, Number(campo.value) || 100));
+      var conta = campo.getAttribute('data-conta');
+      if (A.ehAdmin() && conta) {
+        var limites = {}; limites[conta] = valor;
+        E.waStatus = await A.api('/api/whatsapp-auto/config', 'POST', { limitesPorOperador: limites });
+      }
+      A.toast('Limite de ' + conta + ' salvo: ' + valor + '. Vale a partir do próximo lote.');
       A.render();
     },
     'lote-revisar': function () { return revisarSelecionadas(); },

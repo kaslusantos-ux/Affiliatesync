@@ -14,15 +14,16 @@ function item(titulo, estado, selecionada) {
 }
 
 test('enviada confirmada sai da fila; pendente/erro/duvidosa/nao ticada fica', () => {
+  const itemA = item('A', 'pendente', true); itemA.aprovacaoId = 'ap-a';
   const atual = [
-    item('A', 'pendente', true),
+    itemA,
     item('B', 'pendente', true),
     item('C', 'pendente', true),
     item('D', 'pendente', true),
     item('E', 'pendente', false)
   ];
   const r = fila.reconciliarResultados(atual, [
-    { titulo: 'A', estado: 'enviada' },
+    { titulo: 'A', estado: 'enviada', aprovacaoId: 'ap-a' },
     { titulo: 'B', estado: 'erro' },
     { titulo: 'C', estado: 'duvidosa' },
     { titulo: 'D', estado: 'pendente' }
@@ -44,7 +45,8 @@ test('limparFila descarta enviada antiga e duplicado, mantem ordem', () => {
 
 test('fila no servidor e isolada por usuario e sincroniza na mesma conta', async () => {
   const servico = fila.__test.criarServicoFila({ env: {} });
-  await servico.salvarFila('lucas-barbara', [item('Do Lucas', 'pendente', true)]);
+  const itemLucas = item('Do Lucas', 'pendente', true); itemLucas.p.aprovacaoId = 'ap-lucas';
+  await servico.salvarFila('lucas-barbara', [itemLucas]);
   await servico.salvarFila('patricia', [item('Da Patricia', 'pendente', true)]);
   const lucas = await servico.carregarFila('lucas-barbara');
   const patricia = await servico.carregarFila('patricia');
@@ -52,11 +54,12 @@ test('fila no servidor e isolada por usuario e sincroniza na mesma conta', async
   assert.deepEqual(patricia.fila.map((i) => i.p.titulo), ['Da Patricia']);
   const outroAparelho = await servico.carregarFila('lucas-barbara');
   assert.deepEqual(outroAparelho.fila.map((i) => i.p.titulo), ['Do Lucas']);
+  // Sem aprovacaoId inequivoco na fila persistida, titulo nao remove.
   const depois = await servico.removerEnviadas('lucas-barbara', [
     { titulo: 'Do Lucas', estado: 'enviada' }
   ]);
-  assert.deepEqual(depois.fila, []);
-  assert.deepEqual(depois.removidas, ['Do Lucas']);
+  assert.deepEqual(depois.fila.map((i) => i.p.titulo), ['Do Lucas']);
+  assert.deepEqual(depois.removidas, []);
   const patriciaDepois = await servico.carregarFila('patricia');
   assert.deepEqual(patriciaDepois.fila.map((i) => i.p.titulo), ['Da Patricia']);
 });

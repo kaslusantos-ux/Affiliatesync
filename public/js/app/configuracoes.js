@@ -226,6 +226,15 @@
         (E.homologacao ? ' disabled' : '') + '>Conectar / mostrar QR</button>' +
         '<button type="button" class="btn danger-btn" data-action="wa-desconectar">Desconectar</button>' +
         '<button type="button" class="btn secondary" data-action="atualizar-operacao">Atualizar estado</button></div>' +
+        '<div class="field" style="margin-top:14px"><label for="cfg-limite-diario">Limite diário de envios (padrão)</label>' +
+        '<input id="cfg-limite-diario" type="number" min="1" max="400" value="' + esc(st.limiteDiario || 100) + '" data-change="lote-limite"></div>' +
+        [['lucas-barbara','Lucas-Bárbara'],['patricia','Patrícia'],['mariana','Mariana'],['rafael','Rafael']].map(function (c) {
+          var v = (st.limitesPorOperador && st.limitesPorOperador[c[0]]) || st.limiteDiario || 100;
+          var hoje = (st.contadoresDiarios && st.contadoresDiarios[c[0]]) || 0;
+          return '<div class="field"><label>Limite diário — ' + c[1] + ' (' + esc(hoje) + ' enviados hoje)</label>' +
+            '<input type="number" min="1" max="400" value="' + esc(v) + '" data-change="lote-limite-operador" data-conta="' + c[0] + '"></div>';
+        }).join('') +
+        '<p class="tiny">Alteração de limite vale a partir do próximo lote; lote em andamento mantém o limite com que começou e os envios já feitos hoje são preservados.</p>' +
         '<p class="tiny">O QR é lido uma vez na conexão. Se a sessão cair, o painel avisa e pede novo QR, sem reconectar em repetição.</p></section>' : '') +
       '<section class="card"><div class="card-head"><h2>Meu WhatsApp</h2>' +
       A.statusHtml(meu.conectado ? 'Conectado' : 'Desconectado',

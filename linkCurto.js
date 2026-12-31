@@ -6,8 +6,8 @@ const crypto = require("node:crypto");
 const ofertaPreview = require("./ofertaPreview"); const { normalizarUrlSupabase } = require("./supabaseUrl");
 
 const ALFABETO = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-const memoria = new Map();
 const LIMITE_MEMORIA = 1000;
+const memoria = new (require("./cacheLimitado").CacheLimitado)(LIMITE_MEMORIA);
 
 function gerarIdCurto(tamanho = 8) {
   const bytes = crypto.randomBytes(tamanho);
@@ -52,7 +52,6 @@ async function salvarLinkCurto(dados, opcoes = {}) {
   if (!limpos) throw new Error("dados_preview_invalidos");
   const id = opcoes.id && idValido(opcoes.id) ? opcoes.id : gerarIdCurto();
   memoria.set(id, limpos);
-  while (memoria.size > LIMITE_MEMORIA) memoria.delete(memoria.keys().next().value);
   let supabase = "nao_configurado";
   try {
     const resposta = await supabaseFetch(

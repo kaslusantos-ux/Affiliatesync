@@ -20,15 +20,21 @@ function criarBancoFalso() {
       return responder([]);
     }
     if (tabela === "lote_itens" && opcoes.method === "GET") {
+      if (params.get("status") === "eq.enviando") {
+        return responder(Object.values(banco.itens).filter((i) => i.status === "enviando"));
+      }
       const ids = params.get("id").replace("in.(", "").replace(")", "").split(",").map(decodeURIComponent);
       return responder(ids.filter((id) => banco.itens[id]).map((id) => banco.itens[id]));
     }
     if (tabela === "lote_itens" && opcoes.method === "PATCH") {
       const filtroStatus = params.get("status");
-      const id = params.get("id") ? params.get("id").replace("eq.", "") : null;
+      const idBruto = params.get("id") || "";
+      const idsFiltro = idBruto.indexOf("in.(") === 0
+        ? idBruto.replace("in.(", "").replace(")", "").split(",").map(decodeURIComponent)
+        : (idBruto ? [decodeURIComponent(idBruto.replace("eq.", ""))] : null);
       const afetados = [];
       Object.values(banco.itens).forEach((linha) => {
-        if (id && linha.id !== decodeURIComponent(id)) return;
+        if (idsFiltro && !idsFiltro.includes(linha.id)) return;
         if (filtroStatus === "eq.enviando" && linha.status !== "enviando") return;
         if (filtroStatus && filtroStatus.indexOf("in.(") === 0) {
           const permitidos = filtroStatus.replace("in.(", "").replace(")", "").split(",");
@@ -83,7 +89,7 @@ function criarBancoFalso() {
 
   // Reinicio: novo repositorio sobre o mesmo banco, como um processo novo.
   const repo2 = criarRepositorioSupabase({ env, fetch: fetchFalso });
-  const recuperadas = await repo2.marcarDuvidosas();
+  const recuperadas = await repo2.marcarDuvidosas({ ids: ['oferta-2'] });
   assert.strictEqual(recuperadas, 1);
   assert.strictEqual(banco.itens["oferta-2"].status, "duvidosa");
   const config = await repo2.carregarConfig();

@@ -54,7 +54,9 @@ function resumirLoteAtual(entrada) {
       categoria: categoriaDoItem(item),
       status,
       horario,
-      detalhe: item.detalhe || null
+      detalhe: item.detalhe || null,
+      aprovacaoId: (item.oferta && (item.oferta.aprovacaoId ||
+        (item.oferta.p && item.oferta.p.aprovacaoId))) || null
     };
   });
   const totalSelecionado = Math.max(itens.length, contagem.enviada + selecionadasNaFila);

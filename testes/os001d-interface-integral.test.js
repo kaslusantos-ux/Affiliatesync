@@ -57,7 +57,7 @@ test('todas as paginas do prototipo existem nos modulos', () => {
 test('precoInfo apenas exibe snapshot/rotulos normalizados pelo servidor', () => {
   const armazenamento = new Map();
   const contexto = {
-    console, setTimeout, clearTimeout,
+    console, setTimeout, clearTimeout, setInterval, clearInterval,
     localStorage: {
       getItem: (k) => armazenamento.get(k) || null,
       setItem: (k, v) => armazenamento.set(k, String(v)),

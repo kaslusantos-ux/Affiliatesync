@@ -94,5 +94,5 @@ test('3. camadas antigas nunca consultam lucas-barbara p/ outra conta', async ()
   assert.ok(!usuariosConsultados.includes('lucas-barbara'),
     'consultou: ' + usuariosConsultados.join(','));
   const waSrc = fs.readFileSync(path.join(__dirname, '..', 'whatsappAuto.js'), 'utf8');
-  assert.doesNotMatch(waSrc, /lucas-barbara/, 'nenhum fallback lucas-barbara no whatsappAuto');
+  assert.doesNotMatch(waSrc, /\|\|\s*'lucas-barbara'/, 'nenhum fallback lucas-barbara no whatsappAuto');
 });

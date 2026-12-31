@@ -370,7 +370,7 @@ async function buscarAmazon(termo, tag, fetchFn) {
   const f = fetchFn || fetch;
   const r = await f('https://www.amazon.com.br/s?k=' + encodeURIComponent(termo),
     { headers: { 'User-Agent': 'Mozilla/5.0', 'Accept-Language': 'pt-BR' } });
-  const html = await r.text();
+  const html = await require('./respostaLimitada').lerTextoLimitado(r, 1024 * 1024);
   const blocos = html.split('data-asin=').slice(1);
   const out = [];
   for (const b of blocos) {

@@ -113,12 +113,69 @@ function criarRepositorioSupabase(opcoes) {
       if (status === "enviada") campos.enviado_em = campos.atualizado_em;
       await chamarTolerante("lote_itens?id=eq." + encodeURIComponent(id), "PATCH", campos, "return=minimal", ["detalhe", "enviado_em"]);
     },
-    async marcarDuvidosas() {
-      const linhas = await chamarTolerante("lote_itens?status=eq.enviando", "PATCH",
+    // Escopo obrigatorio (fechamento 656fc66): so itens enviando do
+    // operador e da execucao interrompida (loteId e/ou ids). Nunca
+    // varre todos os enviando: lote ativo de outro operador (ou outra
+    // execucao do mesmo) nao pode virar duvidosa por retomada alheia.
+    async marcarDuvidosas(escopo) {
+      const e = escopo || {};
+      const usuario = String(e.usuario || "").trim() || null;
+      const loteId = String(e.loteId || "").trim() || null;
+      let ids = Array.isArray(e.ids) ? e.ids.map(String).filter(Boolean) : [];
+      if (!usuario && !loteId && !ids.length) {
+        throw new Error("marcarDuvidosas exige escopo (usuario, loteId ou ids)");
+      }
+      if (!ids.length) {
+        // Le os enviando e filtra dono/lote no cliente: cobre legado
+        // sem coluna usuario (dono em oferta._usuario).
+        let linhas;
+        try {
+          linhas = await chamar("lote_itens?status=eq.enviando&select=id,usuario,oferta", "GET");
+        } catch (erro) {
+          if (!/usuario/i.test(String((erro && erro.message) || erro))) throw erro;
+          linhas = await chamar("lote_itens?status=eq.enviando&select=id,oferta", "GET");
+        }
+        ids = (Array.isArray(linhas) ? linhas : []).filter((item) => {
+          const dono = item.usuario || (item.oferta && item.oferta._usuario) || null;
+          if (usuario && dono !== usuario) return false;
+          if (loteId && String((item.oferta && item.oferta._loteId) || "") !== loteId) return false;
+          return true;
+        }).map((item) => item.id);
+      }
+      if (!ids.length) return 0;
+      const filtroIds = ids.map(encodeURIComponent).join(",");
+      const linhas = await chamarTolerante(
+        "lote_itens?id=in.(" + filtroIds + ")&status=eq.enviando", "PATCH",
         { status: "duvidosa", detalhe: "processo interrompido durante o envio", atualizado_em: new Date().toISOString() }, undefined, ["detalhe"]);
       return linhas ? linhas.length : 0;
     },
-    async listarItensUsuario(usuario){if(!cfg.configurado)return[];const dono=String(usuario||'').trim();const campos='id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em';try{const linhas=await chamar('lote_itens?select='+campos+',usuario&usuario=eq.'+encodeURIComponent(dono)+'&order=criado_em.desc&limit=200','GET');return Array.isArray(linhas)?linhas:[];}catch(erro){if(!/usuario/i.test(String((erro&&erro.message)||erro)))throw erro;const linhas=await chamar('lote_itens?select='+campos+'&order=criado_em.desc&limit=200','GET');return(Array.isArray(linhas)?linhas:[]).filter((item)=>{const donoItem=item&&item.oferta&&item.oferta._usuario;return donoItem?donoItem===dono:dono==='lucas-barbara';});}},async contador(dia) {
+    async listarItensUsuario(usuario){if(!cfg.configurado)return[];const dono=String(usuario||'').trim();const campos='id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em';try{const linhas=await chamar('lote_itens?select='+campos+',usuario&usuario=eq.'+encodeURIComponent(dono)+'&order=criado_em.desc&limit=200','GET');return Array.isArray(linhas)?linhas:[];}catch(erro){if(!/usuario/i.test(String((erro&&erro.message)||erro)))throw erro;const linhas=await chamar('lote_itens?select='+campos+'&order=criado_em.desc&limit=200','GET');return(Array.isArray(linhas)?linhas:[]).filter((item)=>{const donoItem=item&&item.oferta&&item.oferta._usuario;return donoItem?donoItem===dono:dono==='lucas-barbara';});}},
+    async listarItensUsuarioPagina(usuario, opcoes) {
+      if (!cfg.configurado) return [];
+      const dono = String(usuario || '').trim();
+      const o = opcoes || {};
+      const limite = Math.min(Math.max(parseInt(o.limite, 10) || 100, 1), 1000);
+      const deslocamento = Math.max(parseInt(o.deslocamento, 10) || 0, 0);
+      const campos = 'id,posicao,status,oferta,detalhe,criado_em,atualizado_em,enviado_em,usuario';
+      let caminho = 'lote_itens?select=' + campos +
+        '&usuario=eq.' + encodeURIComponent(dono) +
+        '&order=criado_em.asc&limit=' + limite + '&offset=' + deslocamento;
+      if (o.status) caminho += '&status=eq.' + encodeURIComponent(String(o.status));
+      const linhas = await chamar(caminho, 'GET');
+      return Array.isArray(linhas) ? linhas : [];
+    },
+    async listarEnviadasPagina(opcoes) {
+      if (!cfg.configurado) return [];
+      const o = opcoes || {};
+      const limite = Math.min(Math.max(parseInt(o.limite, 10) || 100, 1), 1000);
+      const deslocamento = Math.max(parseInt(o.deslocamento, 10) || 0, 0);
+      const linhas = await chamar(
+        'lote_itens?select=id,status,oferta,usuario,enviado_em,criado_em' +
+        '&status=eq.enviada&order=criado_em.asc&limit=' + limite +
+        '&offset=' + deslocamento, 'GET');
+      return Array.isArray(linhas) ? linhas : [];
+    },
+    async contador(dia) {
       // Banco antigo guarda o total na coluna "total"; o schema atual usa
       // "enviados". select=* le a que existir, sem travar a inicializacao.
       const linhas = await chamar("lote_contador_diario?dia=eq." + dia + "&select=*", "GET");
@@ -274,6 +331,28 @@ async function processarLote(opcoes) {
         pulada: true, codigo: paradaAntesTransporte, motivo: paradaAntesTransporte });
       continue;
     }
+    let reservaContador = null;
+    if (!simulacao && opcoes.reservarContador) {
+      try {
+        reservaContador = await opcoes.reservarContador(item);
+      } catch (erroReserva) {
+        // Fail-closed sem travar o item em enviando nem orfanar a
+        // reserva de idempotencia: volta a pendente e o desfecho
+        // cancela a reserva (aoTerminarItem). Nada foi ao transporte.
+        try { await repo.atualizarItem(item.id, "pendente", "falha ao reservar limite diario"); } catch (e) {}
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          codigo: "reserva_contador_falhou",
+          motivo: String((erroReserva && erroReserva.message) || erroReserva) });
+        continue;
+      }
+      if (!reservaContador) {
+        try { await repo.atualizarItem(item.id, "pendente", "limite diario atingido"); } catch (e) {}
+        await terminar(item, { id: item.id, status: "pendente", pulada: true,
+          codigo: "limite_diario", motivo: "limite diario atingido" });
+        continue;
+      }
+      contador = reservaContador.contador;
+    }
     let payloadEnvio = null;
     let transporteConcluido = false;
     try {
@@ -283,12 +362,23 @@ async function processarLote(opcoes) {
       // Queda simulada: o processo real nao conseguiria gravar nada aqui.
       // O item fica enviando e vira duvidosa na recuperacao, sem reenvio.
       if (erro && erro.simularQueda) throw erro;
-      const transporteIniciado = Boolean(erro && erro.transporteIniciado);
+      // Desconhecido pode ter entregue: duvidosa, nunca pendente.
+      // So pre-transporte comprovado (flag false ou codigo conhecido)
+      // volta a pendente.
+      const transporteIniciado = require("./conciliacaoLote")
+        .classificarFalhaEnvio(erro) === "duvidosa";
+      let avisoLiberacao = null;
+      if (reservaContador && !transporteIniciado && opcoes.liberarContador) {
+        try { const lib = await opcoes.liberarContador(reservaContador); if (lib) contador = lib.contador; }
+        catch (e) { avisoLiberacao = 'reserva_liberacao_pendente'; }
+        reservaContador = null;
+      }
       if (erro && (erro.codigo === "PAUSADO_ANTES_DO_ENVIO" || erro.codigo === "CANCELADO_ANTES_DO_ENVIO")) {
         const cancelado = erro.codigo === "CANCELADO_ANTES_DO_ENVIO";
         parado = cancelado ? 'cancelado' : 'pausado';
         try { await repo.atualizarItem(item.id, "pendente", parado + " antes do envio"); } catch (e) {}
         await terminar(item, { id: item.id, status: cancelado ? "cancelado" : "pendente", pulada: true,
+          aviso: avisoLiberacao || undefined,
           codigo: parado, motivo: String(erro.message || erro) });
         continue;
       }
@@ -296,7 +386,7 @@ async function processarLote(opcoes) {
         // Transporte acionado e falhou: pode ter entregue. Duvidosa nos
         // dois registros, consome limite, nunca repete automaticamente.
         let aviso = null;
-        try { contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
+        try { if (!reservaContador) contador = await repo.incrementarContador(dia); } catch (e) { aviso = 'auditoria_pendente'; }
         try { await repo.atualizarItem(item.id, "duvidosa", String((erro && erro.message) || erro)); }
         catch (e) { aviso = 'auditoria_pendente'; }
         await terminar(item, { id: item.id, status: "duvidosa",
@@ -308,6 +398,7 @@ async function processarLote(opcoes) {
         // permitindo nova tentativa explicita.
         await repo.atualizarItem(item.id, "pendente", String((erro && erro.message) || erro));
         await terminar(item, { id: item.id, status: "erro",
+          aviso: avisoLiberacao || undefined,
           codigo: (erro && erro.codigo) || "falha_antes_transporte",
           motivo: String((erro && erro.message) || erro) });
       }
@@ -321,7 +412,7 @@ async function processarLote(opcoes) {
       const mensagemId = idMensagemDe(payloadEnvio);
       let avisoPersistencia = null;
       try {
-        if (!simulacao) contador = await repo.incrementarContador(dia);
+        if (!simulacao && !reservaContador) contador = await repo.incrementarContador(dia);
       } catch (e) { avisoPersistencia = 'auditoria_pendente'; }
       try {
         await repo.atualizarItem(item.id, statusFinal,
@@ -348,4 +439,4 @@ async function processarLote(opcoes) {
   return { resultados, contadorDiario: contador, dia };
 }
 
-module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote, listarItensUsuario: (usuario, deps) => criarRepositorioSupabase(deps).listarItensUsuario(usuario) };
+module.exports = { configuracao, diaSaoPaulo, criarRepositorioSupabase, processarLote, listarItensUsuario: (usuario, deps) => criarRepositorioSupabase(deps).listarItensUsuario(usuario), listarItensUsuarioPagina: (usuario, opcoes, deps) => criarRepositorioSupabase(deps).listarItensUsuarioPagina(usuario, opcoes) };

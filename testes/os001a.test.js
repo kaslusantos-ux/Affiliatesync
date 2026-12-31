@@ -214,9 +214,11 @@ test('15 ajuste CTO: _usuario da sessao, nunca do navegador', async () => {
 
 test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', async () => {
   const server = fs.readFileSync('server.js', 'utf8');
-  for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'retomar', 'enviar-lote', 'rodar-manual']) {
+  for (const rota of ['config', 'conectar', 'desconectar', 'pausar', 'enviar-lote', 'rodar-manual']) {
     assert.match(server, new RegExp("/api/whatsapp-auto/" + rota + "', exigirAdmin"), rota);
   }
+  // Retomar e por operador (sessao + dono do lote), nao admin.
+  assert.match(server, /\/api\/whatsapp-auto\/retomar', async/);
   const sessao = require('../sessaoCriptografada');
   assert.strictEqual(sessao.idSessaoAmbiente('principal', {}), 'principal');
   assert.strictEqual(sessao.idSessaoAmbiente('principal', { HOMOLOGACAO: '1' }), 'homologacao-principal');
@@ -224,10 +226,12 @@ test('16 ajuste CTO: rotas admin WhatsApp e sessao por ambiente', async () => {
   const waUsuario = require('../whatsappUsuario');
   assert.notStrictEqual(waUsuario.sessaoId('mariana'), waUsuario.sessaoId('rafael'));
   await comServidorSimulado(async ({ base, admin, operador }) => {
-    for (const rota of ['config', 'pausar', 'retomar']) {
+    for (const rota of ['config', 'pausar']) {
       const rOp = await fetch(base + '/api/whatsapp-auto/' + rota, { method: 'POST', headers: { cookie: operador, 'content-type': 'application/json' }, body: '{}' });
       assert.strictEqual(rOp.status, 403, rota + ' operador');
     }
+    const rRetomarOp = await fetch(base + '/api/whatsapp-auto/retomar', { method: 'POST', headers: { cookie: operador, 'content-type': 'application/json' }, body: '{}' });
+    assert.strictEqual(rRetomarOp.status, 200, 'operador retoma somente o proprio lote');
     const rAdmin = await fetch(base + '/api/whatsapp-auto/pausar', { method: 'POST', headers: { cookie: admin, 'content-type': 'application/json' }, body: '{}' });
     assert.notStrictEqual(rAdmin.status, 403); // admin passa da trava, sem conectar WhatsApp
   });

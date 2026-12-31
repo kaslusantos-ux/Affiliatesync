@@ -32,7 +32,7 @@ async function main() {
   });
 
   // 1) O passo que bloqueava o QR: marcar duvidosas sem a coluna detalhe.
-  const duvidosas = await repo.marcarDuvidosas();
+  const duvidosas = await repo.marcarDuvidosas({ ids: ['item-1'] });
   assert.strictEqual(duvidosas, 1);
   const ultimaDuvidosa = chamadas[chamadas.length - 1];
   assert.strictEqual(ultimaDuvidosa.corpo.status, "duvidosa");
@@ -53,7 +53,7 @@ async function main() {
     env: { SUPABASE_URL: "https://exemplo.supabase.co", SUPABASE_SERVICE_ROLE_KEY: "chave-de-teste" },
     fetch: async () => resposta(401, { code: "401", message: "Invalid API key" }),
   });
-  await assert.rejects(() => repoChaveRuim.marcarDuvidosas(), /401|Invalid API key|chave/i);
+  await assert.rejects(() => repoChaveRuim.marcarDuvidosas({ ids: ['item-1'] }), /401|Invalid API key|chave/i);
 
   // 5) O schema traz a migracao para bancos ja criados.
   const schema = fs.readFileSync(path.join(__dirname, "..", "supabase", "schema.sql"), "utf8");

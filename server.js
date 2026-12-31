@@ -9,6 +9,9 @@ const whatsappUsuario = require('./whatsappUsuario'); const whatsappAuto = requi
 const { criarVerificador } = require('./recheckPreco');
 const alertasAcesso = require('./alertasAcesso');
 const despertador = require('./despertador');
+const monitorMemoria = require('./monitorMemoria');
+// RAM 80% preventivo / 90% critico, sem custo: log + historico.
+monitorMemoria.globalMonitor().iniciar(60000);
 process.env.TZ = 'America/Sao_Paulo';
 // Verificador operacional unico (verificarOperacional.js): simulacao e
 // envio real reconfirmam igual; evidencia Shopee so com dados atuais
@@ -169,9 +172,21 @@ function loginBloqueado(ip) {
     return lista.length >= 10;
 }
 function registrarFalhaLogin(ip) {
-    const lista = tentativasLogin.get(ip) || [];
-    lista.push(Date.now());
+    const agora = Date.now();
+    const lista = (tentativasLogin.get(ip) || []).filter((t) => agora - t < 15 * 60 * 1000);
+    lista.push(agora);
     tentativasLogin.set(ip, lista);
+    if (tentativasLogin.size > 10000) {
+        for (const [outroIp, tentativas] of tentativasLogin) {
+            if (tentativasLogin.size <= 10000) break;
+            if (!tentativas.length || agora - tentativas[tentativas.length - 1] >= 15 * 60 * 1000) {
+                tentativasLogin.delete(outroIp);
+            }
+        }
+        while (tentativasLogin.size > 10000) {
+            tentativasLogin.delete(tentativasLogin.keys().next().value);
+        }
+    }
 }
 function escaparPagina(valor) {
     return String(valor == null ? "" : valor)
@@ -230,7 +245,7 @@ function paginaLogin(mensagem) {
     </form>`);
 }
 app.get("/oferta/:token", (req, res) => { const dados = ofertaPreview.decodificar(req.params.token); if (!dados) return res.status(404).send("Oferta nao encontrada"); const url = req.protocol + "://" + req.get("host") + req.originalUrl; res.set({ "Cache-Control": "public, max-age=86400", "Content-Type": "text/html; charset=utf-8" }); return res.send(ofertaPreview.htmlPreviewOferta(dados, url)); });app.get("/o/:id", async (req, res) => { const dados = await linkCurto.buscarLinkCurto(req.params.id); if (!dados) { console.log(`[link-curto] rota resultado=404`); return res.status(404).type("html").send("<!doctype html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Oferta não encontrada</title></head><body><h1>Oferta não encontrada</h1></body></html>"); } const decisao = linkCurto.decidirResposta({ userAgent: req.get("user-agent"), query: req.query }); const urlPropria = `${linkCurto.basePublica(process.env.PUBLIC_BASE_URL) || ""}/o/${req.params.id}`; console.log(`[link-curto] rota id=${req.params.id} decisao=${decisao} ua=${linkCurto.ehCrawler(req.get("user-agent")) ? "crawler" : "humano"}`); if (decisao === "redirect") { res.set({ "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" }); return res.redirect(302, dados.link); } res.set({ "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300", "X-Content-Type-Options": "nosniff" }); return res.status(200).send(ofertaPreview.htmlPreviewOferta(dados, urlPropria, { semRedirect: true })); }); app.get(["/health","/saude"], (req, res) => {
-    res.json({status:"ok",commit:process.env.RENDER_GIT_COMMIT||process.env.COMMIT_SHA||null,formatoOfertaV2:!/^(0|off|false)$/i.test(String(process.env.OFERTA_FORMATO_V2||""))})
+    res.json({status:"ok",commit:process.env.RENDER_GIT_COMMIT||process.env.COMMIT_SHA||null,formatoOfertaV2:!/^(0|off|false)$/i.test(String(process.env.OFERTA_FORMATO_V2||"")),memoria:monitorMemoria.globalMonitor().status()})
 });
 // Contas-1: primeiro acesso, minha conta e trava de admin.
 function exigirAdmin(req, res, next) { if (ehAdmin(req)) return next(); return res.status(403).json({ erro: 'Somente Lucas + Barbara (admin) podem enviar para o grupo oficial.' }); }
@@ -303,7 +318,7 @@ app.get("/logout", (req, res) => {
     return res.redirect("/login");
 });
 app.use((req, res, next) => {
-    if (req.path.startsWith("/oferta/") || req.path.startsWith("/o/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout" || req.path === "/primeiro-acesso" || req.path === "/css/prototipo.css" || req.path === "/logo-affiliatesync.png" || req.path === "/icons/logo-vemdescontinhoai.png") return next();
+    if (req.path.startsWith("/oferta/") || req.path.startsWith("/o/") || req.path === "/health" || req.path === "/manifest.webmanifest" || req.path === "/favicon.ico" || req.path.startsWith("/icons/") || req.path === "/login" || req.path === "/logout" || req.path === "/primeiro-acesso" || req.path === "/css/prototipo.css" || req.path === "/logo-affiliatesync.png" || req.path === "/icons/logo-vemdescontinhoai.png") return next();
     if (!PANEL_PASSWORD) {
         if (IS_PRODUCTION) {
             if (req.path.startsWith("/api/")) {
@@ -321,13 +336,56 @@ app.use((req, res, next) => {
 });
 
 
-app.use(express.static(PUBLIC_DIR, { index: false }));
-
-app.get('/', (req, res) => {
-  res.sendFile(INDEX_FILE);
+// Identidade visual por ambiente: producao logo roxa/azul; homologacao
+// logo laranja/amarela sem faixa, nome AffiliateSync TESTE (login,
+// pagina inicial, cabecalho, favicon e atalhos via iconesAmbiente).
+app.get('/manifest.webmanifest', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  res.type('application/manifest+json').send(JSON.stringify(require('./iconesAmbiente').manifesto()));
+});
+app.use((req, res, next) => {
+  // Ativos de identidade text-only (.b64 decodificado, byte-identico);
+  // intercepta antes do estatico nos dois ambientes.
+  let ativo = null;
+  try { ativo = require('./iconesAmbiente').ativoIcone(req.path); } catch (e) { ativo = null; }
+  if (!ativo) return next();
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.type(ativo.tipo);
+  return res.send(ativo.buffer);
 });
 
-app.get("/api/imagem", async (req,res)=>{try{const u=new URL(String(req.query.url||""));const ok=u.protocol==="https:"&&/(^|\.)(susercontent\.com|shopee\.com\.br|shopeeusercontent\.com)$/.test(u.hostname);if(!ok)return res.status(400).json({erro:"Imagem nao permitida."});const r=await fetch(u,{headers:{"User-Agent":"Mozilla/5.0","Referer":"https://shopee.com.br/"}});if(!r.ok)return res.status(502).json({erro:"Falha ao buscar imagem."});const ct=r.headers.get("content-type")||"";if(!ct.startsWith("image/"))return res.status(502).json({erro:"Arquivo nao e imagem."});const buf=Buffer.from(await r.arrayBuffer());if(buf.length>8000000)return res.status(413).json({erro:"Imagem grande demais."});res.set("Content-Type",ct);res.set("Cache-Control","private, max-age=3600");res.send(buf)}catch(e){res.status(502).json({erro:"Falha ao buscar imagem."})}});
+// OS-003: cache de estaticos versionados (?v=) e imagens; HTML/API sem cache.
+app.use(express.static(PUBLIC_DIR, { index: false, etag: true, maxAge: '1h',
+  setHeaders: (res, caminho) => {
+    if (/\.(js|css)$/.test(caminho)) res.setHeader('Cache-Control', 'public, max-age=3600, stale-while-revalidate=86400');
+    else if (/\.(png|jpg|jpeg|webp|svg|ico)$/.test(caminho)) res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+  } }));
+
+// OS-003: versionamento automatico dos estaticos. O ?v= servido e o hash
+// do conteudo dos JS/CSS (ou o commit do deploy); nenhum bump manual.
+// HTML sem cache garante que o navegador veja a versao nova apos deploy.
+let versaoEstaticosCache = null;
+function versaoEstaticos() {
+  if (versaoEstaticosCache) return versaoEstaticosCache;
+  const commit = process.env.RENDER_GIT_COMMIT || process.env.COMMIT_SHA;
+  if (commit) { versaoEstaticosCache = String(commit).slice(0, 12); return versaoEstaticosCache; }
+  const h = crypto.createHash('sha256');
+  for (const rel of ['css/prototipo.css', 'js/fila-usuario.js', 'js/garimpo-enviados.js',
+    'js/misturar-categorias.js', 'js/app/core.js', 'js/app/operacao.js',
+    'js/app/gestao.js', 'js/app/configuracoes.js']) {
+    try { h.update(require('fs').readFileSync(path.join(PUBLIC_DIR, rel))); } catch (_) {}
+  }
+  versaoEstaticosCache = h.digest('hex').slice(0, 12);
+  return versaoEstaticosCache;
+}
+app.get('/', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache');
+  const html = require('fs').readFileSync(INDEX_FILE, 'utf8')
+    .replace(/\?v=[^"']+/g, '?v=' + versaoEstaticos());
+  res.type('html').send(html);
+});
+
+app.get("/api/imagem", async (req,res)=>{try{const u=new URL(String(req.query.url||""));const ok=u.protocol==="https:"&&/(^|\.)(susercontent\.com|shopee\.com\.br|shopeeusercontent\.com)$/.test(u.hostname);if(!ok)return res.status(400).json({erro:"Imagem nao permitida."});const r=await fetch(u,{headers:{"User-Agent":"Mozilla/5.0","Referer":"https://shopee.com.br/"}});if(!r.ok)return res.status(502).json({erro:"Falha ao buscar imagem."});const ct=r.headers.get("content-type")||"";if(!ct.startsWith("image/"))return res.status(502).json({erro:"Arquivo nao e imagem."});const {lerBufferCompletoLimitado,imagemIntegra,TETO_IMAGEM}=require("./respostaLimitada");const buf=await lerBufferCompletoLimitado(r,TETO_IMAGEM);if(!buf)return res.status(413).json({erro:"Imagem grande demais."});if(!imagemIntegra(buf))return res.status(502).json({erro:"Imagem invalida."});res.set("Content-Type",ct);res.set("Cache-Control","private, max-age=3600");res.send(buf)}catch(e){res.status(502).json({erro:"Falha ao buscar imagem."})}});
 app.get('/api/status', (req, res) => {
   res.json({ 
     status: 'Online', 
@@ -424,9 +482,9 @@ app.get('/api/whatsapp-auto/status', async (req, res) => {
   }
   await alertasAcesso.central().carregarDoHistorico(); whatsappAuto.inicializarEstadoRemoto(); const st=whatsappAuto.status(); st.despertador=despertador.avaliar({agendamento:(st.config&&st.config.agendamento)||{},rodando:!!(st.processador&&st.processador.rodando)}); res.json(st);
 });
-app.get('/api/whatsapp-auto/log', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); const usuario = loginAtual(req); const admin = ehAdmin(req); let log = whatsappAuto.log().filter((l) => admin || !l.usuario || l.usuario === usuario); try { const hist = await require('./supabaseHistorico').listar(100); const eventos = (hist && hist.dados) || []; eventos.forEach((e) => { const d = e.detalhe || {}; const dono = d.usuario || e.usuario; if (!admin && dono && dono !== usuario) return; log.push({ em: d.em || e.criado_em, tipo: d.tipo || e.tipo || null, status: e.status || d.status || 'registrado', titulo: d.titulo || d.tipo || e.tipo || 'Registro', usuario: dono || null, aprovacaoId: d.aprovacaoId || null, grupoNome: d.grupoNome || null, grupoJid: e.grupo_jid || null, motivo: d.motivo || null, eventoId: d.eventoId || e.id || null, chaveEvento: d.chaveEvento || e.chave_idempotencia || null, id: e.id || null, chave_idempotencia: e.chave_idempotencia || null }); }); } catch (e) {} log = require('./supabaseHistorico').deduplicarExibicao(log); log.sort((a,b)=>String(b.em||'').localeCompare(String(a.em||''))); res.json({ log: log.slice(0, 100) }); });
+app.get('/api/whatsapp-auto/log', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ erro: 'Nao autenticado.' }); const usuario = loginAtual(req); const admin = ehAdmin(req); let log = whatsappAuto.log().filter((l) => admin || !l.usuario || l.usuario === usuario); const limiteLog = Math.max(1, Math.min(100, Number(req.query.limite) || 100)); try { const limiteHist = Math.max(1, Math.min(100, Number(req.query.limite) || 100)); const hist = await require('./supabaseHistorico').listar(limiteHist); const eventos = (hist && hist.dados) || []; eventos.forEach((e) => { const d = e.detalhe || {}; const dono = d.usuario || e.usuario; if (!admin && dono && dono !== usuario) return; log.push({ em: d.em || e.criado_em, tipo: d.tipo || e.tipo || null, status: e.status || d.status || 'registrado', titulo: d.titulo || d.tipo || e.tipo || 'Registro', usuario: dono || null, aprovacaoId: d.aprovacaoId || null, grupoNome: d.grupoNome || null, grupoJid: e.grupo_jid || null, motivo: d.motivo || null, eventoId: d.eventoId || e.id || null, chaveEvento: d.chaveEvento || e.chave_idempotencia || null, id: e.id || null, chave_idempotencia: e.chave_idempotencia || null }); }); } catch (e) {} log = require('./supabaseHistorico').deduplicarExibicao(log); log.sort((a,b)=>String(b.em||'').localeCompare(String(a.em||''))); res.json({ log: log.slice(0, limiteLog) }); });
 app.post('/api/whatsapp-auto/config', exigirAdmin, async (req, res) => {
-  try { res.json(await whatsappAuto.salvarConfig(req.body || {})); }
+  try { res.json(await whatsappAuto.salvarConfig(Object.assign({}, req.body || {}, { _ator: loginAtual(req) }))); }
   catch (e) { registrarErro("rota whatsapp-auto/config", e); res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/conectar', exigirAdmin, async (req, res) => {
@@ -665,7 +723,7 @@ app.post('/api/whatsapp-auto/preview-compartilhado', exigirAdmin, async (req, re
     return res.json(Object.assign({}, resultado, { textoPuro: true })); } catch (e) { registrarErro('rota whatsapp-auto/teste-preview', e); if (res.headersSent) return; return res.status(400).json({ erro: e.message }); }
 });
 app.post('/api/whatsapp-auto/pausar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.pausar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
-app.post('/api/whatsapp-auto/retomar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.retomar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
+app.post('/api/whatsapp-auto/retomar', async (req, res) => { if (!sessaoValida(req)) return res.status(401).json({ ok: false, erro: 'Nao autenticado.' }); try { res.json(await whatsappAuto.retomarLote(loginAtual(req))); } catch (e) { res.status(e.codigo === 'whatsapp_desconectado' ? 409 : 400).json({ ok: false, codigo: e.codigo || undefined, pendentes: e.pendentes, erro: e.message }); } });
 app.post('/api/whatsapp-auto/cancelar', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.cancelar()); } catch (e) { res.status(400).json({ erro: e.message }); } });
 app.post('/api/whatsapp-auto/rodar-manual', exigirAdmin, async (req, res) => { try { res.json(await whatsappAuto.enviarLote(req.body.ofertas || [], { usuario: loginAtual(req), simulacao: req.body.simulacao !== false, manual: true, destinoJid: destinoDoCorpo(req.body) })); } catch (e) { res.status(e.codigo === 'HOMOLOGACAO_ENVIO_REAL_BLOQUEADO' ? 403 : 400).json({ ok: false, codigo: e.codigo || undefined, erro: e.message }); } });
 app.get('/api/backup/semanal', exigirAdmin, async (req, res) => { try { const u=normalizarUrlSupabase(process.env.SUPABASE_URL); const k=process.env.SUPABASE_SERVICE_ROLE_KEY; const nomes=['historico_eventos','lote_estado','lote_itens','lote_contador_diario','whatsapp_sessao','modelos_mensagens','previas_aprovacao_ofertas','aprovacoes_ofertas','links_afiliado_registro','envios_auditoria','controle_disparo','agendamentos_lote']; const b=await despertador.exportarBackup({ lerTabelas: async () => { const t={}; for (const n of nomes) { const r=await fetch(u+'/rest/v1/'+n+'?select=*',{headers:{apikey:k,Authorization:'Bearer '+k}}); t[n]=await r.json(); } return t; }, escreverArquivo: async (nome,conteudo) => { const fs=require('fs'); fs.mkdirSync('backups',{recursive:true}); fs.writeFileSync('backups/'+nome,conteudo); } }); res.setHeader('Content-Disposition','attachment; filename="'+b.nome+'"'); res.type('application/json').send(b.conteudo); } catch (e) { res.status(500).json({ erro: e.message }); } });
@@ -984,9 +1042,11 @@ const agendamentosServico=require('./agendamentosLote').registrarRotas(app,{sess
         if(url.protocol!=='https:'||!hosts.some(h=>url.hostname===h||url.hostname.endsWith('.'+h)))return res.status(400).send('Imagem não permitida');
         const resposta=await fetch(imagem);
         if(!resposta.ok)return res.status(502).send('Imagem indisponível');
-        const entrada=Buffer.from(await resposta.arrayBuffer());
+        const {lerBufferCompletoLimitado,imagemIntegra,TETO_IMAGEM}=require('./respostaLimitada');
+        const entrada=await lerBufferCompletoLimitado(resposta,TETO_IMAGEM);
+        if(!entrada||!imagemIntegra(entrada))return res.status(502).send('Imagem indisponível');
         const sharp=require('sharp');
-        const saida=await sharp(entrada).resize(1200,1200,{fit:'contain',background:{r:255,g:255,b:255,alpha:1}}).jpeg({quality:90}).toBuffer();
+        const saida=await sharp(entrada,{limitInputPixels:25000000}).resize(1200,1200,{fit:'contain',background:{r:255,g:255,b:255,alpha:1}}).jpeg({quality:90}).toBuffer();
         res.set('Content-Type','image/jpeg');res.set('Cache-Control','public, max-age=86400');return res.send(saida);
       }catch(e){return res.status(502).send('Imagem indisponível');}
     });
