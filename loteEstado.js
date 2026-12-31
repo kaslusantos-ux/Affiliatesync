@@ -260,7 +260,7 @@ async function processarLote(opcoes) {
     }
     resultados.push(resultado);
     if (opcoes.registrar) {
-      try { await opcoes.registrar(item, resultado.status); } catch (e) {}
+      try { await opcoes.registrar(item, resultado.status, resultado); } catch (e) {}
     }
     return resultado;
   }

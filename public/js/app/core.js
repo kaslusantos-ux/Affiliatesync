@@ -964,6 +964,12 @@
       Promise.resolve(window.FilaUsuario.iniciar({
         usuario: loginConta(),
         lerLocal: function () { return lerJson('affiliatesyncFilaAprovadasV1', []); },
+        confirmarRecuperacaoLegado: function (legado) {
+          return confirmar('Recuperar ofertas antigas?',
+            'Foram encontradas ' + legado.length + ' oferta(s) antigas neste ' +
+            'aparelho e a fila do servidor está vazia. Recuperar essas ' +
+            'ofertas para a fila?', 'Recuperar');
+        },
         aplicar: function (fila) {
           salvarFilaLocal(fila);
           if (!estado.carregando) render();

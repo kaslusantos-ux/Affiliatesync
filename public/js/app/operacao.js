@@ -274,10 +274,10 @@
       return !A.aprovada(i) || A.precisaNovaAprovacao(i);
     }).length;
     var lote = E.loteAtual || {};
-    var enviadas = Number(lote.enviadas != null ? lote.enviadas :
-      (E.waStatus && E.waStatus.enviadosHoje) || 0);
+    var enviadas = Number(lote.enviadosHoje != null ? lote.enviadosHoje :
+      (E.waStatus && E.waStatus.enviadosHoje) || 0) || 0;
     var limite = Number(lote.limiteDiario || (E.waStatus && E.waStatus.limiteDiario) || 0);
-    var contador = Number(lote.contadorDiario != null ? lote.contadorDiario : enviadas);
+    var contador = Number(lote.contadorDiario != null ? lote.contadorDiario : enviadas) || 0;
     var pct = limite ? Math.min(100, Math.round((contador / limite) * 100)) : 0;
     var data = new Date().toLocaleDateString('pt-BR', {
       weekday: 'long', day: 'numeric', month: 'long'
@@ -1184,7 +1184,9 @@
         '<button type="button" class="btn plain" data-action="atualizar-operacao">Atualizar estado</button></div>' +
         E.loteAtual.itens.map(function (i) {
           return '<div class="line"><div><h3>' + esc(i.posicao + '. ' + i.titulo) +
-            '</h3><p class="muted">' + esc(A.dataHora(i.horario)) + '</p></div>' +
+            '</h3><p class="muted">' + esc(A.dataHora(i.horario)) +
+            (i.detalhe && i.status !== 'enviada'
+              ? ' · ' + esc(i.detalhe) : '') + '</p></div>' +
             A.statusHtml(i.status, ['enviada','aprovada','simulada'].includes(i.status) ? 'ok' :
               i.status === 'erro' || i.status === 'duvidosa' ? 'err' : 'pending') + '</div>';
         }).join('') + '</section>'

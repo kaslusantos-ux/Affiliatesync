@@ -59,6 +59,16 @@ function resumirLoteAtual(entrada) {
         (item.oferta.p && item.oferta.p.aprovacaoId))) || null
     };
   });
+  // Enviadas HOJE (America/Sao_Paulo) so com confirmacao: lote de
+  // ontem exibido como atual nao infla o indicador do dia.
+  const diaHoje = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+  }).format(agora);
+  const enviadasHojeConfirmadas = (Array.isArray(dados.itens) ? dados.itens : []).filter((item) =>
+    String(item.status || '').toLowerCase() === 'enviada' && item.enviado_em &&
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date(item.enviado_em)) === diaHoje).length;
   const totalSelecionado = Math.max(itens.length, contagem.enviada + selecionadasNaFila);
   const concluidas = contagem.enviada;
   const intervaloSegundos = Number(dados.intervaloSegundos || 0) || null;
@@ -93,7 +103,7 @@ function resumirLoteAtual(entrada) {
     intervaloSegundos,
     limiteDiario: dados.limiteDiario != null ? Number(dados.limiteDiario) : null,
     contadorDiario: dados.contadorDiario != null ? Number(dados.contadorDiario) : null,
-    enviadosHoje: dados.enviadosHoje != null ? Number(dados.enviadosHoje) : null,
+    enviadosHoje: enviadasHojeConfirmadas,
     itens: lista
   };
 }

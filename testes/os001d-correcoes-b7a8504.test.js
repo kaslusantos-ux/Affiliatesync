@@ -82,7 +82,8 @@ function criarInterface(opcoes) {
     if (rota === '/api/whatsapp-auto/fila' && metodo === 'GET') {
       return resposta(200, {
         usuario, fila: estadoRede.filas.get(usuario) || [],
-        atualizadoEm: '2026-12-26T00:00:00.000Z'
+        atualizadoEm: (estadoRede.filas.get(usuario) || []).length
+          ? '2026-12-26T00:00:00.000Z' : null
       });
     }
     if (rota === '/api/whatsapp-auto/fila' && metodo === 'PUT') {
@@ -327,6 +328,7 @@ test('interface: De/Pix/alternativo e faixa no Garimpo, Gerador, Lotes, aprovaç
   ]);
 
   ui.estadoRede.usuario = 'mariana';
+  A.confirmar = async () => true; // recuperacao legada confirmada
   await A.carregarTudo();
   await esperar(30);
   assert.equal(E.fila.length, 1, 'só a fila legada comprovada da Mariana');
@@ -414,6 +416,7 @@ test('interface: fila legada só migra com dono comprovável', async () => {
     }
   });
   const A = ui.contexto.window.AffiliateSyncApp;
+  A.confirmar = async () => true; // recuperacao legada confirmada
   await A.carregarTudo();
   await esperar(30);
   assert.equal(A.estado.fila.length, 1);

@@ -636,9 +636,9 @@ function criarRepositorioMemoria() {
       porUsuario.set(usuario, { fila: limparFila(fila), atualizadoEm });
       return { ok: true, atualizadoEm };
     },
-    async salvar(usuario, itens) {
+    async salvar(usuario, itens, atualizadoEmForcado) {
       const fila = limparFila(itens);
-      const atualizadoEm = new Date().toISOString();
+      const atualizadoEm = atualizadoEmForcado || new Date().toISOString();
       porUsuario.set(usuario, { fila, atualizadoEm });
       return { fila, atualizadoEm };
     }
@@ -686,6 +686,17 @@ function erroPersistenciaFila(erro) {
   return e;
 }
 
+// Marcador de versao (tombstone): fila esvaziada continua tendo
+// atualizadoEm duravel. Sem ele, carregar devolvia atualizadoEm=null
+// e o cliente mesclava o localStorage inteiro de volta (ressurreicao
+// de ofertas excluidas em outro aparelho, ocorrencia 31/12). Linha na
+// mesma tabela, sem migration: posicao -1, item sinalizado, nunca
+// entra na fila exibida nem conta como oferta.
+const ID_MARCADOR_VERSAO = '__versao_fila__';
+function ehMarcadorVersao(linha) {
+  return linha && (linha.id === ID_MARCADOR_VERSAO ||
+    (linha.item && linha.item.__versaoFila === true));
+}
 function criarRepositorioSupabase(opcoes) {
   const config = configuracaoSupabase(opcoes);
   if (!config) return null;
@@ -725,10 +736,18 @@ function criarRepositorioSupabase(opcoes) {
         null
       );
       const versoesPorPosicao = {};
-      lista.forEach((linha) => {
+      // Marcador carrega os ids vigentes gravados no mesmo POST dos
+      // itens: reinicio entre upsert e DELETE nao ressuscita obsoleto
+      // (linha fora da lista do marcador e ignorada na leitura).
+      const marcador = lista.find((linha) => ehMarcadorVersao(linha));
+      const idsVigentes = marcador && marcador.item &&
+        Array.isArray(marcador.item.ids) ? new Set(marcador.item.ids) : null;
+      const itens = lista.filter((linha) => !ehMarcadorVersao(linha) &&
+        (!idsVigentes || idsVigentes.has(linha.id)));
+      itens.forEach((linha) => {
         versoesPorPosicao[linha.posicao] = linha.atualizado_em;
       });
-      return { fila: limparFila(lista.map((linha) => linha.item)),
+      return { fila: limparFila(itens.map((linha) => linha.item)),
         atualizadoEm, versoesPorPosicao };
     },
     async atualizarItemCAS(usuario, posicao, item, baseAtualizadoEm) {
@@ -747,12 +766,15 @@ function criarRepositorioSupabase(opcoes) {
       }
       return { ok: true, atualizadoEm };
     },
-    async salvar(usuario, itens) {
+    async salvar(usuario, itens, atualizadoEmForcado) {
       const fila = limparFila(itens);
-      const atualizadoEm = new Date().toISOString();
+      const atualizadoEm = atualizadoEmForcado || new Date().toISOString();
       const linhas = fila.map((item, posicao) => ({
         usuario, id: idDoItem(item), posicao, item, atualizado_em: atualizadoEm
       }));
+      linhas.push({ usuario, id: ID_MARCADOR_VERSAO, posicao: -1,
+        item: { __versaoFila: true, ids: linhas.map((l) => l.id) },
+        atualizado_em: atualizadoEm });
       if (linhas.length) {
         await chamar(base + '?on_conflict=usuario,id', {
           method: 'POST',
@@ -850,6 +872,12 @@ function criarServicoFila(opcoes) {
         fila: r.valor.fila,
         resumo: resumoFila(r.valor.fila, opcoes),
         atualizadoEm: r.valor.atualizadoEm || null,
+        servidorAgora: new Date().toISOString(),
+        // Vazia e sem versao: nunca sincronizada OU esvaziada antes
+        // do tombstone. Cliente decide pela origem do local (legado
+        // sem aprovacao migra; aprovado sincronizado nao ressuscita).
+        semMarcador: r.fonte === 'supabase' && !r.valor.atualizadoEm &&
+          !(r.valor.fila || []).length,
         versoesPorPosicao: r.valor.versoesPorPosicao || {},
         fonte: r.fonte,
         duravel,
@@ -865,9 +893,17 @@ function criarServicoFila(opcoes) {
       const usuario = normalizarUsuario(usuarioBruto);
       if (!usuario) throw new Error('usuario invalido');
       const base = opcoesSalvar && opcoesSalvar.baseAtualizadoEm;
-      if (base) {
+      // Servidor e fonte oficial: existindo versao no servidor,
+      // salvar sem base (aparelho que nunca sincronizou / desatualizado)
+      // ou com base antiga e conflito, nunca sobrescrita silenciosa.
+      // Chamadas internas do servidor passam a base lida (CAS).
+      if (base || (opcoesSalvar && opcoesSalvar.exigirBase)) {
         const atual = await servico.carregarFila(usuario);
-        if (atual.atualizadoEm && atual.atualizadoEm > base) {
+        const idsAtuais = (atual.fila || []).map((i) => idDoItem(i)).sort().join('|');
+        const idsEnviados = limparFila(itens).map((i) => idDoItem(i)).sort().join('|');
+        const retryIdempotente = !base && idsAtuais === idsEnviados;
+        if (atual.atualizadoEm && !retryIdempotente &&
+            (!base || atual.atualizadoEm > base)) {
           const erro = new Error('fila atualizada em outro aparelho');
           erro.codigo = 'FILA_DESATUALIZADA';
           erro.atual = atual;
@@ -884,8 +920,15 @@ function criarServicoFila(opcoes) {
       });
       const saneados = await sanearAprovacoes(itensCarimbados, usuario, Object.assign({}, opcoes, opcoes && opcoes.registroOpcoes, opcoesSalvar, { env: (opcoesSalvar && opcoesSalvar.env) || (opcoes && opcoes.env) }));
       const relatorio = limparFilaComRelatorio(saneados);
-      const r = await comFallback((repo) => repo.salvar(usuario, relatorio.fila));
-      await memoria.salvar(usuario, r.valor.fila);
+      // Versao estritamente crescente: dois salvamentos no mesmo
+      // milissegundo nao podem gerar a mesma base (CAS cego).
+      let versao = new Date().toISOString();
+      const baseVersao = base || (opcoesSalvar && opcoesSalvar.versaoAnterior);
+      if (baseVersao && versao <= baseVersao) {
+        versao = new Date(Date.parse(baseVersao) + 1).toISOString();
+      }
+      const r = await comFallback((repo) => repo.salvar(usuario, relatorio.fila, versao));
+      await memoria.salvar(usuario, r.valor.fila, r.valor.atualizadoEm);
       const duravel = r.fonte !== 'memoria';
       return {
         ok: duravel,

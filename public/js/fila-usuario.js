@@ -18,6 +18,8 @@
   var sincronizando = false;
   var intervalo = null;
   var ultimoErroServidor = null;
+  var deslocamentoRelogioMs = 0;
+  var baseIds = null;
 
   function produto(item) { return (item && (item.p || item.oferta || item)) || {}; }
   function titulo(item) {
@@ -68,10 +70,22 @@
 
   // Servidor manda; item local novo (aprovado depois da ultima sincronizacao
   // do servidor) entra no fim para nao perder trabalho feito offline.
-  function mesclar(servidor, local, servidorAtualizadoEm) {
+  function mesclar(servidor, local, servidorAtualizadoEm, opcoes) {
     servidor = reidratarFilaTransporte(servidor);
     local = reidratarFilaTransporte(local);
-    var base = limpar(servidor);
+    opcoes = opcoes || {};
+    var deslocamento = Number(opcoes.deslocamentoMs) || 0;
+    var idsBase = Array.isArray(opcoes.baseIds) ? opcoes.baseIds : null;
+    var chavesLocal = {};
+    limpar(local).forEach(function (item) { chavesLocal[chave(item)] = true; });
+    // Mescla de tres vias: item que estava na base conhecida do
+    // aparelho e sumiu do local foi excluido aqui (exclusao legitima
+    // nao se perde em conflito); item do servidor fora da base foi
+    // adicionado em outro aparelho e permanece.
+    var base = limpar(servidor).filter(function (item) {
+      if (!idsBase) return true;
+      return chavesLocal[chave(item)] || idsBase.indexOf(chave(item)) < 0;
+    });
     var chaves = {};
     var porChave = {};
     base.forEach(function (item) { chaves[chave(item)] = true; porChave[chave(item)] = item; });
@@ -79,7 +93,7 @@
     limpar(local).forEach(function (item) {
       var atual = porChave[chave(item)];
       if (!atual) return;
-      var tLocal = item.selecionadaEm ? Date.parse(item.selecionadaEm) : 0;
+      var tLocal = item.selecionadaEm ? Date.parse(item.selecionadaEm) + deslocamento : 0;
       var tServidor = atual.selecionadaEm ? Date.parse(atual.selecionadaEm) : 0;
       if (tLocal > tServidor) {
         atual.selecionada = item.selecionada === true;
@@ -89,8 +103,22 @@
     var limite = servidorAtualizadoEm ? Date.parse(servidorAtualizadoEm) : 0;
     limpar(local).forEach(function (item) {
       if (chaves[chave(item)]) return;
-      var aprovado = item.aprovadoEm ? Date.parse(item.aprovadoEm) : 0;
-      if (!base.length || !limite || aprovado > limite) base.push(item);
+      // aprovadoEm e relogio do aparelho: corrige pelo desvio medido
+      // contra o servidor para relogio adiantado nao ressuscitar
+      // excluido nem atrasado perder trabalho offline legitimo.
+      var aprovado = item.aprovadoEm ? Date.parse(item.aprovadoEm) + deslocamento : 0;
+      // Servidor manda, inclusive fila vazia (tombstone com
+      // atualizadoEm): item local so entra se aprovado DEPOIS da
+      // ultima versao do servidor (trabalho offline novo). Item
+      // antigo/sem aprovadoEm nunca ressuscita oferta excluida em
+      // outro aparelho. Sem versao alguma no servidor (nunca
+      // sincronizado), a fila local migra uma unica vez.
+      // Com base conhecida, item local fora da base e trabalho novo
+      // deste aparelho (entra independente de relogio); item da base
+      // ausente no servidor foi excluido em outro aparelho (nao volta).
+      if (idsBase && idsBase.indexOf(chave(item)) < 0) base.push(item);
+      else if (!idsBase && limite && aprovado > limite) base.push(item);
+      else if (!limite && opcoes.nuncaSincronizado === true) base.push(item);
     });
     return base;
   }
@@ -230,8 +258,33 @@
       return { titulo: titulo(item), motivo: item.motivoNovaAprovacao || p.motivoNovaAprovacao || 'exige_nova_aprovacao' };
     });
   }
+  function chaveBaseLocal(usuario) {
+    return 'affiliatesyncFilaBaseV1:' + String(usuario || '').toLowerCase();
+  }
+  function lerBaseLocal(usuario) {
+    try {
+      var bruto = window.localStorage &&
+        window.localStorage.getItem(chaveBaseLocal(usuario));
+      var dados = bruto ? JSON.parse(bruto) : null;
+      return dados && Array.isArray(dados.ids) ? dados : null;
+    } catch (e) { return null; }
+  }
+  function gravarBaseLocal(usuario, filaServidor, atualizadoEm) {
+    baseIds = limpar(filaServidor || []).map(chave);
+    try {
+      if (window.localStorage) {
+        window.localStorage.setItem(chaveBaseLocal(usuario),
+          JSON.stringify({ ids: baseIds, atualizadoEm: atualizadoEm || null }));
+      }
+    } catch (e) {}
+  }
+  function opcoesMescla() {
+    return { deslocamentoMs: deslocamentoRelogioMs, baseIds: baseIds };
+  }
   function aplicarFilaServidor(filaServidor, filaLocal, atualizadoEm) {
-    var fila = mesclar(filaServidor || [], filaLocal || lerLocalAtual(), atualizadoEm);
+    var fila = mesclar(filaServidor || [], filaLocal || lerLocalAtual(),
+      atualizadoEm, opcoesMescla());
+    gravarBaseLocal(usuarioServidor, filaServidor, atualizadoEm);
     try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}
     try { window.__ofertasPrecisamNovaAprovacao = precisamNovaAprovacao(fila); } catch (e) {}
     if (window.renderFilaAprovadas) window.renderFilaAprovadas();
@@ -269,6 +322,17 @@
         r.filaAplicada = aplicarFilaServidor(
           r.dados.atual.fila, fila, r.dados.atual.atualizadoEm);
         r.precisamNovaAprovacao = precisamNovaAprovacao(r.filaAplicada);
+        // Convergencia: reaplica uma vez a fila mesclada (servidor
+        // oficial + aprovado offline depois da versao dele). Aparelho
+        // desatualizado nao restaura excluido nem fica travado.
+        if (!executarSalvar.__repetindo) {
+          executarSalvar.__repetindo = true;
+          return executarSalvar(r.filaAplicada, sessao)
+            .then(function (r2) {
+              executarSalvar.__repetindo = false;
+              return r2 && r2.ok ? r2 : r;
+            }, function () { executarSalvar.__repetindo = false; return r; });
+        }
       }
       return r;
     }).catch(function () { return erroRedeServidor(); });
@@ -329,9 +393,13 @@
       if (sessao !== sessaoLocal || !r.ok || !r.dados ||
           !r.dados.atualizadoEm || r.dados.usuario !== usuarioServidor) return;
       if (r.dados.atualizadoEm === baseAtualizadoEm) return;
+      if (r.dados.servidorAgora) {
+        deslocamentoRelogioMs = Date.parse(r.dados.servidorAgora) - Date.now();
+      }
       baseAtualizadoEm = r.dados.atualizadoEm;
       var fila = mesclar(r.dados.fila || [], lerLocalAtual(),
-        r.dados.atualizadoEm);
+        r.dados.atualizadoEm, opcoesMescla());
+      gravarBaseLocal(usuarioServidor, r.dados.fila, r.dados.atualizadoEm);
       try { if (aplicarAtual) aplicarAtual(fila); } catch (e) {}
     }).catch(function () {}).then(function () { sincronizando = false; });
   }
@@ -348,6 +416,8 @@
     aplicarAtual = null;
     opcoesInicio = null;
     ultimoErroServidor = null;
+    deslocamentoRelogioMs = 0;
+    baseIds = null;
     lerLocalAtual = function () { return []; };
     sincronizando = false;
     clearTimeout(temporizador);
@@ -381,7 +451,7 @@
     }
     var local = [];
     try { local = opcoes.lerLocal() || []; } catch (e) { local = []; }
-    promessaInicio = pedir('GET').then(function (r) {
+    promessaInicio = pedir('GET').then(async function (r) {
       if (sessao !== sessaoLocal) return null;
       registrarErroServidor(r);
       if (!r.ok || !r.dados || !r.dados.usuario) {
@@ -401,11 +471,38 @@
         return null;
       }
       usuarioServidor = usuario;
+      if (r.dados.servidorAgora) {
+        deslocamentoRelogioMs = Date.parse(r.dados.servidorAgora) - Date.now();
+      }
       baseAtualizadoEm = r.dados.atualizadoEm || null;
+      var baseGuardada = lerBaseLocal(usuario);
+      baseIds = baseGuardada ? baseGuardada.ids : null;
       /* A fila local recebida ja e a chave da conta autenticada.
          O marcador legado so comprova a fila antiga sem namespace;
          sem o mesmo dono ela nao entra nem e atribuida a esta conta. */
-      var filaFinal = mesclar(r.dados.fila || [], local, baseAtualizadoEm);
+      var confirmarLegado = async function () {
+        if (baseAtualizadoEm || baseGuardada || !limpar(local).length) return false;
+        if (opcoes.confirmarRecuperacaoLegado === true) return true;
+        if (typeof opcoes.confirmarRecuperacaoLegado === 'function') {
+          try { return await opcoes.confirmarRecuperacaoLegado(limpar(local)) === true; }
+          catch (e) { return false; }
+        }
+        return false;
+      };
+      // Legado local (com ou sem aprovacaoId, inclusive bloqueado)
+      // NUNCA migra automaticamente: ausencia de aprovacao nao e
+      // oferta offline legitima. Recuperacao exige confirmacao
+      // explicita do usuario (opcoes.confirmarRecuperacaoLegado).
+      var recuperacaoConfirmada = await confirmarLegado();
+      // Troca de usuario durante a confirmacao assincrona: a sessao
+      // local mudou e o legado do usuario anterior nao pode ser
+      // aplicado nem salvo (PUT) na conta nova. Aborta sem tocar
+      // estado, base local ou servidor da sessao atual.
+      if (sessao !== sessaoLocal) return null;
+      var filaFinal = mesclar(r.dados.fila || [], local, baseAtualizadoEm,
+        { deslocamentoMs: deslocamentoRelogioMs, baseIds: baseIds,
+          nuncaSincronizado: recuperacaoConfirmada });
+      gravarBaseLocal(usuario, r.dados.fila, baseAtualizadoEm);
       pronto = true;
       try { if (aplicarAtual) aplicarAtual(filaFinal); } catch (e) {}
       if (JSON.stringify(filaFinal) !==
@@ -423,6 +520,7 @@
 
   window.FilaUsuario = {
     limpar: limpar,
+    chaveFila: chave,
     reconciliar: reconciliar,
     mesclar: mesclar,
     iniciar: iniciar,

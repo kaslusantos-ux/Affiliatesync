@@ -232,7 +232,7 @@ function enviadosHoje() {
     if (!(e.chave in ultimoPorChave)) ultimoPorChave[e.chave] = e;
   });
   return Object.values(ultimoPorChave).filter(function (e) {
-    return (e.status === 'enviada' || e.status === 'enviando' || e.status === 'duvidosa') &&
+    return e.status === 'enviada' &&
       hojeLocal(e.em) === hojeLocal();
   }).length;
 }
@@ -927,7 +927,7 @@ async function enviarLote(ofertas, opcoes) {
           return { aviso: 'auditoria_pendente' };
         }
       },
-      registrar: async (item, statusFinal) => {
+      registrar: async (item, statusFinal, desfecho) => {
         if (statusFinal === 'enviada') {
           // Conciliacao duravel no servidor, item a item, sem depender
           // do navegador aberto: Meus Links idempotente + sai da fila
@@ -956,7 +956,9 @@ async function enviarLote(ofertas, opcoes) {
           usuario: item.oferta._usuario || null, modo, status: statusFinal,
           titulo: item.oferta.titulo,
           aprovacaoId: item.oferta.aprovacaoId || null,
-          grupoNome: destino.nome, grupoJid: destino.jid, chave: item.id
+          grupoNome: destino.nome, grupoJid: destino.jid, chave: item.id,
+          codigo: (desfecho && desfecho.codigo) || null,
+          motivo: (desfecho && (desfecho.motivoDetalhe || desfecho.motivo)) || null
         });
       }
     });

@@ -85,9 +85,13 @@ test('supabase: salvar filtra por usuario e apaga so itens obsoletos do dono', a
   });
   const salva = await servico.salvarFila('patricia', [item('X', 'pendente', true)]);
   assert.equal(salva.fonte, 'supabase');
+  // OS-003: marcador de versao (tombstone) gravado junto e
+  // preservado no delete de obsoletos.
   assert.equal(chamadas.length, 2);
   assert.match(chamadas[0].url, /on_conflict=usuario,id/);
   assert.match(chamadas[0].corpo, /"usuario":"patricia"/);
+  assert.match(chamadas[0].corpo, /__versao_fila__/);
   assert.match(chamadas[1].url, /usuario=eq\.patricia/);
   assert.match(chamadas[1].url, /id=not\.in\./);
+  assert.match(chamadas[1].url, /__versao_fila__/);
 });
