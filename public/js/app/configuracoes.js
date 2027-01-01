@@ -528,6 +528,7 @@
       var r = await A.api('/api/minhas-credenciais', 'POST', corpo);
       E.credenciais = r.status || r.credenciais || r;
       if (corpo.mlCookie || corpo.mlEtiqueta) E.mlSessaoStatus = null;
+      if (A.atualizarComprovacaoMl) await A.atualizarComprovacaoMl();
       form.reset();
       A.toast('Credenciais salvas com segurança.');
       A.render();

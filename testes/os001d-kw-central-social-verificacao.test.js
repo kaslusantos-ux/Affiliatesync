@@ -145,6 +145,8 @@ test('evidencia duravel so-catalogo fortalece para item exato', async () => {
       itemId: null, catalogoId: CAT, linkGerado: 'https://meli.la/abc123',
       alvoPedido: PERMALINK_CAT,
       origemVerificada: 'createLink_origem_declarada',
+      credencialHash: envioSeguro.hashCredencialMl(
+        'tag-babi', 'ssid=sessao; _csrf=csrf'),
       verificadoEm: new Date().toISOString(), versaoCodigo: 'os001d-cto02' },
     fonte: 'createLink-conta-autenticada' }, registro);
   const fetchFn = fetchKw({ destinoRedirect:
@@ -167,6 +169,8 @@ test('evidencia duravel nao rebaixa nem troca de item', async () => {
     itemId: ITEM, catalogoId: CAT, linkGerado: 'https://meli.la/abc123',
     alvoPedido: PERMALINK_CAT + '?pdp_filters=item_id:' + ITEM,
     origemVerificada: 'redirect_regenerado_confere',
+    credencialHash: envioSeguro.hashCredencialMl(
+      'tag-babi', 'ssid=sessao; _csrf=csrf'),
     verificadoEm: new Date().toISOString(), versaoCodigo: 'os001d-cto02' };
   await envioSeguro.registrarLinkGeradoServidor({
     link: 'https://meli.la/abc123', usuario: 'lucas-barbara',

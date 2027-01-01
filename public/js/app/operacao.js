@@ -557,6 +557,9 @@
     var r = await A.api('/api/garimpo-plataforma', 'POST', {
       plataforma: mercado, termo: termo
     });
+    if (mercado === 'mercadolivre' && A.atualizarComprovacaoMl) {
+      await A.atualizarComprovacaoMl();
+    }
     return (r.produtos || []).map(function (p) {
       return Object.assign({}, p, { marketplace: mercado, plataforma: mercado });
     });

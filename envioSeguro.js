@@ -152,6 +152,15 @@ function lerRegistro() {
 // para auditoria, reconfirmacao obrigatoria) e nunca comprova.
 const ORIGENS_VERIFICADAS_ML = new Set([
   'createLink_origem_declarada', 'redirect_regenerado_confere']);
+// OS-006 V2: criterio unico de validade da comprovacao (selo,
+// titularidade duravel e caminho sincrono): 30 dias da verificacao.
+const VALIDADE_COMPROVACAO_ML_MS = 30 * 24 * 60 * 60 * 1000;
+function evidenciaVigente(evidencia, agoraMs) {
+  const quando = Date.parse((evidencia || {}).verificadoEm || '');
+  if (!Number.isFinite(quando)) return false;
+  const agora = Number.isFinite(agoraMs) ? agoraMs : Date.now();
+  return agora - quando <= VALIDADE_COMPROVACAO_ML_MS;
+}
 function mesmoId(a, b) {
   return a != null && a !== '' && b != null && b !== '' &&
     String(a).toUpperCase() === String(b).toUpperCase();
@@ -186,6 +195,12 @@ function validarEvidenciaTitularidade(evidencia, esperado) {
   if (!ev.etiqueta || String(ev.etiqueta).trim() === '') return false;
   if (!esp.etiqueta || String(esp.etiqueta).trim() === '' ||
       String(ev.etiqueta) !== String(esp.etiqueta)) return false;
+  // OS-006 V2 (CTO 1/6): evidencia so vale vinculada as credenciais
+  // vigentes. Legado sem hash NUNCA comprova (nem apos troca de
+  // cookie, nem com a mesma etiqueta): exige recomprovacao com
+  // hash capturado na geracao do link.
+  if (!ev.credencialHash || !esp.credencialHash ||
+      String(ev.credencialHash) !== String(esp.credencialHash)) return false;
   if (!ev.linkGerado || String(ev.linkGerado).trim() !==
       String(esp.link || '').trim()) return false;
   if (!ev.alvoPedido || String(ev.alvoPedido).trim() === '') return false;
@@ -236,8 +251,31 @@ function normalizarEvidencia(evidencia) {
     alvoPedido: String(ev.alvoPedido || '').trim(),
     origemVerificada: ev.origemVerificada,
     verificadoEm: ev.verificadoEm || new Date().toISOString(),
-    versaoCodigo: ev.versaoCodigo || null
+    versaoCodigo: ev.versaoCodigo || null,
+    credencialHash: ev.credencialHash || null
   };
+}
+function hashCredencialMl(etiqueta, cookie) {
+  if (!etiqueta || !cookie) return null;
+  return crypto.createHash('sha256')
+    .update(String(etiqueta) + '|' + String(cookie)).digest('hex').slice(0, 32);
+}
+async function credencialAtualMl(usuario, opcoes) {
+  if (opcoes && opcoes.credencialHash) {
+    return { etiqueta: opcoes.etiqueta || null, credencialHash: opcoes.credencialHash };
+  }
+  try {
+    const cred = await require('./credenciaisUsuario').obterAsync(usuario) || {};
+    // OS-006 V3 (CTO 3): fonte remota indisponivel nao autoriza
+    // comprovacao com credencial local desatualizada.
+    if (cred.__fonteIndisponivel) {
+      return { etiqueta: null, credencialHash: null, indisponivel: true };
+    }
+    const etiqueta = cred.mlEtiqueta || cred.mlLinkbuilderEtiqueta || null;
+    const cookie = cred.mlCookie || cred.mlLinkbuilderCookie || null;
+    return { etiqueta, credencialHash: hashCredencialMl(etiqueta, cookie),
+      atualizadoEm: cred.atualizadoEm || null };
+  } catch (e) { return { etiqueta: null, credencialHash: null }; }
 }
 async function registrarLinkGeradoServidor(dados, opcoes) {
   const d = dados || {};
@@ -253,12 +291,23 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
   // anuncio/link; divergente ou ausente em ML = sem_comprovacao
   // (auditoria preservada, nunca prova). Shopee segue a geracao
   // servidor propria (fora do escopo CTO-02/ML).
+  // OS-006 V2 (CTO 6): o hash precisa ter sido capturado na GERACAO
+  // (evidencia.credencialHash ou d.credencialHash do gerador, com as
+  // credenciais efetivamente usadas no createLink). Nunca anexar a
+  // credencial vigente no momento do registro: troca de cookie
+  // entre geracao e registro nao pode herdar a prova.
+  const evidenciaGeracao = d.evidencia && !d.evidencia.credencialHash &&
+      d.credencialHash
+    ? Object.assign({}, d.evidencia, { credencialHash: d.credencialHash })
+    : d.evidencia;
   const evidenciaValida = d.marketplace === 'mercadolivre' &&
-    validarEvidenciaTitularidade(d.evidencia, {
+    validarEvidenciaTitularidade(evidenciaGeracao, {
       usuario, link,
       itemId: d.itemId != null ? String(d.itemId) : null,
       catalogoId: d.catalogoId != null ? String(d.catalogoId) : null,
-      etiqueta: d.etiqueta != null ? String(d.etiqueta) : null });
+      etiqueta: d.etiqueta != null ? String(d.etiqueta) : null,
+      credencialHash: evidenciaGeracao &&
+        evidenciaGeracao.credencialHash || null });
   const reg = {
     link, usuario, marketplace: d.marketplace || null,
     itemId: identidade,
@@ -266,9 +315,10 @@ async function registrarLinkGeradoServidor(dados, opcoes) {
     shopId: d.shopId != null ? String(d.shopId) : null,
     vendedor: d.vendedor != null ? String(d.vendedor) : (d.loja != null ? String(d.loja) : null),
     variacao: d.variacao != null ? String(d.variacao) : (d.variacaoId != null ? String(d.variacaoId) : null),
-    etiqueta: evidenciaValida ? normalizarEvidencia(d.evidencia).etiqueta
+    etiqueta: evidenciaValida ? normalizarEvidencia(evidenciaGeracao).etiqueta
       : (d.etiqueta != null ? String(d.etiqueta) : null),
-    evidencia: evidenciaValida ? normalizarEvidencia(d.evidencia) : null,
+    evidencia: evidenciaValida
+      ? normalizarEvidencia(evidenciaGeracao) : null,
     comprovacao: evidenciaValida ? 'comprovada'
       : (d.marketplace === 'mercadolivre' ? 'sem_comprovacao'
         : (d.fonte === 'shopee-api-offerLink-conta'
@@ -356,11 +406,81 @@ async function titularidadeLinkDuravel(link, usuario, marketplace, identidade, o
   // evidencia (todos os anteriores) fica sem_comprovacao: preservado
   // para auditoria, reconfirmacao obrigatoria antes de qualquer uso.
   if (marketplace === 'mercadolivre' || reg.marketplace === 'mercadolivre') {
+    const atual = await credencialAtualMl(usuario, opcoes);
+    // OS-006 V2 (CTO 3): autoridade e a credencial VIGENTE no
+    // servidor; etiqueta antiga gravada na oferta (id.etiqueta)
+    // nunca aceita prova de etiqueta anterior.
     if (!validarEvidenciaTitularidade(reg.evidencia, {
       usuario, link, itemId: id.itemId, catalogoId: id.catalogoId,
-      etiqueta: id.etiqueta || null })) return false;
+      etiqueta: atual.etiqueta || null,
+      credencialHash: atual.credencialHash })) return false;
+    // OS-006 V2 (CTO 2): mesmo criterio de validade do selo.
+    if (!evidenciaVigente(reg.evidencia,
+        opcoes && opcoes.agora ? Date.parse(opcoes.agora) : undefined)) {
+      return false;
+    }
   }
   return true;
+}
+// OS-006: estado operacional ML a partir do registro DURAVEL (nao da
+// sessao do painel): sobrevive a recarregar/reiniciar/deploy. Nao
+// substitui reconfirmacao de preco/anuncio no envio.
+async function comprovacaoOperacionalMl(usuario, opcoes) {
+  const op = opcoes || {};
+  const u = String(usuario || '').trim().toLowerCase();
+  const base = { comprovada: false, estado: 'sem_comprovacao', motivo: null,
+    comprovadoEm: null, etiquetaMascarada: null, itemId: null };
+  if (!u) return Object.assign(base, { motivo: 'usuario_nao_identificado' });
+  const atual = await credencialAtualMl(u, op);
+  if (atual.indisponivel) return Object.assign(base,
+    { estado: 'indisponivel', motivo: 'credenciais_indisponiveis' });
+  if (!atual.etiqueta) return Object.assign(base, { motivo: 'etiqueta_ausente' });
+  let registros;
+  try {
+    registros = typeof op.listarLinks === 'function'
+      ? await op.listarLinks(u, 'mercadolivre')
+      : await registroOperacional.listarLinksUsuario(u, 'mercadolivre', op, 50);
+  } catch (e) {
+    return Object.assign(base, { estado: 'indisponivel',
+      motivo: 'registro_indisponivel' });
+  }
+  const agora = op.agora ? Date.parse(op.agora) : Date.now();
+  let expirada = false, credencialTrocada = false, legadaSemHash = false;
+  for (const reg of (registros || [])) {
+    if (!reg || !reg.evidencia) continue;
+    const ev = reg.evidencia;
+    const valida = validarEvidenciaTitularidade(ev, {
+      usuario: u, link: reg.link, itemId: ev.itemId || null,
+      catalogoId: ev.catalogoId || null, etiqueta: atual.etiqueta,
+      credencialHash: atual.credencialHash });
+    if (!valida) {
+      if (String(ev.etiqueta || '') === String(atual.etiqueta)) {
+        if (!ev.credencialHash) legadaSemHash = true;
+        else if (atual.credencialHash &&
+            ev.credencialHash !== atual.credencialHash) {
+          credencialTrocada = true;
+        }
+      }
+      continue;
+    }
+    const quando = Date.parse(ev.verificadoEm || reg.geradoEm || '');
+    if (!Number.isFinite(quando) || agora - quando > VALIDADE_COMPROVACAO_ML_MS) {
+      expirada = true; continue;
+    }
+    return { comprovada: true, estado: 'comprovada', motivo: null,
+      comprovadoEm: new Date(quando).toISOString(),
+      etiquetaMascarada: String(atual.etiqueta).slice(0, 2) + '***' +
+        String(atual.etiqueta).slice(-2),
+      itemId: ev.itemId || null, catalogoId: ev.catalogoId || null };
+  }
+  if (credencialTrocada) return Object.assign(base,
+    { estado: 'invalidada', motivo: 'credenciais_alteradas_recomprovar_garimpo' });
+  if (legadaSemHash) return Object.assign(base,
+    { estado: 'invalidada',
+      motivo: 'evidencia_legada_sem_vinculo_recomprovar_garimpo' });
+  if (expirada) return Object.assign(base,
+    { estado: 'expirada', motivo: 'comprovacao_expirada_recomprovar_garimpo' });
+  return Object.assign(base, { motivo: 'sem_evidencia_duravel_recomprovar_garimpo' });
 }
 // Estado do registro Shopee da conta para reuso no encurtar:
 // geracao_servidor (reutiliza), pendente (offerLink do Garimpo:
@@ -447,12 +567,28 @@ function titularidadeLinkComprovada(link, usuario, marketplace, opcoes) {
   // CTO-02: mesmo criterio do duravel; registro ML sem evidencia
   // vinculada nao comprova neste caminho tambem.
   if (marketplace === 'mercadolivre') {
+    // OS-006 V2: mesmo criterio do duravel — etiqueta/hash VIGENTES
+    // no servidor (injecao do servidor ou credenciais salvas),
+    // hash obrigatorio e validade de 30 dias.
+    let etiquetaAtual = op.etiqueta || null;
+    let hashAtual = op.credencialHash || null;
+    if (!etiquetaAtual || !hashAtual) {
+      try {
+        const cred = require('./credenciaisUsuario').obter(usuario) || {};
+        etiquetaAtual = etiquetaAtual ||
+          cred.mlEtiqueta || cred.mlLinkbuilderEtiqueta || null;
+        hashAtual = hashAtual || hashCredencialMl(etiquetaAtual,
+          cred.mlCookie || cred.mlLinkbuilderCookie || null);
+      } catch (e) {}
+    }
     return validarEvidenciaTitularidade(reg.evidencia, {
       usuario, link,
       itemId: op.itemId || (op.identidade && op.identidade.itemId) || reg.itemId,
       catalogoId: op.catalogoId ||
         (op.identidade && op.identidade.catalogoId) || reg.catalogoId || null,
-      etiqueta: op.etiqueta || null });
+      etiqueta: etiquetaAtual, credencialHash: hashAtual }) &&
+      evidenciaVigente(reg.evidencia,
+        op.agora ? Date.parse(op.agora) : undefined);
   }
   return true;
 }
@@ -1493,9 +1629,9 @@ module.exports = {
   urlResolucaoAutorizada,
   resolverLinkMarketplace,
   titularidadeLinkComprovada,
-  titularidadeLinkDuravel, registroLinkShopeeConta,
+  titularidadeLinkDuravel, registroLinkShopeeConta, comprovacaoOperacionalMl, hashCredencialMl,
   validarDestinoLinkGeradoShopee, identidadeTitularidade,
-  validarEvidenciaTitularidade,
+  validarEvidenciaTitularidade, evidenciaVigente,
   formatarOferta,
   registrarAprovacaoServidor,
   registrarPreviaServidor,

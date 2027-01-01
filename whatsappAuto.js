@@ -1497,11 +1497,19 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
             'Evidencia duravel do link diverge do anuncio aprovado; reconfirmacao bloqueada.');
         }
         var etiquetaAtual=cred.mlEtiqueta||cred.mlLinkbuilderEtiqueta||null;
-        if(require('./envioSeguro').validarEvidenciaTitularidade(ev,{
+        // OS-006 V3 (CTO 1/3): hash das credenciais VIGENTES +
+        // validade da evidencia; credencial indisponivel/desatualizada
+        // nunca autoriza prova antiga (fail-closed).
+        var envioSeg=require('./envioSeguro');
+        if(!cred.__fonteIndisponivel &&
+           envioSeg.validarEvidenciaTitularidade(ev,{
              usuario:usuarioReg, link:link,
              itemId:itemId||evItem||null,
              catalogoId:catalogoId||evCatalogo||null,
-             etiqueta:etiquetaAtual})){
+             etiqueta:etiquetaAtual,
+             credencialHash:envioSeg.hashCredencialMl(etiquetaAtual,
+               cred.mlCookie||cred.mlLinkbuilderCookie||null)}) &&
+           envioSeg.evidenciaVigente(ev)){
           itemId=itemId||evItem; catalogoId=catalogoId||evCatalogo;
           if(itemId && catalogoId && itemId===catalogoId) itemId='';
         }
@@ -1826,6 +1834,7 @@ module.exports = { registrarAtividade: registrarLog, gruposDestino, pausar, reto
     return o;
   }
   module.exports.__reconfirmarMlParaTeste=reconfirmar;
+  module.exports.__reconfirmarHubExatoParaTeste=reconfirmarHubExato;
 })();
 
 // Saneamento OS-001C: sem camadas legadas reescrevendo mensagem/payload.

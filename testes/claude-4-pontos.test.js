@@ -9,7 +9,7 @@ const path = require('node:path');
 const ml = require('../mercadolivreApi');
 const cred = require('../credenciaisUsuario');
 const usuariosConsultados = [];
-cred.obterAsync = async (usuario) => { usuariosConsultados.push(usuario); return { mlEtiqueta: 'tag-teste' }; };
+cred.obterAsync = async (usuario) => { usuariosConsultados.push(usuario); return { mlEtiqueta: 'tag-teste', mlCookie: 'cookie-teste' }; };
 ml.produtoPorLinkMl = async (link) => {
   if (/sem-preco/.test(link)) return null;
   return { produto: { titulo: 'Fone Inova', preco: 67.6, precoAntigo: 145, itemId: 'MLB123456', fonteDe: 'hub-ml-item-exato' } };

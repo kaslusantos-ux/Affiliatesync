@@ -40,6 +40,12 @@ function opcoes(extra) {
     identidadeEsperada: { itemId: ITEM, catalogoId: CAT },
     registroOpcoes: registroTmp() }, extra || {});
 }
+// OS-006 V2: autoridade e a credencial vigente no servidor,
+// injetada nas opcoes (nunca a etiqueta gravada na oferta).
+function vigente(reg, etiqueta, cookie) {
+  return Object.assign({}, reg, { etiqueta,
+    credencialHash: envioSeguro.hashCredencialMl(etiqueta, cookie) });
+}
 function lerLinks(reg) {
   try {
     const d = JSON.parse(fs.readFileSync(reg.arquivo, 'utf8'));
@@ -105,19 +111,22 @@ test('CTO02: atestado grava evidencia vinculada e cache so transporta', async ()
     d.origemAtestada === true &&
     d.origemVerificada === 'createLink_origem_declarada'));
   // Titularidade duravel confere a tupla inteira.
-  const id = { itemId: ITEM, catalogoId: CAT, etiqueta: base.etiqueta };
+  const id = { itemId: ITEM, catalogoId: CAT };
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
-    'https://meli.la/Cto02Atestado', 'lucas-barbara', 'mercadolivre', id, reg), true);
+    'https://meli.la/Cto02Atestado', 'lucas-barbara', 'mercadolivre', id,
+    vigente(reg, base.etiqueta, base.cookie)), true);
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
-    'https://meli.la/Cto02Atestado', 'lucas-barbara', 'mercadolivre',
-    Object.assign({}, id, { etiqueta: 'tag-trocada' }), reg), false,
+    'https://meli.la/Cto02Atestado', 'lucas-barbara', 'mercadolivre', id,
+    vigente(reg, 'tag-trocada', base.cookie)), false,
     'T1/T11: troca de etiqueta nao herda a prova');
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
-    'https://meli.la/Cto02Atestado', 'mariana', 'mercadolivre', id, reg), false,
+    'https://meli.la/Cto02Atestado', 'mariana', 'mercadolivre', id,
+    vigente(reg, base.etiqueta, base.cookie)), false,
     'T2: troca de conta nao herda a prova');
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
     'https://meli.la/Cto02Atestado', 'lucas-barbara', 'mercadolivre',
-    { itemId: 'MLB9999999999', catalogoId: CAT, etiqueta: base.etiqueta }, reg), false,
+    { itemId: 'MLB9999999999', catalogoId: CAT },
+    vigente(reg, base.etiqueta, base.cookie)), false,
     'T4: mesmo catalogo, item diferente (buy-box) nao prova');
 });
 
@@ -167,7 +176,8 @@ test('CTO02/T3+T12: cache expirado e miss; tupla relida apos restart comprova', 
   const envioNovo = require('../envioSeguro');
   assert.equal(await envioNovo.titularidadeLinkDuravel(
     'https://meli.la/Cto02Expira', 'lucas-barbara', 'mercadolivre',
-    { itemId: ITEM, catalogoId: CAT, etiqueta: base.etiqueta }, reg), true);
+    { itemId: ITEM, catalogoId: CAT },
+    vigente(reg, base.etiqueta, base.cookie)), true);
   assert.equal(await envioNovo.titularidadeLinkDuravel(
     'https://meli.la/Cto02Expira', 'lucas-barbara', 'mercadolivre',
     { itemId: ITEM, catalogoId: CAT, etiqueta: 'tag-divergente' }, reg), false,
@@ -205,9 +215,12 @@ test('CTO02/T5: legado sem comprovacao preservado, bloqueia, reconfirmacao compl
       itemId: ITEM, catalogoId: CAT, linkGerado: link,
       alvoPedido: PERMALINK,
       origemVerificada: 'createLink_origem_declarada',
+      credencialHash: envioSeguro.hashCredencialMl(
+        'tag-legado', 'cookie-legado'),
       verificadoEm: new Date().toISOString() } }, reg);
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
-    link, 'lucas-barbara', 'mercadolivre', id, reg), true);
+    link, 'lucas-barbara', 'mercadolivre', id,
+    vigente(reg, 'tag-legado', 'cookie-legado')), true);
   assert.equal(lerLinks(reg).length, 1, 'mesmo registro, sem duplicar/apagar');
   assert.equal(lerLinks(reg)[0].geradoEm, '2026-12-27T00:00:00.000Z',
     'auditoria original preservada');
@@ -314,6 +327,7 @@ test('CTO02 central: redirect regenerado confere registra evidencia e comprova',
   assert.ok(links[0].evidencia.alvoPedido);
   assert.equal(await envioSeguro.titularidadeLinkDuravel(
     'https://meli.la/Cto02Central', 'lucas-barbara', 'mercadolivre',
-    { itemId: ITEM, catalogoId: CAT, etiqueta: c.opcoesCentral.etiqueta },
-    c.opcoesCentral.registroOpcoes), true);
+    { itemId: ITEM, catalogoId: CAT },
+    vigente(c.opcoesCentral.registroOpcoes, c.opcoesCentral.etiqueta,
+      c.opcoesCentral.cookie)), true);
 });

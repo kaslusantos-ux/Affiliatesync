@@ -126,13 +126,15 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       const identidadeCache={itemId:itemDaUrl(u)||esperadoCache.itemId,
         catalogoId:catalogoDaUrl(u)||esperadoCache.catalogoId,etiqueta:etiqueta};
       if(!envioSeguro.validarEvidenciaTitularidade(c.evidencia,
-          Object.assign({usuario:usuario,link:c.link},identidadeCache))){
+          Object.assign({usuario:usuario,link:c.link,
+            credencialHash:envioSeguro.hashCredencialMl(etiqueta,opcoes.cookie)},
+            identidadeCache))){
         registrarDiagnostico('createLink_cache_sem_evidencia',
           {alvoTipo:tipoAlvo(u),origemAtestada:false,curtoPresente:true});
         delete cacheLinksMl[chaveCache(u)];faltando.push(u);continue;
       }
       try{
-        const comprovadaCache=await envioSeguro.titularidadeLinkDuravel(c.link,usuario,'mercadolivre',identidadeCache,opcoes.registroOpcoes);
+        const comprovadaCache=await envioSeguro.titularidadeLinkDuravel(c.link,usuario,'mercadolivre',identidadeCache,Object.assign({},opcoes.registroOpcoes,{etiqueta:etiqueta,credencialHash:envioSeguro.hashCredencialMl(etiqueta,opcoes.cookie)}));
         if(!comprovadaCache)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:'registro_nao_comprova'});
       }catch(e){registrarDiagnostico(e.codigo||'registro_falhou');delete cacheLinksMl[chaveCache(u)];faltando.push(u);continue;}
       registrarDiagnostico('createLink_cache_sessao_registrado',
@@ -452,6 +454,9 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
         itemId:itemDeclarado||null,catalogoId:catalogoDeclarado||null,
         linkGerado:curto,alvoPedido:origem,
         origemVerificada:'createLink_origem_declarada',
+        // OS-006 V2: hash das credenciais efetivamente usadas nesta
+        // geracao (cookie do createLink), capturado na origem.
+        credencialHash:require('./envioSeguro').hashCredencialMl(etiqueta,opcoes.cookie),
         verificadoEm:new Date().toISOString(),versaoCodigo:'os001d-cto02'};
       // Mesmo curto ja registrado nesta chamada para a MESMA
       // identidade: reaproveita a evidencia sem nova ida ao registro.
@@ -478,7 +483,7 @@ function decodificarHtmlMl(texto){return String(texto||'').replace(/&amp;/g,'&')
       try{
         const salvo=await envioSeguro.registrarLinkGeradoServidor({link:curto,usuario:usuario,marketplace:'mercadolivre',itemId:itemRegistro,catalogoId:catalogoRegistro,etiqueta:etiqueta,evidencia:evidencia,fonte:'createLink-conta-autenticada'},opcoes.registroOpcoes);
         if(!salvo)throw Object.assign(new Error('registro sem identidade'),{codigo:'registro_sem_identidade'});
-        const comprovada=await envioSeguro.titularidadeLinkDuravel(curto,usuario,'mercadolivre',{itemId:itemRegistro,catalogoId:catalogoRegistro,etiqueta:etiqueta},opcoes.registroOpcoes);
+        const comprovada=await envioSeguro.titularidadeLinkDuravel(curto,usuario,'mercadolivre',{itemId:itemRegistro,catalogoId:catalogoRegistro},Object.assign({},opcoes.registroOpcoes,{etiqueta:etiqueta,credencialHash:evidencia.credencialHash}));
         if(!comprovada)throw Object.assign(new Error('registro nao comprova titularidade'),{codigo:(salvo&&salvo.schemaFallback)?'registro_schema_sem_evidencia':'registro_nao_comprova'});
       }catch(e){console.log('[link-registro] codigo='+(e.codigo||'erro'));registrarDiagnostico(e.codigo||'registro_falhou',Object.assign({registroCodigo:e.codigo||'registro_falhou'},diagEntrada));continue;}
       registrarDiagnostico('createLink_origem_atestada',
@@ -1041,9 +1046,11 @@ module.exports.buscarPrecoAntigoReal = async function () { return 0; };
       var link=p.linkAfiliado||p.link||'';
       try{
         var ok=await envioSeguro.titularidadeLinkDuravel(link,usuario,
-          'mercadolivre',{itemId:p.itemId||null,catalogoId:p.catalogoId||null,
-            etiqueta:String((opcoes&&opcoes.etiqueta)||p.etiqueta||'')},
-          opcoes&&opcoes.registroOpcoes);
+          'mercadolivre',{itemId:p.itemId||null,catalogoId:p.catalogoId||null},
+          Object.assign({},opcoes&&opcoes.registroOpcoes,
+            {etiqueta:(opcoes&&opcoes.etiqueta)||null,
+             credencialHash:envioSeguro.hashCredencialMl(
+               opcoes&&opcoes.etiqueta,opcoes&&opcoes.cookie)}));
         if(!ok)return false;
       }catch(e){return false;}
     }
@@ -2557,9 +2564,11 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
               'mercadolivre',
               { itemId: preInfo.itemId || (produtoCache && produtoCache.itemId) || null,
                 catalogoId: preInfo.catalogoId ||
-                  (produtoCache && produtoCache.catalogoId) || null,
-                etiqueta: opcoes.etiqueta || null },
-              opcoes.registroOpcoes);
+                  (produtoCache && produtoCache.catalogoId) || null },
+              Object.assign({}, opcoes.registroOpcoes,
+                { etiqueta: opcoes.etiqueta || null,
+                  credencialHash: envioSeguro.hashCredencialMl(
+                    opcoes.etiqueta, opcoes.cookie) }));
         } catch (e) { duravelCache = false; }
         if (duravelCache) return cloneMl(hitProduto.valor);
         cacheProdutoMl.delete(chaveProduto);
@@ -2715,8 +2724,11 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
           produto.linkAfiliado || produto.link,
           opcoes.usuario || opcoes.oauthUsuario || '', 'mercadolivre',
           { itemId: produto.itemId || null,
-            catalogoId: produto.catalogoId || null,
-            etiqueta: opcoes.etiqueta || null }, opcoes.registroOpcoes);
+            catalogoId: produto.catalogoId || null },
+          Object.assign({}, opcoes.registroOpcoes,
+            { etiqueta: opcoes.etiqueta || null,
+              credencialHash: envioSeguro.hashCredencialMl(
+                opcoes.etiqueta, opcoes.cookie) }));
       } catch (e) { duravelAtalho = false; }
       if (duravelAtalho) {
         if (chaveProduto) cacheProdutoMl.set(chaveProduto, {
@@ -2884,6 +2896,8 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
                 catalogoId: infoRegenerado.catalogoId || null,
                 linkGerado: candidato, alvoPedido: alvos[i],
                 origemVerificada: 'redirect_regenerado_confere',
+                credencialHash: require('./envioSeguro')
+                  .hashCredencialMl(opcoes.etiqueta, opcoes.cookie),
                 verificadoEm: new Date().toISOString(),
                 versaoCodigo: 'os001d-cto02' };
               var registradoRedirect = false;
@@ -2902,9 +2916,10 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
                   await envioSeguro.titularidadeLinkDuravel(
                     candidato, usuarioCentral, 'mercadolivre',
                     { itemId: evidenciaRedirect.itemId,
-                      catalogoId: evidenciaRedirect.catalogoId,
-                      etiqueta: opcoes.etiqueta },
-                    opcoes.registroOpcoes);
+                      catalogoId: evidenciaRedirect.catalogoId },
+                    Object.assign({}, opcoes.registroOpcoes,
+                      { etiqueta: opcoes.etiqueta,
+                        credencialHash: evidenciaRedirect.credencialHash }));
               } catch (e) { registradoRedirect = false; }
               if (!registradoRedirect) {
                 diagnosticoTitularidade.push(Object.assign(
@@ -3152,6 +3167,8 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             linkGerado: candidato,
             alvoPedido: p.__alvoCreateLink || p.urlOriginal || p.permalink || p.url || candidato,
             origemVerificada: 'redirect_regenerado_confere',
+            credencialHash: require('./envioSeguro')
+              .hashCredencialMl(etiqueta, opcoes.cookie),
             verificadoEm: new Date().toISOString(),
             versaoCodigo: 'os001d-cto02' };
           /* Card real: permalink so-catalogo (/p/MLB<cat> sem
@@ -3176,9 +3193,10 @@ module.exports.enriquecerOfertaMl = enriquecerOfertaMl;
             relido = Boolean(salvo) &&
               await envioSeguro.titularidadeLinkDuravel(
                 candidato, usuario, 'mercadolivre',
-                { itemId: itemObs, catalogoId: catalogoRegistro,
-                  etiqueta: etiqueta },
-                opcoes && opcoes.registroOpcoes);
+                { itemId: itemObs, catalogoId: catalogoRegistro },
+                Object.assign({}, opcoes && opcoes.registroOpcoes,
+                  { etiqueta: etiqueta,
+                    credencialHash: evidencia.credencialHash }));
             if (salvo && !relido) {
               diagKw.registroCodigo = salvo.schemaFallback
                 ? 'registro_schema_sem_evidencia'

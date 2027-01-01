@@ -98,7 +98,7 @@ test('ML link exato caminho rapido Hub e cache produto', async () => {
     catalogoId: 'MLB29736240', fonte: 'teste',
     ...evidenciaTeste('https://meli.la/novo', 'lucas-barbara',
       'MLB5523722395', 'MLB29736240', 'etiqueta-teste') }, regCache);
-  const opcoes = { fetch: fetchMock, etiqueta: 'etiqueta-teste', cookie: 'ssid=x',
+  const opcoes = { fetch: fetchMock, etiqueta: 'etiqueta-teste', cookie: 'cookie-teste',
     usuario: 'lucas-barbara', registroOpcoes: regCache,
     buscarHub: async (termo) => { hubChamadas++;
       if (termo !== 'MLB5523722395') return { produtos: [] };

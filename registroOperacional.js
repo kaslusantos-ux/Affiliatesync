@@ -273,7 +273,37 @@ async function salvarLink(registro, opcoes) {
       (evNova.origemVerificada === 'createLink_origem_declarada' ||
         evNova.origemVerificada === 'redirect_regenerado_confere') &&
       mesmoId(reg.itemId, evNova.itemId));
-    if (fortalece) {
+    // OS-006 V2 (CTO 4): renovacao segura da MESMA conta/etiqueta/
+    // anuncio/link com nova evidencia valida vinculada as
+    // credenciais vigentes (cookie novo, legado sem hash ou prova
+    // expirada): substitui a evidencia anterior sem sobrescrever
+    // titularidade de terceiros (usuario/etiqueta divergentes ja
+    // viraram conflito acima). Sem hash novo, nunca renova.
+    const renova = Boolean(evAntiga && evNova && evNova.credencialHash &&
+      evAntiga.usuario && evNova.usuario &&
+      String(evAntiga.usuario).toLowerCase() ===
+        String(evNova.usuario).toLowerCase() &&
+      evAntiga.etiqueta && evNova.etiqueta &&
+      String(evAntiga.etiqueta) === String(evNova.etiqueta) &&
+      evAntiga.linkGerado && evNova.linkGerado &&
+      String(evAntiga.linkGerado) === String(evNova.linkGerado) &&
+      (evNova.origemVerificada === 'createLink_origem_declarada' ||
+        evNova.origemVerificada === 'redirect_regenerado_confere') &&
+      (!evAntiga.itemId || !evNova.itemId ||
+        mesmoId(evAntiga.itemId, evNova.itemId)) &&
+      (!evAntiga.catalogoId || !evNova.catalogoId ||
+        mesmoId(evAntiga.catalogoId, evNova.catalogoId)) &&
+      (String(evAntiga.credencialHash || '') !==
+        String(evNova.credencialHash) ||
+        Date.parse(evNova.verificadoEm || '') >=
+          Date.parse(evAntiga.verificadoEm || '')));
+    if (renova && !fortalece) {
+      mesclado.evidencia = Object.assign({}, evNova, {
+        itemId: evNova.itemId || evAntiga.itemId || null,
+        catalogoId: evNova.catalogoId || evAntiga.catalogoId || null });
+      mesclado.comprovacao = 'comprovada';
+      if (reg.geradoEm) mesclado.geradoEm = reg.geradoEm;
+    } else if (fortalece) {
       // Tupla fortalecida: item recem-observado + catalogo ja
       // provado na evidencia antiga (mesmo link/conta/etiqueta);
       // nada e inventado nem completado com esperado nao provado.
@@ -307,7 +337,8 @@ async function salvarLink(registro, opcoes) {
           etiqueta: mesclado.etiqueta || null,
           evidencia_titularidade: mesclado.evidencia || null,
           comprovacao: mesclado.comprovacao || null,
-          fonte: mesclado.fonte || null
+          fonte: mesclado.fonte || null,
+          gerado_em: mesclado.geradoEm || null
         });
       } catch (e) {
         // Schema sem as colunas CTO-02 (migracao nao aplicada):
@@ -378,6 +409,30 @@ async function buscarLink(link, opcoes) {
       fonte: l.fonte, geradoEm: l.gerado_em } : null;
   }
   return lerLocal(opcoes).links[chave] || null;
+}
+async function listarLinksUsuario(usuario, marketplace, opcoes, limite) {
+  const u = String(usuario || '').trim().toLowerCase();
+  if (!u) return [];
+  const lim = Math.min(Math.max(Number(limite) || 50, 1), 200);
+  if (configSupabase((opcoes || {}).env)) {
+    let caminho = 'links_afiliado_registro?usuario=eq.' + encodeURIComponent(u);
+    if (marketplace) caminho += '&marketplace=eq.' + encodeURIComponent(marketplace);
+    caminho += '&select=*&order=gerado_em.desc&limit=' + lim;
+    const linhas = await chamarSupabase(opcoes, caminho);
+    return (Array.isArray(linhas) ? linhas : []).map((l) => ({
+      hash: l.hash, usuario: l.usuario, marketplace: l.marketplace, itemId: l.item_id,
+      shopId: l.shop_id, catalogoId: l.catalogo_id || null, vendedor: l.vendedor,
+      variacao: l.variacao, link: l.link, etiqueta: l.etiqueta || null,
+      evidencia: l.evidencia_titularidade || null,
+      comprovacao: l.comprovacao || (l.marketplace === 'mercadolivre' &&
+        !l.evidencia_titularidade ? 'sem_comprovacao' : null),
+      fonte: l.fonte, geradoEm: l.gerado_em }));
+  }
+  return Object.values(lerLocal(opcoes).links || {})
+    .filter((r) => r && String(r.usuario || '').toLowerCase() === u &&
+      (!marketplace || r.marketplace === marketplace))
+    .sort((a, b) => String(b.geradoEm || '').localeCompare(String(a.geradoEm || '')))
+    .slice(0, lim);
 }
 // --- Auditoria de envio (idempotencia/duplicidade/envio incerto) ---
 async function registrarAuditoria(evento, opcoes) {
@@ -499,6 +554,6 @@ async function bloqueioGlobalAtivo(opcoes) {
 }
 
 module.exports = {
-  configSupabase, exigirSupabase, hash, salvarAprovacao, buscarAprovacao, salvarPrevia, buscarPrevia, marcarPreviaAprovada, salvarLink, buscarLink,
+  configSupabase, exigirSupabase, hash, salvarAprovacao, buscarAprovacao, salvarPrevia, buscarPrevia, marcarPreviaAprovada, salvarLink, buscarLink, listarLinksUsuario,
   registrarAuditoria, buscarAuditoriaPorChave, reservarEnvio, atualizarReserva, definirBloqueioGlobal, bloqueioGlobalAtivo
 };

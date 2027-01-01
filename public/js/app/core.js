@@ -682,11 +682,18 @@
     var ml = produtos.filter(function (x) {
       return x && marketplaceProduto(x) === 'mercadolivre';
     });
-    var operacionalOk = ml.some(function (x) {
-      return x.titularidadeComprovada === true &&
-        (!x.integracaoOperacionalMl ||
-          x.integracaoOperacionalMl.titularidadeComprovada !== false);
-    });
+    var duravel = cred.integracaoOperacionalMl || null;
+    // OS-006 V2 (CTO 5): servidor informou o estado atual -> ele
+    // prevalece; produto antigo em memoria nunca mostra
+    // "Operacional" contra comprovacao invalidada/expirada.
+    // Memoria da sessao so vale se o servidor nao informou nada.
+    var operacionalOk = duravel
+      ? duravel.comprovada === true
+      : ml.some(function (x) {
+        return x.titularidadeComprovada === true &&
+          (!x.integracaoOperacionalMl ||
+            x.integracaoOperacionalMl.titularidadeComprovada !== false);
+        });
     var operacionalFalhou = !operacionalOk && ml.some(function (x) {
       return x.titularidadeComprovada === false;
     });
@@ -719,14 +726,17 @@
             detalhe: 'Leitura oficial autorizada. Não comprova sessão/cookie nem link da conta.' }
         : { rotulo: 'OAuth não autorizado', tom: 'pending',
             detalhe: 'Autorização oficial de leitura ainda não concedida.' };
-    var operacionalInd = operacionalOk
+    var operacionalInd = duravel && duravel.estado === 'indisponivel'
+      ? { rotulo: 'Indisponível', tom: 'pending',
+          detalhe: 'Não foi possível consultar a comprovação no servidor agora. O estado anterior não vale como prova; tente atualizar em instantes.' }
+      : operacionalOk
       ? { rotulo: 'Operacional', tom: 'ok',
-          detalhe: 'createLink gerou e o servidor comprovou o link da conta nesta sessão. O código curto pode ser diferente do colado: vale identidade do anúncio exato + titularidade.' }
+          detalhe: duravel && duravel.comprovada ? 'createLink comprovado no registro do servidor' + (duravel.comprovadoEm ? ' em ' + duravel.comprovadoEm.slice(0, 10) : '') + ' (sobrevive a recarregar). Preço e anúncio são reconfirmados antes de cada envio.' : 'createLink gerou e o servidor comprovou o link da conta nesta sessão. O código curto pode ser diferente do colado: vale identidade do anúncio exato + titularidade.' }
       : operacionalFalhou
         ? { rotulo: 'Não comprovada', tom: 'err',
             detalhe: 'Último link bloqueado: identidade exata/titularidade não comprovadas (código diferente do colado, por si só, não é falha). Sessão ativa e OAuth autorizado, sozinhos, não comprovam o link; não recolete o cookie se a sessão estiver ativa.' }
         : { rotulo: 'Não comprovada', tom: 'pending',
-            detalhe: 'Só é comprovada quando o createLink gera e o servidor registra o link da conta (garimpo/busca pelo link).' };
+            detalhe: duravel && (duravel.motivo === 'credenciais_alteradas_recomprovar_garimpo' || duravel.motivo === 'evidencia_legada_sem_vinculo_recomprovar_garimpo') ? 'Credenciais alteradas desde a última comprovação: gere uma oferta pelo garimpo/busca pelo link para recomprovar automaticamente.' : duravel && duravel.motivo === 'comprovacao_expirada_recomprovar_garimpo' ? 'Comprovação expirada: gere uma oferta pelo garimpo/busca pelo link para recomprovar automaticamente.' : 'Só é comprovada quando o createLink gera e o servidor registra o link da conta (garimpo/busca pelo link).' };
     return { sessao: sessaoInd, oauth: oauthInd,
       operacional: operacionalInd, operacionalOk: operacionalOk,
       resumo: 'Sessão: ' + sessaoInd.rotulo.toLowerCase() +
@@ -857,6 +867,7 @@
     estado.agendamentosServidor = [];
     estado.agendamentosErro = '';
     estado.credenciais = null;
+    estado.comprovacaoMlSeq = (estado.comprovacaoMlSeq || 0) + 1;
     estado.shopeeStatus = null;
     estado.oauthStatus = null;
     estado.mlSessaoStatus = null;
@@ -1046,6 +1057,32 @@
       if (!estado.carregando) render();
     }).catch(function () {});
   }
+  // OS-006 V3 (CTO 2): apos garimpo/busca pelo link/recomprovacao/
+  // troca de credenciais, o estado do SERVIDOR prevalece sobre a
+  // memoria antiga do painel.
+  async function atualizarComprovacaoMl() {
+    // OS-006 V4 (CTO 2): falha na consulta nao mantem o verde
+    // anterior: estado vira "Indisponivel". Resposta antiga apos
+    // troca de conta (login ou sequencia mudaram) e descartada.
+    var login = loginConta();
+    var seq = (estado.comprovacaoMlSeq || 0) + 1;
+    estado.comprovacaoMlSeq = seq;
+    var r = await apiOpcional('/api/minhas-credenciais');
+    if (seq !== estado.comprovacaoMlSeq || loginConta() !== login) {
+      return estado.credenciais;
+    }
+    var status = r && !r.__erro ? (r.status || r) : null;
+    if (status && status.integracaoOperacionalMl) {
+      estado.credenciais = status;
+    } else {
+      estado.credenciais = Object.assign({}, estado.credenciais, {
+        integracaoOperacionalMl: { comprovada: false,
+          estado: 'indisponivel', motivo: 'consulta_servidor_falhou' }
+      });
+    }
+    render();
+    return estado.credenciais;
+  }
   async function atualizarOperacao() {
     var r = await Promise.all([
       apiOpcional('/api/whatsapp-auto/status'),
@@ -1189,6 +1226,7 @@
     salvarFilaLocal: salvarFilaLocal, invalidarRevisao: invalidarRevisao,
     aplicarEscolhaModelo: aplicarEscolhaModelo, gruposReais: gruposReais,
     carregarTudo: carregarTudo, atualizarOperacao: atualizarOperacao,
+    atualizarComprovacaoMl: atualizarComprovacaoMl,
     atualizarIndicadores: atualizarIndicadores,
     registrarPagina: registrarPagina, registrarAcoes: registrarAcoes
   };

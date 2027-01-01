@@ -32,10 +32,12 @@ function evidencia(extra) {
     itemId: ITEM, catalogoId: CAT, linkGerado: 'https://meli.la/Cto345',
     alvoPedido: PERMALINK,
     origemVerificada: 'createLink_origem_declarada',
-    verificadoEm: '2026-12-28T00:00:00.000Z' }, extra || {});
+    credencialHash: envioSeguro.hashCredencialMl('tag-atual', 'cookie-atual'),
+    verificadoEm: new Date().toISOString() }, extra || {});
 }
 const ESP = { usuario: 'lucas-barbara', link: 'https://meli.la/Cto345',
-  itemId: ITEM, catalogoId: CAT, etiqueta: 'tag-atual' };
+  itemId: ITEM, catalogoId: CAT, etiqueta: 'tag-atual',
+  credencialHash: envioSeguro.hashCredencialMl('tag-atual', 'cookie-atual') };
 
 test('CTO03: catalogo sozinho nao prova item esperado conhecido', () => {
   assert.equal(envioSeguro.validarEvidenciaTitularidade(

@@ -230,7 +230,10 @@ for (const [codigo, catalogo, item] of [
     assert.equal(
       await envioSeguro.titularidadeLinkDuravel(
         p.linkAfiliado, 'lucas-barbara', 'mercadolivre',
-        { itemId: item, catalogoId: catalogo, etiqueta: 'tag-teste' }), true);
+        { itemId: item, catalogoId: catalogo },
+        { etiqueta: 'tag-teste',
+          credencialHash: envioSeguro.hashCredencialMl(
+            'tag-teste', COOKIE) }), true);
   });
 }
 

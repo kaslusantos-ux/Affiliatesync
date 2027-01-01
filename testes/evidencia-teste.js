@@ -9,7 +9,7 @@ function evidenciaTeste(link, usuario, itemId, catalogoId, etiqueta) {
   // CTO-03: aprovacao/envio conferem a etiqueta ATUAL da conta no
   // servidor; fixture registra a etiqueta da evidencia como atual.
   try {
-    require('../credenciaisUsuario').salvar(usuario, { mlEtiqueta: tag });
+    require('../credenciaisUsuario').salvar(usuario, { mlEtiqueta: tag, mlCookie: 'cookie-teste' });
   } catch (e) {}
   return {
     etiqueta: tag,
@@ -23,7 +23,11 @@ function evidenciaTeste(link, usuario, itemId, catalogoId, etiqueta) {
       alvoPedido: 'https://produto.mercadolivre.com.br/' +
         String(itemId || catalogoId || 'MLB123456').replace(/^(MLB)(\d+)$/, '$1-$2'),
       origemVerificada: 'createLink_origem_declarada',
-      verificadoEm: '2026-12-28T00:00:00.000Z',
+      // OS-006 V2: evidencia vinculada as credenciais vigentes e
+      // dentro da validade de 30 dias, como a geracao real.
+      credencialHash: require('../envioSeguro')
+        .hashCredencialMl(tag, 'cookie-teste'),
+      verificadoEm: new Date().toISOString(),
       versaoCodigo: 'teste'
     }
   };
