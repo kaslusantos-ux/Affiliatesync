@@ -36,7 +36,11 @@ test('historico registrar idempotente envia chave e ignore-duplicates', async ()
   let chamada = null;
   const env = { SUPABASE_URL: 'https://exemplo.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'chave-teste' };
   await historico.registrar({ id: 'evt-1', chaveIdempotencia: 'aprovacao:u:1', tipo: 'whatsapp_auto_log', status: 'aprovada', detalhe: {} },
-    { env, fetch: async (url, op) => { chamada = { url, op }; return { ok: true, text: async () => '[]' }; } });
+    { env, fetch: async (url, op) => {
+      // V3: representacao vazia do POST exige confirmacao pela chave.
+      if (op && op.method === 'GET') return { ok: true, text: async () => '[{"id":"evt-1"}]' };
+      chamada = { url, op }; return { ok: true, text: async () => '[]' };
+    } });
   assert.match(chamada.url, /on_conflict=chave_idempotencia/);
   assert.match(chamada.op.headers.Prefer, /ignore-duplicates/);
   assert.match(chamada.op.body, /chave_idempotencia/);

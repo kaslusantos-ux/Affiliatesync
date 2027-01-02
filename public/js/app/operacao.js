@@ -1131,9 +1131,14 @@
         esc(E.loteAtual.progresso ? E.loteAtual.progresso.texto : '') + '</span></div>' +
         '<div class="bar"><span style="width:' +
         esc(E.loteAtual.progresso ? E.loteAtual.progresso.percentual : 0) + '%"></span></div>' +
+        (E.loteAtual.avisoInterrompido
+          ? '<p class="tiny"><strong>' + esc(E.loteAtual.avisoInterrompido.motivo) +
+            '</strong> ' + esc(E.loteAtual.avisoInterrompido.acao) + '</p>'
+          : '') +
         E.loteAtual.itens.map(function (i) {
           return '<div class="line"><div><h3>' + esc(i.posicao + '. ' + i.titulo) +
-            '</h3><p class="muted">' + esc(A.dataHora(i.horario)) + '</p></div>' +
+            '</h3><p class="muted">' + esc(A.dataHora(i.horario)) +
+            (i.detalhe ? ' · ' + esc(i.detalhe) : '') + '</p></div>' +
             A.statusHtml(i.status, ['enviada','aprovada','simulada'].includes(i.status) ? 'ok' :
               i.status === 'erro' || i.status === 'duvidosa' ? 'err' : 'pending') + '</div>';
         }).join('') + '</section>'

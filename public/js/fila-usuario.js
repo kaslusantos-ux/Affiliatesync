@@ -148,6 +148,73 @@
       p.mensagemProposta || p.mensagemPreview ||
       (p.dadosComerciais && p.dadosComerciais.mensagem) || '';
   }
+  // Compactacao v2 dentro de p: omite campo nulo e alias exatamente
+  // igual a outro campo de p (mensagens repetidas, titulo/nome,
+  // link/linkAfiliado, imagem/foto). Divergencia nunca e omitida;
+  // o servidor reidrata o listado em transporteCompactoP e a forma
+  // persistida nao muda. Limite de 512kb do servidor inalterado.
+  var ALIASES_P = {
+    nome: 'titulo', productName: 'titulo',
+    msg: 'mensagemAprovada', mensagemPreview: 'mensagemAprovada',
+    mensagemPronta: 'mensagemAprovada', mensagemProposta: 'mensagemAprovada',
+    link: 'linkAfiliado', offerLink: 'linkAfiliado',
+    foto: 'imagem', imageUrl: 'imagem', urlOriginal: 'productLink'
+  };
+  function compactarPTransporte(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p) ||
+        Object.prototype.hasOwnProperty.call(p, 'transporteCompactoP')) return p;
+    var nulos = [], iguais = [];
+    Object.keys(p).forEach(function (campo) {
+      if (p[campo] === null) { nulos.push(campo); return; }
+      var fonte = ALIASES_P[campo];
+      if (fonte && p[fonte] !== undefined && p[fonte] !== null &&
+          iguaisTransporte(p[campo], p[fonte])) iguais.push([campo, fonte]);
+    });
+    var dc = p.dadosComerciais;
+    // V2 (CTO): so omitir se OUTRA fonte explicita tiver a mesma
+    // mensagem. Se dadosComerciais.mensagem for a unica fonte,
+    // mensagemCanonica(p) e ela mesma e a reidratacao a perderia.
+    var fonteExplicita = p.mensagemAprovada || p.mensagemPronta ||
+      p.mensagemProposta || p.mensagemPreview || '';
+    var omitirDc = Boolean(dc && typeof dc === 'object' &&
+      typeof dc.mensagem === 'string' && dc.mensagem &&
+      fonteExplicita && dc.mensagem === fonteExplicita);
+    if (!nulos.length && !iguais.length && !omitirDc) return p;
+    var copia = Object.assign({}, p);
+    nulos.forEach(function (c) { delete copia[c]; });
+    iguais.forEach(function (par) { delete copia[par[0]]; });
+    if (omitirDc) {
+      copia.dadosComerciais = Object.assign({}, dc);
+      delete copia.dadosComerciais.mensagem;
+    }
+    copia.transporteCompactoP = { n: nulos, i: iguais, d: omitirDc ? 1 : 0 };
+    return copia;
+  }
+  function reidratarPTransporte(p) {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) return p;
+    var m = p.transporteCompactoP;
+    if (!m || typeof m !== 'object' || !Array.isArray(m.n) ||
+        !Array.isArray(m.i)) return p;
+    var valido = m.n.every(function (c) {
+        return typeof c === 'string' &&
+          !Object.prototype.hasOwnProperty.call(p, c);
+      }) && m.i.every(function (par) {
+        return Array.isArray(par) && par.length === 2 &&
+          ALIASES_P[par[0]] === par[1] &&
+          !Object.prototype.hasOwnProperty.call(p, par[0]) &&
+          Object.prototype.hasOwnProperty.call(p, par[1]);
+      });
+    if (!valido) return p;
+    var fonteReidratar = p.mensagemAprovada || p.mensagemPronta ||
+      p.mensagemProposta || p.mensagemPreview || '';
+    if (m.d && (!p.dadosComerciais || !fonteReidratar ||
+        Object.prototype.hasOwnProperty.call(p.dadosComerciais, 'mensagem'))) return p;
+    m.n.forEach(function (c) { p[c] = null; });
+    m.i.forEach(function (par) { p[par[0]] = p[par[1]]; });
+    if (m.d) p.dadosComerciais.mensagem = fonteReidratar;
+    delete p.transporteCompactoP;
+    return p;
+  }
   function compactarItemTransporte(item) {
     if (!item || typeof item !== 'object' || Array.isArray(item) ||
         !item.p || typeof item.p !== 'object' || Array.isArray(item.p) ||
@@ -166,10 +233,12 @@
       return Object.prototype.hasOwnProperty.call(item, campo) &&
         iguaisTransporte(item[campo], canonico[campo]);
     });
-    if (!omitidos.length) return item;
+    var pCompacto = compactarPTransporte(p);
+    if (!omitidos.length && pCompacto === p) return item;
     var copia = Object.assign({}, item);
     omitidos.forEach(function (campo) { delete copia[campo]; });
-    copia.transporteCompacto = omitidos;
+    if (omitidos.length) copia.transporteCompacto = omitidos;
+    copia.p = pCompacto;
     return copia;
   }
   function compactarFilaTransporte(fila) {
@@ -179,8 +248,9 @@
   // ainda trouxer transporteCompacto, restaura so o listado a partir
   // de p. Resposta normal do servidor ja vem reidratada (no-op).
   function reidratarItemTransporte(item) {
-    if (!item || typeof item !== 'object' || Array.isArray(item) ||
-        !Array.isArray(item.transporteCompacto) ||
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    if (item.p && typeof item.p === 'object') reidratarPTransporte(item.p);
+    if (!Array.isArray(item.transporteCompacto) ||
         !item.p || typeof item.p !== 'object') return item;
     var p = item.p;
     var canonico = {
