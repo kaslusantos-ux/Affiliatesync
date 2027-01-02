@@ -38,8 +38,53 @@ function valorReidratado(campo, p) {
   }
 }
 
+// Compactacao v2 dentro de `p` (incidente 01/01/2027: fila de ~100
+// ofertas estourou 512kb mesmo com a v1): o cliente omite campos
+// nulos de p e aliases exatamente iguais a outro campo de p,
+// listando tudo em p.transporteCompactoP = { n: [campos nulos],
+// i: [[campo, fonte], ...], d: 1 se dadosComerciais.mensagem foi
+// omitida por ser igual a mensagem canonica }. Aqui reidratamos
+// somente o listado; marcador invalido ou campo presente no corpo
+// deixa p intocado (nada e inventado, divergencia nunca descartada).
+const ALIASES_P = {
+  nome: 'titulo', productName: 'titulo',
+  msg: 'mensagemAprovada', mensagemPreview: 'mensagemAprovada',
+  mensagemPronta: 'mensagemAprovada', mensagemProposta: 'mensagemAprovada',
+  link: 'linkAfiliado', offerLink: 'linkAfiliado',
+  foto: 'imagem', imageUrl: 'imagem', urlOriginal: 'productLink'
+};
+function reidratarPTransporte(p) {
+  if (!p || typeof p !== 'object' || Array.isArray(p)) return p;
+  const m = p.transporteCompactoP;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return p;
+  const nulos = Array.isArray(m.n) ? m.n : null;
+  const iguais = Array.isArray(m.i) ? m.i : null;
+  if (!nulos || !iguais) return p;
+  const valido = nulos.every((c) => typeof c === 'string' &&
+      !Object.prototype.hasOwnProperty.call(p, c)) &&
+    iguais.every((par) => Array.isArray(par) && par.length === 2 &&
+      ALIASES_P[par[0]] === par[1] &&
+      !Object.prototype.hasOwnProperty.call(p, par[0]) &&
+      Object.prototype.hasOwnProperty.call(p, par[1]));
+  if (!valido) return p;
+  // V2: d so e valido com fonte explicita fora de dadosComerciais;
+  // sem ela a mensagem seria inventada vazia (unica fonte omitida).
+  const fonteExplicita = p.mensagemAprovada || p.mensagemPronta ||
+    p.mensagemProposta || p.mensagemPreview || '';
+  if (m.d && (!p.dadosComerciais || !fonteExplicita ||
+      Object.prototype.hasOwnProperty.call(p.dadosComerciais, 'mensagem'))) return p;
+  nulos.forEach((c) => { p[c] = null; });
+  iguais.forEach(([campo, fonte]) => { p[campo] = p[fonte]; });
+  if (m.d) p.dadosComerciais.mensagem = fonteExplicita;
+  delete p.transporteCompactoP;
+  return p;
+}
+
 function reidratarItemTransporte(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+  if (item.p && typeof item.p === 'object' && !Array.isArray(item.p)) {
+    reidratarPTransporte(item.p);
+  }
   const marcador = item.transporteCompacto;
   if (!Array.isArray(marcador)) return item;
   const p = item.p;
@@ -64,5 +109,6 @@ module.exports = {
   CAMPOS_TRANSPORTE: CAMPOS.slice(),
   mensagemCanonica,
   reidratarItemTransporte,
+  reidratarPTransporte,
   reidratarFilaTransporte
 };

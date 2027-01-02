@@ -5,6 +5,7 @@ const { normalizarUrlSupabase } = require("./supabaseUrl");
 // Etapa 2: histórico no Supabase gratuito, só pelo servidor.
 // A chave nunca vai para o navegador, chat ou foto: vem de variável do servidor.
 const TABELA = "historico_eventos";
+let chaveConflitoIndisponivel = false;
 
 function configuracao(env) {
   const fonte = env || process.env;
@@ -39,7 +40,29 @@ async function chamar(caminho, opcoes, deps) {
   return { ok: true, configurado: true, dados };
 }
 
+// Serializacao por chave de idempotencia dentro do processo: duas
+// gravacoes simultaneas da mesma chave nao passam juntas pela
+// pre-checagem do fallback 42P10 (a segunda ve a primeira gravada).
+// Entre processos, a garantia definitiva continua sendo o indice
+// unico nao parcial do SQL versionado (nao executado sem autorizacao).
+const filasPorChave = new Map();
 async function registrar(evento, deps) {
+  const chave = evento && evento.chaveIdempotencia ? String(evento.chaveIdempotencia) : null;
+  if (!chave) return registrarInterno(evento, deps);
+  const anterior = filasPorChave.get(chave) || Promise.resolve();
+  let liberar;
+  const minha = new Promise((r) => { liberar = r; });
+  const encadeada = anterior.then(() => minha);
+  filasPorChave.set(chave, encadeada);
+  await anterior.catch(() => {});
+  try { return await registrarInterno(evento, deps); }
+  finally {
+    liberar();
+    if (filasPorChave.get(chave) === encadeada) filasPorChave.delete(chave);
+  }
+}
+
+async function registrarInterno(evento, deps) {
   const e = evento || {};
   const corpo = {
     ...(e.id ? { id: e.id } : {}),
@@ -55,12 +78,93 @@ async function registrar(evento, deps) {
     headers: { Prefer: "return=representation,resolution=ignore-duplicates" },
     body: JSON.stringify(c),
   }, deps);
-  try { return await post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null)); }
+  const conflitoChave = () => corpo.chave_idempotencia && !chaveConflitoIndisponivel
+    ? "chave_idempotencia" : (corpo.id ? "id" : null);
+  // Fallback sem indice de chave (V2, CTO): idempotencia por
+  // pre-checagem. Se a pre-checagem FALHAR ou voltar incerta, NAO
+  // grava (resultado incerto nunca vira sucesso nem duplicidade).
+  // A chave nunca e removida para contornar duplicidade/conflito.
+  const preChecarChave = async () => {
+    const existe = await chamar(TABELA + "?select=id&chave_idempotencia=eq." +
+      encodeURIComponent(corpo.chave_idempotencia) + "&limit=1", { method: "GET" }, deps);
+    if (!existe || !Array.isArray(existe.dados)) {
+      const erro = new Error("historico_pre_checagem_incerta");
+      erro.codigo = "historico_pre_checagem_incerta";
+      throw erro;
+    }
+    return existe.dados;
+  };
+  // V3 (CTO 01/01 22h54): resposta vazia/incerta da gravacao
+  // (sem representacao do evento) nao e sucesso: confirmar a
+  // existencia pela chave de idempotencia antes de declarar ok.
+  // Nao existe = falha de persistencia (erro registrado pelo
+  // chamador), nunca sucesso silencioso. Leitura de confirmacao
+  // incerta propaga pelo preChecarChave.
+  const confirmarGravacao = async (resultado) => {
+    if (!corpo.chave_idempotencia) return resultado;
+    if (resultado && resultado.configurado === false) return resultado;
+    if (resultado && resultado.ok === true &&
+        Array.isArray(resultado.dados) && resultado.dados.length) {
+      return resultado;
+    }
+    const existentes = await preChecarChave();
+    if (existentes.length) {
+      return { ok: true, configurado: true, dados: existentes,
+        confirmadoPorChave: true };
+    }
+    const erro = new Error("historico_persistencia_nao_confirmada");
+    erro.codigo = "historico_persistencia_nao_confirmada";
+    throw erro;
+  };
+  const gravarSemIndiceChave = async () => {
+    if (corpo.chave_idempotencia) {
+      const existentes = await preChecarChave(); // falhou: propaga, nao grava
+      if (existentes.length) {
+        return { ok: true, configurado: true, dados: existentes, duplicado: true };
+      }
+    }
+    try {
+      return confirmarGravacao(await post(corpo, corpo.id ? "id" : null));
+    } catch (erroPost) {
+      // Conflito/duplicidade na gravacao: confirmar pela chave.
+      // Existe = duplicado confirmado; nao existe ou leitura
+      // incerta = propagar (nunca remover a chave e regravar).
+      const msgPost = String((erroPost && erroPost.message) || erroPost);
+      if (!corpo.chave_idempotencia ||
+          !/23505|duplicate|duplicad|conflict|chave_idempotencia/i.test(msgPost)) throw erroPost;
+      const existentes = await preChecarChave();
+      if (existentes.length) {
+        return { ok: true, configurado: true, dados: existentes, duplicado: true };
+      }
+      throw erroPost;
+    }
+  };
+  if (corpo.chave_idempotencia && chaveConflitoIndisponivel) {
+    return gravarSemIndiceChave();
+  }
+  try { return confirmarGravacao(await post(corpo, conflitoChave())); }
   catch (erro) {
     const msg = String((erro && erro.message) || erro);
-    if (/chave_idempotencia/i.test(msg)) { delete corpo.chave_idempotencia; return post(corpo, corpo.id ? "id" : null); }
+    if (/42P10|no unique or exclusion constraint/i.test(msg)) {
+      // Sem indice compativel com on_conflict=chave_idempotencia:
+      // nao repetir a requisicao condenada a cada envio.
+      chaveConflitoIndisponivel = true;
+      return gravarSemIndiceChave();
+    }
+    // Erro citando a chave (duplicidade/coluna/conflito): nao
+    // remover a chave nem regravar sem idempotencia. Se for
+    // duplicidade confirmavel pela leitura, devolve duplicado.
+    if (/chave_idempotencia/i.test(msg) && corpo.chave_idempotencia &&
+        /23505|duplicate|duplicad|conflict/i.test(msg)) {
+      const existentes = await preChecarChave();
+      if (existentes.length) {
+        return { ok: true, configurado: true, dados: existentes, duplicado: true };
+      }
+      throw erro;
+    }
+    if (/chave_idempotencia/i.test(msg)) throw erro;
     if (!/usuario/i.test(msg)) throw erro;
-    delete corpo.usuario; return post(corpo, corpo.chave_idempotencia ? "chave_idempotencia" : (corpo.id ? "id" : null));
+    delete corpo.usuario; return confirmarGravacao(await post(corpo, conflitoChave()));
   }
 }
 
@@ -173,4 +277,18 @@ async function buscarPorMarcador(marcador, deps) {
   return chamar(caminho, { method: "GET" }, deps);
 }
 
-module.exports = { TABELA, configuracao, status, registrar, listar, buscarPorMarcador, deduplicarEventos, deduplicarExibicao };
+// Pagina de eventos de tipos especificos de UM usuario (Meus Links
+// duravel). limit/offset explicitos: quem chama percorre todas as
+// paginas, sem teto silencioso.
+async function listarTipoPagina(usuario, tipos, limite, deslocamento, deps) {
+  const n = Math.min(Math.max(parseInt(limite, 10) || 100, 1), 1000);
+  const off = Math.max(parseInt(deslocamento, 10) || 0, 0);
+  const listaTipos = (tipos || []).map((t) => String(t).replace(/[^a-z0-9_]/gi, '')).filter(Boolean);
+  const caminho = TABELA + "?select=id,tipo,status,oferta_id,grupo_jid,usuario,chave_idempotencia,detalhe,criado_em" +
+    "&usuario=eq." + encodeURIComponent(String(usuario || "")) +
+    "&tipo=in.(" + listaTipos.join(",") + ")" +
+    "&order=criado_em.asc&limit=" + n + "&offset=" + off;
+  return chamar(caminho, { method: "GET" }, deps);
+}
+
+module.exports = { TABELA, configuracao, status, registrar, listar, listarTipoPagina, buscarPorMarcador, deduplicarEventos, deduplicarExibicao };
